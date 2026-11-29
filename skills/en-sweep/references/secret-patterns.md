@@ -22,7 +22,7 @@ Patterns `/en-ship` scans for in what a push sends: each outgoing commit, then t
 
 | Pattern | Notes |
 |---|---|
-| `\.env(\.|$)` | Any `.env`, `.env.local`, `.env.production` etc. (should be gitignored) |
+| `\.env(?!\.example$)(\.|$)` | Any `.env`, `.env.local`, `.env.production` etc. (should be gitignored). `.env.example` is exempt because it is the checked-in template; its contents are still scanned |
 | `id_rsa$`, `id_ed25519$` | SSH private keys |
 | `\.pem$`, `\.key$` | Certificate / key files |
 | `secrets?\.(json|ya?ml|toml)$` | Config files literally named "secrets" |

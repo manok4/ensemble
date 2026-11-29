@@ -72,6 +72,23 @@ assert_eq "1" "$RC" "a .env file blocks even with innocuous contents"
 printf '%s' "$OUT" | grep -qF "dotenv-file" && pass "the filename rule names itself" \
   || fail "the filename finding must name its rule"
 
+# .env.example is the checked-in template, so its path alone is not a finding.
+# Only that exact name is exempt: every other .env variant still blocks.
+D=$(repo dotenv-example)
+mkdir "$D/app"; printf 'X=\n' > "$D/.env.example"; printf 'X=\n' > "$D/app/.env.example"
+( cd "$D" && git add .env.example app/.env.example ); scan "$D" --staged
+assert_eq "0" "$RC" ".env.example passes the filename tier, at the root and nested"
+for name in .env.local .env.example.bak .env.examples .env.example.local; do
+  D=$(repo "dotenv-variant$name")
+  printf 'X=1\n' > "$D/$name"; ( cd "$D" && git add -f "$name" ); scan "$D" --staged
+  assert_eq "1" "$RC" "$name still blocks on its path"
+done
+# The exemption is path-only: a real key pasted into the template still blocks.
+D=$(repo dotenv-example-key)
+printf 'AWS_KEY=%s\n' "$AKIA_FIXTURE" > "$D/.env.example"; ( cd "$D" && git add .env.example ); scan "$D" --staged
+assert_eq "1" "$RC" "a credential inside .env.example still blocks"
+assert_contains "$OUT" "aws-access-key-id" "the content tier catches the key in .env.example"
+
 # --- heuristics warn, never block ---------------------------------------------
 D=$(repo heuristic)
 printf 'password = "hunter2xyz"\n' > "$D/h.py"; ( cd "$D" && git add h.py ); scan "$D" --staged
