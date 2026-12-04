@@ -232,7 +232,7 @@ _ALLOW='{
   "select":   ["tier","reason","count","total"],
   "verify":   ["unit","tier","ran","failed","rc","checks"],
   "receipt":  ["op","result","reason","age_s","checks"],
-  "conductor": ["route","state","stage","stages","decisions","questions"],
+  "conductor": ["route","state","stage","stages","decisions","questions","fix_outcome","redispatches"],
   "outcome":  ["verdict","findings_total","peer_only","corroborated","host_only",
                "applied","deferred","disagreed","escalated"]
 }'

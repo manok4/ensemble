@@ -144,18 +144,30 @@ record_metrics() { # <state> <stage>: fire-and-forget, like every metrics call
   helper=$(metrics_helper)
   close_stale_runs
   # A resumed run is its own rollup line, so the tallies restart at its resume row.
+  # fix_outcome is the word after `en-fix:` in the Fix stage's evidence, kept only
+  # when it is one of the contract's lines, so free text never reaches the payload.
   payload=$(awk -F'\t' -v state="$1" -v stage="$2" '
     $2 == "start" { route = $3 }
-    $2 == "resume" { split("", stages); decisions = 0; questions = 0 }
+    $2 == "resume" { split("", stages); decisions = 0; questions = 0; redispatches = 0; fix = "" }
     $2 == "decision" && $3 == "route" && $6 == "plan" { route = "plan" }
     $2 == "decision" && ($3 != "route" || $6 == "plan") { decisions++ }
+    $2 == "decision" && $3 == "fix" && $6 == "redispatch" { redispatches++ }
     $2 == "question" { questions++ }
     $2 == "stage" { stages[$3] = $6 }
+    $2 == "stage" && $3 == "fix" {
+      fix = "unknown"
+      if (match($7, /^en-fix: [a-z-]+/)) {
+        word = substr($7, 9, RLENGTH - 8)
+        if (word ~ /^(shipped|ready|needs-plan|needs-decision|split|stopped)$/) fix = word
+      }
+    }
     END {
       sep = ""; list = ""
       for (s in stages) { list = list sep "\"" s "\":\"" stages[s] "\""; sep = "," }
-      printf "{\"route\":\"%s\",\"state\":\"%s\",\"stage\":\"%s\",\"stages\":{%s},\"decisions\":%d,\"questions\":%d}",
-        route, state, stage, list, decisions, questions
+      extra = ""
+      if (fix != "") extra = sprintf(",\"fix_outcome\":\"%s\",\"redispatches\":%d", fix, redispatches)
+      printf "{\"route\":\"%s\",\"state\":\"%s\",\"stage\":\"%s\",\"stages\":{%s},\"decisions\":%d,\"questions\":%d%s}",
+        route, state, stage, list, decisions, questions, extra
     }' "$TRAIL")
   bash "$helper" event "$ledger" --kind conductor --json "$payload" || true
   printf '%s\n' "$ledger"

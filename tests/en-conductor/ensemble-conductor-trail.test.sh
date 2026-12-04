@@ -80,6 +80,44 @@ plain_repo=$(fresh_repo metrics-plain)
 ROLL=$(rollup "$SCRATCH/plain-analytics" en-conductor)
 assert_eq "fix"  "$(c .route)" "with no reroute the start route stands"
 assert_eq "done" "$(c .state)" "a finished run records done"
+assert_eq "false" "$(c ' | has("fix_outcome")')" "no fix stage row, no fix_outcome"
+assert_eq "false" "$(c ' | has("redispatches")')" "no fix stage row, no redispatches"
+
+# The Fix stage logs the en-fix: line as its evidence, so the rollup can tell
+# shipped from ready from a reroute. The word is checked against the contract's
+# seven lines, because the payload is built without escaping.
+fix_repo=$(fresh_repo metrics-fix)
+(
+  cd "$fix_repo" || exit 1
+  export ENSEMBLE_ANALYTICS_DIR="$SCRATCH/fix-analytics"
+  unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS
+  open_run "$fix_repo"
+  bash "$T" log decision route options 'none' >/dev/null
+  bash "$T" log decision fix redispatch 'which message?: the short one' >/dev/null
+  bash "$T" log decision fix redispatch 'which default?: zero' >/dev/null
+  bash "$T" log stage fix ok 'en-fix: shipped https://example.test/pull/1 clean' >/dev/null
+  close_run done fix 'PR open'
+)
+ROLL=$(rollup "$SCRATCH/fix-analytics" en-conductor)
+assert_eq "shipped" "$(c .fix_outcome)"  "the en-fix: word is recorded"
+assert_eq "2"       "$(c .redispatches)" "fix redispatches are counted"
+case "$ROLL" in
+  *example.test*) fail "the rollup must not hold the PR url" "$ROLL" ;;
+  *) pass "the rollup holds only the outcome word" ;;
+esac
+
+odd_repo=$(fresh_repo metrics-fix-odd)
+(
+  cd "$odd_repo" || exit 1
+  export ENSEMBLE_ANALYTICS_DIR="$SCRATCH/odd-analytics"
+  unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS
+  open_run "$odd_repo"
+  bash "$T" log stage fix failed 'agent returned "prose", no contract line' >/dev/null
+  close_run stopped fix 'no contract line'
+)
+ROLL=$(rollup "$SCRATCH/odd-analytics" en-conductor)
+assert_eq "unknown" "$(c .fix_outcome)"  "evidence with no en-fix: line records unknown"
+assert_eq "0"       "$(c .redispatches)" "no redispatch rows count zero"
 
 # A stage agent that dies leaves its run open, and it is then the newest open run.
 # The conductor's event and close must still land on the conductor's own run.
