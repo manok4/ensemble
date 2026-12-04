@@ -91,11 +91,12 @@ bash "$LINT" --fix --quiet --scope "$IDX" >/dev/null 2>&1; rc=$?
 chmod u+w docs/generated
 assert_eq "2" "$rc" "a failed refresh exits 2"
 
-# Both places that move a plan to completed/ must refresh the index with it.
+# Every step that adds a plan or moves one to completed/ must refresh the index
+# with it: /en-plan when it writes a plan to active/, and the two completion flips.
 CMD='bin/ensemble-lint --fix --quiet --scope docs/generated/plan-index.md'
-for f in skills/en-ship/references/plan-completion.md skills/en-learn/SKILL.md; do
-  grep -qF "$CMD" "$REPO_ROOT/$f" && pass "$f refreshes the index when it moves a plan" \
-    || fail "$f refreshes the index when it moves a plan"
+for f in skills/en-plan/SKILL.md skills/en-ship/references/plan-completion.md skills/en-learn/SKILL.md; do
+  grep -qF "$CMD" "$REPO_ROOT/$f" && pass "$f refreshes the index when it adds or moves a plan" \
+    || fail "$f refreshes the index when it adds or moves a plan"
 done
 
 report

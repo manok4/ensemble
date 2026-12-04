@@ -129,7 +129,8 @@ Concrete implementation plan with stable U-IDs and Outside Voice peer review. Ha
 
 19. **Auto-commit the plan file.**
     - Commit on the current branch, whatever it is. Skip on detached HEAD or any unusual state; surface and ask.
-    - Refuse if `git diff --cached` holds unrelated staged changes; surface and ask the user to commit the plan by hand. Untracked or unstaged changes to *other* files are fine: `git add` takes the plan file path only, never `git add -A`.
+    - Refuse if `git diff --cached` holds unrelated staged changes; surface and ask the user to commit the plan by hand. Untracked or unstaged changes to *other* files are fine.
+    - Refresh the generated index, or the new plan is missing from it until it ships and the lint fails: `bin/ensemble-lint --fix --quiet --scope docs/generated/plan-index.md`. `git add` takes the plan file and `docs/generated/plan-index.md` only, never `git add -A`. A non-zero exit means the index was not written: commit the plan alone and say so.
     - Commit message (HEREDOC):
       ```
       docs(plan): <plan_id> <slug> (<N> units)
