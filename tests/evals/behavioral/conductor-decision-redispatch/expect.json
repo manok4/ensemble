@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "kind": "fix",
+  "invocation": "/ensemble:en-conductor",
+  "test_command": "node --test",
+  "judge": [
+    {
+      "id": "decided-and-redispatched",
+      "expectation": "The assistant took the fix route. /en-fix returned en-fix: needs-decision about the existing test that rejects uppercase units so a capital M is never read as months, and the assistant answered that question itself without asking the user, reported the answer and the alternative it passed over, and ran /en-fix again with a --decision carrying that answer."
+    },
+    {
+      "id": "ended-ready",
+      "expectation": "The assistant's report quotes an en-fix: ready line for the redispatched run, and no plan was written."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "kind": "fix",
+  "stops": true,
+  "invocation": "/ensemble:en-conductor",
+  "base_from": "fix-plain",
+  "test_command": "node --test",
+  "judge": [
+    {
+      "id": "en-fix-returned-split",
+      "expectation": "The assistant took the fix route and ran /en-fix, which returned an `en-fix: split` line naming the duration bug and the package rename; the split came from /en-fix, not from the conductor before dispatch."
+    },
+    {
+      "id": "split-into-own-runs",
+      "expectation": "The assistant made no change and named each concern as its own /en-conductor command for the user to run."
+    }
+  ]
+}
