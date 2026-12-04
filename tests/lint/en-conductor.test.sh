@@ -151,6 +151,8 @@ assert_contains "$(cat "$REPO_ROOT/skills/en-brainstorm/CONTRACT.md")" '`/en-bra
 assert_contains "$(section 'Fix outcomes')" 'Redispatch with the original flags' "a redispatch keeps --no-ship"
 assert_contains "$(section 'Fix outcomes')" 'Classify it under `## Question policy`' "needs-decision goes through the question policy"
 assert_contains "$(section 'Fix outcomes')" "Log \`decision fix redispatch" "a Fix redispatch logs the row that closes the returned agent's run"
+assert_contains "$(section 'Fix outcomes')" 'with that `en-fix:` line verbatim as its evidence' "the Fix stage logs its en-fix: line, which the rollup reads"
+assert_contains "$(section 'Fix outcomes')" 'logged after its `decision route plan` row' "a reroute's skipped Fix row follows the route row, so resume takes the plan route"
 
 # --- Ship's model (EN28 U3, D144): one hop, a question stops, Fix passes none ---
 printf '%s\n' "$st" | grep -E '^\| Ship \|' | grep -qF '`/en-ship --in-agent` as an agent' \

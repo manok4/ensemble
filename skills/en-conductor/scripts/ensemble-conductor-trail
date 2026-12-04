@@ -27,12 +27,15 @@
 # stage. Other rows do not, because an in-session stage may still be running when
 # a question is logged.
 #
-# `finish` also records the run's route, state and per-stage results on the
+# `finish` also records the run's route, state and per-stage results, and on a
+# run with a Fix stage row its en-fix outcome word and redispatch count, on the
 # metrics ledger named at start or resume, then prints that ledger's path. It is
 # named, not resolved: a stage agent that dies with its run open is the newest
 # open run, and would take this event and the close. Names and counts only: the
 # request and reasons stay in this trail. Every value in the payload is closed by
-# cmd_start, cmd_log and valid_stage, so the payload is built without escaping.
+# cmd_start, cmd_log and valid_stage, or, for the outcome word read from a Fix
+# stage's evidence, by the word list in record_metrics, so the payload is built
+# without escaping.
 #
 # Exit: 0 ok; 1 not in a git repo, or a write failed; 2 usage; 3 no run in the
 # required state.
@@ -144,18 +147,29 @@ record_metrics() { # <state> <stage>: fire-and-forget, like every metrics call
   helper=$(metrics_helper)
   close_stale_runs
   # A resumed run is its own rollup line, so the tallies restart at its resume row.
+  # fix_outcome is the word after `en-fix:` in the Fix stage's evidence, kept only
+  # when it names one of the lines in skills/en-fix/CONTRACT.md (needs-plan covers
+  # clean and edited), so free text never reaches the payload.
   payload=$(awk -F'\t' -v state="$1" -v stage="$2" '
     $2 == "start" { route = $3 }
-    $2 == "resume" { split("", stages); decisions = 0; questions = 0 }
+    $2 == "resume" { split("", stages); decisions = 0; questions = 0; redispatches = 0; fix = "" }
     $2 == "decision" && $3 == "route" && $6 == "plan" { route = "plan" }
     $2 == "decision" && ($3 != "route" || $6 == "plan") { decisions++ }
+    $2 == "decision" && $3 == "fix" && $6 == "redispatch" { redispatches++ }
     $2 == "question" { questions++ }
     $2 == "stage" { stages[$3] = $6 }
+    $2 == "stage" && $3 == "fix" {
+      fix = "unknown"
+      n = split($7, w, " ")
+      if (n >= 2 && w[1] == "en-fix:" && w[2] ~ /^(shipped|ready|needs-plan|needs-decision|split|stopped)$/) fix = w[2]
+    }
     END {
       sep = ""; list = ""
       for (s in stages) { list = list sep "\"" s "\":\"" stages[s] "\""; sep = "," }
-      printf "{\"route\":\"%s\",\"state\":\"%s\",\"stage\":\"%s\",\"stages\":{%s},\"decisions\":%d,\"questions\":%d}",
-        route, state, stage, list, decisions, questions
+      extra = ""
+      if (fix != "") extra = sprintf(",\"fix_outcome\":\"%s\",\"redispatches\":%d", fix, redispatches)
+      printf "{\"route\":\"%s\",\"state\":\"%s\",\"stage\":\"%s\",\"stages\":{%s},\"decisions\":%d,\"questions\":%d%s}",
+        route, state, stage, list, decisions, questions, extra
     }' "$TRAIL")
   bash "$helper" event "$ledger" --kind conductor --json "$payload" || true
   printf '%s\n' "$ledger"

@@ -105,6 +105,8 @@ A stage marked `agent` runs in a fresh subagent, which keeps this session small 
 | `en-fix: split <concern>; <concern>` | Report each concern as its own `/en-conductor <concern>` |
 | `en-fix: stopped <reason>` | Report it verbatim |
 
+**Log the Fix stage on every line that ends or reroutes it,** with that `en-fix:` line verbatim as its evidence: `ok` for `shipped` and `ready`, `skipped` for a `needs-plan clean` that reroutes, logged after its `decision route plan` row so an interrupted reroute still resumes on the plan route, and `failed` for the rest, a `needs-plan clean` that stops included. A `needs-decision` that redispatches logs no stage row. `finish` reads the outcome word and the redispatch count from these rows for the run's rollup.
+
 **A risk stop is not this skill's to lift.** D142 needs the user's own words in the conversation that runs `/en-fix`, so the report tells them to run `/en-fix` directly and say so in their own words. After `needs-plan edited` it says to stash the edits first, because `/en-fix` refuses to start on tracked edits. On `shipped`, the report also names `/en-qa` when `needs_browser` is true for the branch diff, since `/en-fix` ships inside its own stage.
 
 ## Resume
