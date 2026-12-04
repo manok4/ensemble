@@ -91,11 +91,29 @@ bash "$LINT" --fix --quiet --scope "$IDX" >/dev/null 2>&1; rc=$?
 chmod u+w docs/generated
 assert_eq "2" "$rc" "a failed refresh exits 2"
 
-# Both places that move a plan to completed/ must refresh the index with it.
+# Every step that adds a plan or moves one to completed/ must refresh the index
+# with it: /en-plan when it writes a plan to active/, and the two completion flips.
 CMD='bin/ensemble-lint --fix --quiet --scope docs/generated/plan-index.md'
-for f in skills/en-ship/references/plan-completion.md skills/en-learn/SKILL.md; do
-  grep -qF "$CMD" "$REPO_ROOT/$f" && pass "$f refreshes the index when it moves a plan" \
-    || fail "$f refreshes the index when it moves a plan"
+for f in skills/en-plan/SKILL.md skills/en-ship/references/plan-completion.md skills/en-learn/SKILL.md; do
+  grep -qF "$CMD" "$REPO_ROOT/$f" && pass "$f refreshes the index when it adds or moves a plan" \
+    || fail "$f refreshes the index when it adds or moves a plan"
 done
+
+# /en-plan's refresh is local-store only: under plan_store: linear the plan
+# leaves active/ and no commit follows, so a refresh would dirty the index with
+# a dangling entry. And every path that commits the plan by hand names the index.
+line=$(grep -F "$CMD" "$REPO_ROOT/skills/en-plan/SKILL.md")
+case "$line" in *"skipped under \`plan_store: linear\`"*) pass "en-plan skips the index refresh under plan_store: linear" ;;
+  *) fail "en-plan skips the index refresh under plan_store: linear" ;; esac
+grep -q 'commit the plan and `docs/generated/plan-index.md` by hand' "$REPO_ROOT/skills/en-plan/SKILL.md" \
+  && pass "en-plan's refusal names the index for the hand commit" \
+  || fail "en-plan's refusal names the index for the hand commit"
+# A plan commit now carries the index, so resuming a plan branch must accept it.
+grep -q 'only paths under `docs/plans/`, plus `docs/generated/plan-index.md`' "$REPO_ROOT/skills/en-plan/references/plan-default-branch-checkpoint.md" \
+  && pass "resuming a plan branch accepts the index in its commits" \
+  || fail "resuming a plan branch accepts the index in its commits"
+grep -q 'no-commit.*`docs/generated/plan-index.md`' "$REPO_ROOT/skills/en-plan/references/plan-default-branch-checkpoint.md" \
+  && pass "the no-commit path names the index for the hand commit" \
+  || fail "the no-commit path names the index for the hand commit"
 
 report
