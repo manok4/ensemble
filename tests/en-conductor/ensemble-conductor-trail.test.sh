@@ -95,29 +95,49 @@ fix_repo=$(fresh_repo metrics-fix)
   bash "$T" log decision route options 'none' >/dev/null
   bash "$T" log decision fix redispatch 'which message?: the short one' >/dev/null
   bash "$T" log decision fix redispatch 'which default?: zero' >/dev/null
+  bash "$T" log decision build redispatch 'gate_required: U2' >/dev/null
   bash "$T" log stage fix ok 'en-fix: shipped https://example.test/pull/1 clean' >/dev/null
   close_run done fix 'PR open'
 )
 ROLL=$(rollup "$SCRATCH/fix-analytics" en-conductor)
 assert_eq "shipped" "$(c .fix_outcome)"  "the en-fix: word is recorded"
-assert_eq "2"       "$(c .redispatches)" "fix redispatches are counted"
+assert_eq "2"       "$(c .redispatches)" "fix redispatches are counted, a build redispatch is not"
 case "$ROLL" in
   *example.test*) fail "the rollup must not hold the PR url" "$ROLL" ;;
   *) pass "the rollup holds only the outcome word" ;;
 esac
 
-odd_repo=$(fresh_repo metrics-fix-odd)
-(
-  cd "$odd_repo" || exit 1
-  export ENSEMBLE_ANALYTICS_DIR="$SCRATCH/odd-analytics"
-  unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS
-  open_run "$odd_repo"
-  bash "$T" log stage fix failed 'agent returned "prose", no contract line' >/dev/null
-  close_run stopped fix 'no contract line'
-)
-ROLL=$(rollup "$SCRATCH/odd-analytics" en-conductor)
-assert_eq "unknown" "$(c .fix_outcome)"  "evidence with no en-fix: line records unknown"
-assert_eq "0"       "$(c .redispatches)" "no redispatch rows count zero"
+fix_outcome_of() { # <case> <evidence>: the fix_outcome a run with that Fix row records
+  local d; d=$(fresh_repo "metrics-word-$1")
+  (
+    cd "$d" || exit 1
+    export ENSEMBLE_ANALYTICS_DIR="$SCRATCH/word-$1"
+    unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS
+    open_run "$d"
+    bash "$T" log stage fix failed "$2" >/dev/null
+    close_run stopped fix 'r'
+  )
+  ROLL=$(rollup "$SCRATCH/word-$1" en-conductor)
+  [ -n "$ROLL" ] || { printf 'no-valid-rollup'; return; }
+  c .fix_outcome
+}
+while IFS='|' read -r name evidence want; do
+  assert_eq "$want" "$(fix_outcome_of "$name" "$evidence")" "evidence '$evidence' records $want"
+done <<'CASES'
+shipped|en-fix: shipped https://example.test/pull/1 clean|shipped
+ready|en-fix: ready fix-x|ready
+plan-clean|en-fix: needs-plan clean touches auth|needs-plan
+plan-edited|en-fix: needs-plan edited a migration|needs-plan
+decision|en-fix: needs-decision which message?|needs-decision
+split|en-fix: split a; b|split
+stopped|en-fix: stopped P0 in review|stopped
+glued|en-fix: shipped2 x|unknown
+foreign|en-fix: bogus x|unknown
+quote|en-fix: shipped"},{"x":"y|unknown
+prose|agent returned prose, no contract line|unknown
+CASES
+ROLL=$(rollup "$SCRATCH/word-prose" en-conductor)
+assert_eq "0" "$(c .redispatches)" "no redispatch rows count zero"
 
 # A stage agent that dies leaves its run open, and it is then the newest open run.
 # The conductor's event and close must still land on the conductor's own run.
@@ -236,6 +256,8 @@ resume_repo=$(fresh_repo metrics-resume)
   unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS
   open_run "$resume_repo"
   bash "$T" log question plan 'q?' 'a' >/dev/null
+  bash "$T" log decision fix redispatch 'q?: a' >/dev/null
+  bash "$T" log stage fix skipped 'en-fix: needs-plan clean risk' >/dev/null
   bash "$T" log stage plan ok 'plan.md' >/dev/null
   close_run stopped build 'first stop'
   bash "$T" resume --metrics-ledger "$(bash "$M" start --skill en-conductor)" >/dev/null
@@ -247,6 +269,7 @@ assert_eq "done" "$(c .state)"       "the resumed run has its own rollup line"
 assert_eq "null" "$(c .stages.plan)" "it does not claim the stages before the resume"
 assert_eq "ok"   "$(c .stages.ship)" "it records its own stages"
 assert_eq "0"    "$(c .questions)"   "and only its own questions"
+assert_eq "false" "$(c ' | has("fix_outcome")')" "nor the Fix outcome logged before the resume"
 
 gone_repo=$(fresh_repo metrics-gone)
 (
