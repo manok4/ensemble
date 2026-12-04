@@ -108,6 +108,10 @@ case "$line" in *"skipped under \`plan_store: linear\`"*) pass "en-plan skips th
 grep -q 'commit the plan and `docs/generated/plan-index.md` by hand' "$REPO_ROOT/skills/en-plan/SKILL.md" \
   && pass "en-plan's refusal names the index for the hand commit" \
   || fail "en-plan's refusal names the index for the hand commit"
+# A plan commit now carries the index, so resuming a plan branch must accept it.
+grep -q 'only paths under `docs/plans/`, plus `docs/generated/plan-index.md`' "$REPO_ROOT/skills/en-plan/references/plan-default-branch-checkpoint.md" \
+  && pass "resuming a plan branch accepts the index in its commits" \
+  || fail "resuming a plan branch accepts the index in its commits"
 grep -q 'no-commit.*`docs/generated/plan-index.md`' "$REPO_ROOT/skills/en-plan/references/plan-default-branch-checkpoint.md" \
   && pass "the no-commit path names the index for the hand commit" \
   || fail "the no-commit path names the index for the hand commit"
