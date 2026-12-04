@@ -220,17 +220,6 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Rule key:** carried-file-and-citation-same-unit
 - **Logged:** 2026-09-26
 
-### TD38. No skill adds a new plan to the generated plan index
-
-- **Source:** EN23 build, post-build docs lint
-- **Severity:** P2
-- **Confidence:** 9/10
-- **Location:** `docs/generated/plan-index.md` (frontmatter `generator: en-learn`); `skills/en-sweep/references/doc-lints.md` (regeneration)
-- **Why it matters:** `index-coverage.plan-missing` is a P1 on every branch from the moment `/en-plan` writes a plan until a sweep regenerates the index. EN18 to EN21 each shipped with it red, and `b22a480` backfilled them by hand. The frontmatter names `en-learn` as the generator, but `/en-learn` maintains only `learning-index.md`.
-- **Suggested fix:** Have `/en-plan`'s auto-commit step append the plan's line under `## Active`, and `/en-learn`'s lifecycle flip move it to `## Completed`, both in the generator's existing line format; or make the lint rule advisory for plans under `active/`.
-- **Logged:** 2026-09-27
-- **Seen again:** 2026-11-10, EN28 post-build lint. `ensemble-lint --fix` now regenerates the index (58d1823) and `/en-learn`'s move refreshes it, but `/en-plan`'s promotion still lints `docs/plans/active` only, which never runs `index-coverage.plan-missing`. The rest of the fix is one `bin/ensemble-lint --fix --quiet --scope docs/generated/plan-index.md` at promotion, the way `/en-learn` does it.
-
 ### TD39. A plan can gate on evidence a called skill never leaves behind
 
 - **Source:** en-learn capture (EN23 build)
@@ -1025,3 +1014,16 @@ inferring its caller from context.
 - **Suggested fix:** have `/en-flow` read `plan_store` itself and refuse before
   invoking `/en-plan`, or pass an explicit flag the refusal keys on.
 - **Logged:** 2026-09-22
+
+### TD38. ~~No skill adds a new plan to the generated plan index~~ RESOLVED 2026-12-04
+
+**Resolved 2026-12-04.** `/en-plan` refreshes the index when it promotes a plan to `open` and commits it with the plan, next to the `/en-ship` and `/en-learn` completion flips; `tests/lint/plan-index-generator.test.sh` pins all three. The index's frontmatter now reads `generator: ensemble-lint`.
+
+- **Source:** EN23 build, post-build docs lint
+- **Severity:** P2
+- **Confidence:** 9/10
+- **Location:** `docs/generated/plan-index.md` (frontmatter `generator: en-learn`); `skills/en-sweep/references/doc-lints.md` (regeneration)
+- **Why it matters:** `index-coverage.plan-missing` is a P1 on every branch from the moment `/en-plan` writes a plan until a sweep regenerates the index. EN18 to EN21 each shipped with it red, and `b22a480` backfilled them by hand. The frontmatter names `en-learn` as the generator, but `/en-learn` maintains only `learning-index.md`.
+- **Suggested fix:** Have `/en-plan`'s auto-commit step append the plan's line under `## Active`, and `/en-learn`'s lifecycle flip move it to `## Completed`, both in the generator's existing line format; or make the lint rule advisory for plans under `active/`.
+- **Logged:** 2026-09-27
+- **Seen again:** 2026-11-10, EN28 post-build lint. `ensemble-lint --fix` now regenerates the index (58d1823) and `/en-learn`'s move refreshes it, but `/en-plan`'s promotion still lints `docs/plans/active` only, which never runs `index-coverage.plan-missing`. The rest of the fix is one `bin/ensemble-lint --fix --quiet --scope docs/generated/plan-index.md` at promotion, the way `/en-learn` does it.
