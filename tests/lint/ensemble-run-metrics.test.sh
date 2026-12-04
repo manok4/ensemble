@@ -436,6 +436,11 @@ for i in $(seq 1 10); do
 done
 for l in $ids; do rmA finish "$l" & done
 wait
+# A finish that waits out the 0.4s rotate lock holds its run open and publishes
+# on the next finish, the retry contract section 19 pins. On a loaded machine
+# some of these ten defer, so finish each once more, as a caller would, before
+# counting: the invariant is exactly once after the retry, not on first try.
+for l in $ids; do rmA finish "$l" >/dev/null 2>&1; done
 missing=0; dupes=0
 for i in $(seq 1 10); do
   n=$(cat "$ROLL" "$ROLL.1" 2>/dev/null | grep -cF "\"run_id\":\"conc$i\"" || true)
