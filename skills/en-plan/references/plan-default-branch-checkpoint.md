@@ -45,7 +45,7 @@ All branch operations happen **before** the plan-file write, while the working t
 | Response | Action | Recorded in the report |
 |---|---|---|
 | `y` (default) | Branch `<plan_id>-<slug>` doesn't exist → `git checkout -b <plan_id>-<slug>` from the current commit. Exists → inspect `git log <default-branch>..<branch>`: only paths under `docs/plans/` → `git checkout <branch>` and surface *"Existing branch `<branch>` has prior plan commits; resuming."*; build commits or commits outside `docs/plans/` → **refuse the auto-resume** and prompt for an alternate name (`<plan_id>-<slug>-2` / custom / abort). | `default_branch_checkpoint: auto_branched` |
-| `no-commit` | Stay on the current branch, no switch. The auto-commit step is skipped entirely; surface manual instructions. | `default_branch_checkpoint: no_commit_requested` |
+| `no-commit` | Stay on the current branch, no switch. The auto-commit step is skipped entirely; surface manual instructions, which name the plan and `docs/generated/plan-index.md`. | `default_branch_checkpoint: no_commit_requested` |
 | `current` | Stay on the default branch, no switch. The auto-commit step commits there normally, with an audit note. | `default_branch_checkpoint: committed_to_default_branch` |
 | `details` | Print diagnostics (detected default branch + which source resolved it, target branch name, whether that branch exists, the `protected_branches:` future-extension note), then re-display the four options. **Non-terminal — loop until a terminal response.** | — |
 
