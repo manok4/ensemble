@@ -290,11 +290,13 @@ done
 # Optional functional smoke: only runs if envsubst is installed (gettext
 # package; not on macOS by default). When available, we verify substitution
 # actually replaces the placeholders.
-if command -v envsubst >/dev/null 2>&1; then
+# `env -i` clears PATH, so name envsubst by its resolved path: a Homebrew
+# install sits outside env's default search path.
+if envsubst_bin=$(command -v envsubst); then
   substituted=$(echo "$template" | env -i \
     ARTIFACT_TYPE=plan PROJECT_CONTEXT="Test project" GOAL="Test goal" \
     ARTIFACT_BODY="ARTIFACT-MARKER-12345" PEER_MODE=cross-agent \
-    SINGLE_AGENT_NOTE="" PLAN_REVIEW_DIMENSIONS="" envsubst)
+    SINGLE_AGENT_NOTE="" PLAN_REVIEW_DIMENSIONS="" "$envsubst_bin")
   if echo "$substituted" | grep -q "ARTIFACT-MARKER-12345"; then
     pass "[envsubst-doc] envsubst substitutes ARTIFACT_BODY into template (functional smoke)"
   else

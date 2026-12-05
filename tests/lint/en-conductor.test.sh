@@ -46,6 +46,10 @@ done
 
 printf '%s\n' "$st" | grep -E '^\| QA \|' | grep -qF 'only when `needs_browser` is true' \
   && pass "QA runs only when the diff needs a browser" || fail "the QA row must gate on needs_browser"
+assert_contains "$st" "log stage qa <ok|failed> '<summary>; <link line>; <page line>'" "QA logs its summary and evidence lines, pass or fail"
+assert_contains "$st" '`<n> flows: <p> Pass, <f> Fail, <s> Skip; <b> bugs fixed`' "the QA summary counts flows by outcome and bugs fixed"
+assert_contains "$st" 'the `page:` path followed by that reason' "with no link, the report falls back to the run page's path"
+has 'the QA summary and review link whenever a `qa` stage row is `ok` or `failed`' "the report shows QA's summary and review link"
 printf '%s\n' "$st" | grep -E '^\| Ship \|' | grep -qF 'skipped under `--no-ship` or `local_only`' \
   && pass "Ship is skipped under --no-ship on the plan route" || fail "the Ship row must skip under --no-ship"
 assert_contains "$st" 'stage ship skipped' "the skip is logged"
