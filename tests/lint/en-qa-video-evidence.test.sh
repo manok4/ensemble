@@ -42,7 +42,7 @@ grep -qF '.test-output/qa-' "$QA_DRIVER" \
 # --- the contract returns the link, and the conductor relays it ---------------
 grep -qE '^\| evidence \|' "$QA_CONTRACT" \
   && pass "the contract returns an evidence field" || fail "the contract returns an evidence field"
-grep -E '^\| QA \|' "$CONDUCTOR" | grep -qF "log stage qa ok '<link line>'" \
+grep -qF "log stage qa <ok|failed> '<summary>; <link line>; <page line>'" "$CONDUCTOR" \
   && pass "the conductor's QA stage relays the evidence line" \
   || fail "the conductor's QA stage relays the evidence line"
 
