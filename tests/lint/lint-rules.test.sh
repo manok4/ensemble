@@ -1200,6 +1200,29 @@ for scope in ./docs/ "$TMP/docs/"; do
   fi
 done
 
+# --- Linear plan store: plan IDs resolve in Linear, not in docs/plans/ ---------
+# Under plan_store: linear a reviewed plan is published to Linear and archived,
+# with no plan commit (D118), so an ID cited in docs has no repo file. One repo
+# saw 59 broken-fr P1s for its Linear plans (2026-12-06). The switch is read
+# from the repo's .ensemble/config.local.yaml only, so CI sees what a laptop does.
+setup_minimum
+mkdir -p "$TMP/.ensemble"
+perl -pi -e 's/^depth: standard$/depth: standard\nplan_id_prefix: FR/' "$TMP/docs/foundation.md"
+printf '# Notes on FR99 live in Linear.\n' > "$TMP/docs/notes.md"
+printf 'sweep:\n  enabled: true\n\nplan_store: linear   # plans live in Linear\n' > "$TMP/.ensemble/config.local.yaml"
+result=$(run_lint); output="${result%%|||*}"
+assert_not_contains "$output" "FR99 cited but no plan file" "under plan_store: linear a plan ID with no repo file is not a finding"
+printf 'plan_store: local\n' > "$TMP/.ensemble/config.local.yaml"
+result=$(run_lint); output="${result%%|||*}"
+echo "$output" | grep -qF "FR99 cited but no plan file" \
+  && pass "under plan_store: local the missing plan still fires" \
+  || fail "under plan_store: local the missing plan still fires" "$(echo "$output" | head -5)"
+printf '# plan_store: linear\n  plan_store: linear\n' > "$TMP/.ensemble/config.local.yaml"
+result=$(run_lint); output="${result%%|||*}"
+echo "$output" | grep -qF "FR99 cited but no plan file" \
+  && pass "a commented or nested plan_store line is not the switch" \
+  || fail "a commented or nested plan_store line is not the switch" "$(echo "$output" | head -5)"
+
 # --- broken-u: units qualified with another plan's ID --------------------------
 # "FR80 U5" cites FR80's unit, not this plan's, and so does a bare "U5" in the
 # same file. U7 is never qualified and "FR50 U9" names this plan, so both must

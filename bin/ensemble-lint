@@ -147,6 +147,16 @@ get_plan_prefixes() {
   printf '%s' "$prefixes"
 }
 
+# --- Helper: does this repo keep its plans in Linear? ---
+# Under plan_store: linear a reviewed plan is published to Linear with no plan
+# commit (D118), so a cited plan ID has no file under docs/plans/. Read from
+# the repo's .ensemble/config.local.yaml only, never the user's config, so CI
+# and a laptop agree: a top-level key, an optional trailing comment.
+plan_store_is_linear() {
+  [ -f .ensemble/config.local.yaml ] \
+    && grep -qE '^plan_store:[[:space:]]*["'"'"']?linear["'"'"']?[[:space:]]*(#.*)?$' .ensemble/config.local.yaml
+}
+
 # --- Helper: list relevant files under SCOPE ---
 collect_files() {
   if [ -d "$SCOPE" ]; then
@@ -604,9 +614,10 @@ check_cross_links() {
   # foundation.md `plan_id_prefix:` plus any prefix already in use under plans/.
   # Rule code retains the `broken-fr` name for back-compat. With no prefix from
   # either source there is nothing to cite, so skip rather than build `\b()`.
-  # Archived plans in docs/plans/legacy/ count as valid targets.
+  # Archived plans in docs/plans/legacy/ count as valid targets. Under a Linear
+  # plan store the plans live in Linear, so there is nothing here to resolve.
   local fr_ids=""
-  if [ -n "$plan_prefixes" ]; then
+  if [ -n "$plan_prefixes" ] && ! plan_store_is_linear; then
     local plan_id_pattern="\\b(${plan_prefixes})[0-9]{2,3}\\b"
     fr_ids=$(grep -oE "$plan_id_pattern" "$file" | sort -u || true)
   fi
