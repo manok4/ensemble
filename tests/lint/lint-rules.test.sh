@@ -183,6 +183,16 @@ d_single=$(cd "$TMP" && "$LINT" --scope docs/designs/2026-01-01-x.md 2>&1 | grep
 d_dir=$(cd "$TMP" && "$LINT" --scope docs/designs 2>&1 | grep -c "cross-link.broken-r")
 [ "$d_single" -ge 1 ] && assert_eq "$d_dir" "$d_single" "a design doc scoped alone reports the same cross-link findings as its directory" \
   || fail "a design doc scoped alone must run its per-file rules" "single=$d_single dir=$d_dir"
+# A dotted code such as the SKU ORN.ZX811.V2.R0 holds an R and digits, but it
+# is not a requirement citation; R97 beside it still is.
+printf '# Report\n\nOrder lines: ORN.ZX811.V2.R0 and ORN.ZXDIP.R12. Cites R97.\n' > "$TMP/docs/designs/2026-01-02-skus.md"
+out=$(cd "$TMP" && "$LINT" --scope docs/designs/2026-01-02-skus.md 2>&1)
+printf '%s' "$out" | grep -qE 'Citation of R(0|12) ' \
+  && fail "an R-ID inside a dotted code is not a citation" "$(printf '%s' "$out" | grep 'broken-r')" \
+  || pass "an R-ID inside a dotted code is not a citation"
+printf '%s' "$out" | grep -qF 'Citation of R97 ' \
+  && pass "a plain R-ID beside a dotted code still fires" \
+  || fail "a plain R-ID beside a dotted code still fires" "$out"
 
 # --- temp files are placed explicitly (EN16 U14) ------------------------------
 # Three bare `mktemp` calls relied on the platform default. macOS falls back to
