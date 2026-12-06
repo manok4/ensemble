@@ -39,6 +39,16 @@ printf '%s' "$out" | grep -qF 'td.enforce-layer' \
   && fail "an L2 entry with a concrete check is accepted" "$out" \
   || pass "an L2 entry with a concrete check is accepted"
 
+tracker '### TD31. Route-segment path
+
+- **Enforce at:** L2 static
+- **Proposed check:** src/app/(app)/cases/[caseId]/@modal/page.test.tsx: a disabled user sees the neutral page
+- **Logged:** 2026-12-06'
+out=$(lint)
+printf '%s' "$out" | grep -qF 'td.enforce-layer' \
+  && fail "a check path with route groups, dynamic segments and slots is accepted" "$out" \
+  || pass "a check path with route groups, dynamic segments and slots is accepted"
+
 tracker '### TD24. No check
 
 - **Enforce at:** L1 structure
