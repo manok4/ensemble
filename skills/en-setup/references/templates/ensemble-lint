@@ -1013,11 +1013,18 @@ extract_unit_files() {
         printf "%s|%s|%s\n", uid, p, m
       }
     }
+    # An inline value may wrap onto indented lines that are not bullets. They
+    # are joined and read once, so a wrapped path is a path and a wrapped
+    # description stays description.
+    function flush() { if (buf != "") take(buf); buf = "" }
+    inf && buf != "" && /^[[:space:]]+[^-*[:space:]]/ { s = $0; sub(/^[[:space:]]+/, "", s); buf = buf " " s; next }
+    { flush() }
     /^### U[0-9]+/ { match($0, /U[0-9]+/); uid = substr($0, RSTART, RLENGTH); inf = 0; next }
     /^## / { uid = ""; inf = 0; next }
-    uid && /^- \*\*Files:\*\*/ { inf = 1; s = $0; sub(/^- \*\*Files:\*\*[[:space:]]*/, "", s); if (s != "") take(s); next }
+    uid && /^- \*\*Files:\*\*/ { inf = 1; s = $0; sub(/^- \*\*Files:\*\*[[:space:]]*/, "", s); buf = s; next }
     inf && /^[[:space:]]+[-*][[:space:]]/ { s = $0; sub(/^[[:space:]]+[-*][[:space:]]+/, "", s); take(s); next }
     inf && /^- / { inf = 0 }
+    END { flush() }
   ' "$1"
 }
 

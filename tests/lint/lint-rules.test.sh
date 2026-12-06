@@ -1385,6 +1385,22 @@ files_unit 1 '`bin/ensemble-lint` (modify): adds `--fast` and `--slow`' | files_
 files_lint
 assert_not_contains "$output" "unit.files-" "a span after and inside a description is not a path"
 
+# An inline Files list may wrap onto indented lines; the wrapped paths are
+# part of the list. A wrapped description stays description.
+setup_minimum; mk_tree
+printf '### U1. Unit\n\n- **Goal:** x\n- **Risk:** low\n- **Category:** other\n- **Gated:** false\n- **Files:** `bin/ensemble-lint` (modify),\n  `src/wrapped.ts`,\n  `bin/gone-wrapped` (modify)\n- **Approach:** ok\n' | files_plan EN85 open active
+files_lint
+echo "$output" | grep -q '\[P2\] unit.files-unmarked.*1 Files path' \
+  && pass "an unmarked path on a wrapped Files line is counted" \
+  || fail "an unmarked path on a wrapped Files line is counted" "$output"
+echo "$output" | grep -q '\[P1\] unit.files-missing.*bin/gone-wrapped' \
+  && pass "a missing path on a wrapped Files line is P1" \
+  || fail "a missing path on a wrapped Files line is P1" "$output"
+setup_minimum; mk_tree
+printf '### U1. Unit\n\n- **Goal:** x\n- **Risk:** low\n- **Category:** other\n- **Gated:** false\n- **Files:** `bin/ensemble-lint` (modify): adds the\n  `--fast` flag\n- **Approach:** ok\n' | files_plan EN86 open active
+files_lint
+assert_not_contains "$output" "unit.files-" "a wrapped description span is not a path"
+
 # A (modify) glob is satisfied by a file an earlier unit creates, and not by
 # one only a later unit creates.
 setup_minimum; mk_tree
