@@ -958,8 +958,9 @@ check_plan_unit_test_scenarios() {
 # --- Helper: one line per Files: path, "uid|path|marker" in plan order ---
 # A path is a backticked span that opens an entry: the start of a nested
 # bullet, or the start of a comma-separated item on the inline line. A span
-# later in the entry is description (`bin/x` (modify): adds the `--fast` flag),
-# not a path. A value with no backticks is split on commas. The marker is the
+# joined by "and" or ";" to a path just before it is a path too
+# (`a` (modify) and `b`; `c`). A span later in the entry is description
+# (`bin/x` (modify): adds the `--fast` flag), not a path. A value with no backticks is split on commas. The marker is the
 # parenthesised word right after the path: create, modify or delete, with new
 # read as create, and an annotation may follow it inside the parentheses
 # ((new, executable)). Anything else, or nothing, is an empty marker.
@@ -972,16 +973,18 @@ extract_unit_files() {
       }
       return ""
     }
-    function take(s,   p, lead, rest, n, i, parts, t, m) {
+    function take(s,   p, lead, rest, n, i, parts, t, m, prev) {
       if (index(s, "`")) {
+        prev = 0
         while (match(s, /`[^`]+`/)) {
           p = substr(s, RSTART + 1, RLENGTH - 2); lead = substr(s, 1, RSTART - 1)
           rest = substr(s, RSTART + RLENGTH)
-          if (lead ~ /^[[:space:],]*$/) {
+          if (lead ~ /^[[:space:],]*$/ || (prev && lead ~ /^[[:space:],;]*(and[[:space:]]+)?$/)) {
             m = marker(rest)
             printf "%s|%s|%s\n", uid, p, m
             if (m != "") rest = substr(rest, index(rest, ")") + 1)
-          }
+            prev = 1
+          } else prev = 0
           s = rest
         }
         return

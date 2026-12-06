@@ -1332,6 +1332,26 @@ printf '### U1. Unit\n\n- **Goal:** x\n- **Risk:** low\n- **Category:** other\n-
 files_lint
 assert_not_contains "$output" "unit.files-" "description spans and annotated markers fire nothing"
 
+# A path joined to the one before it by "and" or ";" is a path too, so the
+# rules see it. Once the entry turns to description, a span after "and" is
+# still description.
+setup_minimum; mk_tree
+files_unit 1 '`bin/ensemble-lint` (modify) and `src/p.ts`; `src/q.ts`' | files_plan EN82 open active
+files_lint
+echo "$output" | grep -q '\[P2\] unit.files-unmarked.*2 Files path' \
+  && pass "paths after and or ; are counted when unmarked" \
+  || fail "paths after and or ; are counted when unmarked" "$output"
+setup_minimum; mk_tree
+files_unit 1 '`bin/ensemble-lint` (modify) and `bin/gone` (modify)' | files_plan EN83 open active
+files_lint
+echo "$output" | grep -q '\[P1\] unit.files-missing.*bin/gone' \
+  && pass "a missing path after and is P1" \
+  || fail "a missing path after and is P1" "$output"
+setup_minimum; mk_tree
+files_unit 1 '`bin/ensemble-lint` (modify): adds `--fast` and `--slow`' | files_plan EN84 open active
+files_lint
+assert_not_contains "$output" "unit.files-" "a span after and inside a description is not a path"
+
 # A (modify) glob is satisfied by a file an earlier unit creates, and not by
 # one only a later unit creates.
 setup_minimum; mk_tree
