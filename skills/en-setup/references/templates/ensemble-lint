@@ -1182,7 +1182,7 @@ check_td_enforce_layer() {
     case "$layer" in
       L1|"L1 structure"|L2|"L2 static")
         check="${check#\`}"; check="${check%\`}"
-        if ! printf '%s' "$check" | grep -qE '^[A-Za-z0-9_./-]+:[[:space:]]+[^[:space:]]'; then
+        if ! printf '%s' "$check" | grep -qE '^[][A-Za-z0-9_./()@-]+:[[:space:]]+[^[:space:]]'; then
           emit "td.enforce-layer" "$file" "" "P1" \
             "$tdid is routed to ${layer%% *} but names no concrete check" \
             "Add '- **Proposed check:** <path>: <rule or assertion>' per references/enforcement-layers.md"

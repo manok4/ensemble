@@ -88,7 +88,7 @@ esac
 CHECK="${CHECK#\`}"; CHECK="${CHECK%\`}"
 case "$LAYER_LABEL" in
   L1*|L2*)
-    printf '%s' "$CHECK" | grep -qE '^[A-Za-z0-9_./-]+:[[:space:]]+[^[:space:]]' \
+    printf '%s' "$CHECK" | grep -qE '^[][A-Za-z0-9_./()@-]+:[[:space:]]+[^[:space:]]' \
       || die 2 "${LAYER_LABEL%% *} needs --check \"<path>: <rule or assertion>\" with both parts" ;;
 esac
 

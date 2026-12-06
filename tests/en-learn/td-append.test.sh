@@ -92,6 +92,13 @@ assert_eq "2" "$?" "an L2 check with nothing after the colon is refused"
 assert_eq "2" "$?" "L5 is refused, since it routes to a learning"
 assert_eq "$before" "$(cat "$TR")" "a refused call writes nothing"
 
+# --- a check path may hold route groups, dynamic segments and slots ---
+fixture
+"$APPEND" --tracker "$TR" --title t --source s --severity P3 --confidence 5 --location l \
+  --why w --fix f --enforce-at L2 --check "src/app/(app)/cases/[caseId]/@modal/page.test.tsx: a disabled user sees the neutral page" \
+  --rule-key route-path >/dev/null 2>&1
+assert_eq "0" "$?" "an L2 check on a route path is accepted, as the lint accepts it"
+
 # --- L3 needs no check ---
 fixture
 "$APPEND" --tracker "$TR" --title "Document migrate.py" --source s --severity P3 --confidence 6 \
