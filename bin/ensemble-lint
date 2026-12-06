@@ -960,10 +960,11 @@ check_plan_unit_test_scenarios() {
 # bullet, or the start of a comma-separated item on the inline line. A span
 # joined by "and" or ";" to a path just before it is a path too
 # (`a` (modify) and `b`; `c`). A span later in the entry is description
-# (`bin/x` (modify): adds the `--fast` flag), not a path. A value with no backticks is split on commas. The marker is the
-# parenthesised word right after the path: create, modify or delete, with new
-# read as create, and an annotation may follow it inside the parentheses
-# ((new, executable)). Anything else, or nothing, is an empty marker.
+# (`bin/x` (modify): adds the `--fast` flag), not a path. A value with no
+# backticks is split on commas. The marker is the parenthesised word right
+# after the path: create, modify or delete, with new read as create, and an
+# annotation may follow it inside the parentheses ((new, executable)).
+# Anything else, or nothing, is an empty marker.
 extract_unit_files() {
   awk '
     function marker(rest,   m) {
