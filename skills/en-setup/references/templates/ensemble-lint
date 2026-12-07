@@ -973,10 +973,12 @@ check_plan_unit_test_scenarios() {
 # joined by "and" or ";" to a path just before it is a path too
 # (`a` (modify) and `b`; `c`). A span later in the entry is description
 # (`bin/x` (modify): adds the `--fast` flag), not a path. A value with no
-# backticks is split on commas. The marker is the parenthesised word right
-# after the path: create, modify or delete, with new read as create, and an
-# annotation may follow it inside the parentheses ((new, executable)).
-# Anything else, or nothing, is an empty marker.
+# backticks is split on commas, unless it opens with "none": the unit names
+# no files, and what follows is a note (none, a production operation).
+# The marker is the parenthesised word right after the path: create, modify
+# or delete, with new read as create, and an annotation may follow it inside
+# the parentheses ((new, executable)). Anything else, or nothing, is an
+# empty marker.
 extract_unit_files() {
   awk '
     function marker(rest,   m) {
@@ -1002,6 +1004,7 @@ extract_unit_files() {
         }
         return
       }
+      if (s ~ /^[[:space:]]*none([^[:alnum:]_.\/-]|$)/) return
       n = split(s, parts, ",")
       for (i = 1; i <= n; i++) {
         t = parts[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
