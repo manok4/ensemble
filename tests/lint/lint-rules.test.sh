@@ -183,6 +183,16 @@ d_single=$(cd "$TMP" && "$LINT" --scope docs/designs/2026-01-01-x.md 2>&1 | grep
 d_dir=$(cd "$TMP" && "$LINT" --scope docs/designs 2>&1 | grep -c "cross-link.broken-r")
 [ "$d_single" -ge 1 ] && assert_eq "$d_dir" "$d_single" "a design doc scoped alone reports the same cross-link findings as its directory" \
   || fail "a design doc scoped alone must run its per-file rules" "single=$d_single dir=$d_dir"
+# A dotted code such as the SKU ORN.ZX811.V2.R0 holds an R and digits, but it
+# is not a requirement citation; R97 beside it still is.
+printf '# Report\n\nOrder lines: ORN.ZX811.V2.R0 and ORN.ZXDIP.R12. Cites R97.\n' > "$TMP/docs/designs/2026-01-02-skus.md"
+out=$(cd "$TMP" && "$LINT" --scope docs/designs/2026-01-02-skus.md 2>&1)
+printf '%s' "$out" | grep -qE 'Citation of R(0|12) ' \
+  && fail "an R-ID inside a dotted code is not a citation" "$(printf '%s' "$out" | grep 'broken-r')" \
+  || pass "an R-ID inside a dotted code is not a citation"
+printf '%s' "$out" | grep -qF 'Citation of R97 ' \
+  && pass "a plain R-ID beside a dotted code still fires" \
+  || fail "a plain R-ID beside a dotted code still fires" "$out"
 
 # --- temp files are placed explicitly (EN16 U14) ------------------------------
 # Three bare `mktemp` calls relied on the platform default. macOS falls back to
@@ -1200,6 +1210,29 @@ for scope in ./docs/ "$TMP/docs/"; do
   fi
 done
 
+# --- Linear plan store: plan IDs resolve in Linear, not in docs/plans/ ---------
+# Under plan_store: linear a reviewed plan is published to Linear and archived,
+# with no plan commit (D118), so an ID cited in docs has no repo file. One repo
+# saw 59 broken-fr P1s for its Linear plans (2026-12-06). The switch is read
+# from the repo's .ensemble/config.local.yaml only, so CI sees what a laptop does.
+setup_minimum
+mkdir -p "$TMP/.ensemble"
+perl -pi -e 's/^depth: standard$/depth: standard\nplan_id_prefix: FR/' "$TMP/docs/foundation.md"
+printf '# Notes on FR99 live in Linear.\n' > "$TMP/docs/notes.md"
+printf 'sweep:\n  enabled: true\n\nplan_store: linear   # plans live in Linear\n' > "$TMP/.ensemble/config.local.yaml"
+result=$(run_lint); output="${result%%|||*}"
+assert_not_contains "$output" "FR99 cited but no plan file" "under plan_store: linear a plan ID with no repo file is not a finding"
+printf 'plan_store: local\n' > "$TMP/.ensemble/config.local.yaml"
+result=$(run_lint); output="${result%%|||*}"
+echo "$output" | grep -qF "FR99 cited but no plan file" \
+  && pass "under plan_store: local the missing plan still fires" \
+  || fail "under plan_store: local the missing plan still fires" "$(echo "$output" | head -5)"
+printf '# plan_store: linear\n  plan_store: linear\n' > "$TMP/.ensemble/config.local.yaml"
+result=$(run_lint); output="${result%%|||*}"
+echo "$output" | grep -qF "FR99 cited but no plan file" \
+  && pass "a commented or nested plan_store line is not the switch" \
+  || fail "a commented or nested plan_store line is not the switch" "$(echo "$output" | head -5)"
+
 # --- broken-u: units qualified with another plan's ID --------------------------
 # "FR80 U5" cites FR80's unit, not this plan's, and so does a bare "U5" in the
 # same file. U7 is never qualified and "FR50 U9" names this plan, so both must
@@ -1351,6 +1384,22 @@ setup_minimum; mk_tree
 files_unit 1 '`bin/ensemble-lint` (modify): adds `--fast` and `--slow`' | files_plan EN84 open active
 files_lint
 assert_not_contains "$output" "unit.files-" "a span after and inside a description is not a path"
+
+# An inline Files list may wrap onto indented lines; the wrapped paths are
+# part of the list. A wrapped description stays description.
+setup_minimum; mk_tree
+printf '### U1. Unit\n\n- **Goal:** x\n- **Risk:** low\n- **Category:** other\n- **Gated:** false\n- **Files:** `bin/ensemble-lint` (modify),\n  `src/wrapped.ts`,\n  `bin/gone-wrapped` (modify)\n- **Approach:** ok\n' | files_plan EN85 open active
+files_lint
+echo "$output" | grep -q '\[P2\] unit.files-unmarked.*1 Files path' \
+  && pass "an unmarked path on a wrapped Files line is counted" \
+  || fail "an unmarked path on a wrapped Files line is counted" "$output"
+echo "$output" | grep -q '\[P1\] unit.files-missing.*bin/gone-wrapped' \
+  && pass "a missing path on a wrapped Files line is P1" \
+  || fail "a missing path on a wrapped Files line is P1" "$output"
+setup_minimum; mk_tree
+printf '### U1. Unit\n\n- **Goal:** x\n- **Risk:** low\n- **Category:** other\n- **Gated:** false\n- **Files:** `bin/ensemble-lint` (modify): adds the\n  `--fast` flag\n- **Approach:** ok\n' | files_plan EN86 open active
+files_lint
+assert_not_contains "$output" "unit.files-" "a wrapped description span is not a path"
 
 # A (modify) glob is satisfied by a file an earlier unit creates, and not by
 # one only a later unit creates.
