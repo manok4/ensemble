@@ -1401,6 +1401,19 @@ printf '### U1. Unit\n\n- **Goal:** x\n- **Risk:** low\n- **Category:** other\n-
 files_lint
 assert_not_contains "$output" "unit.files-" "a wrapped description span is not a path"
 
+# A unit that names no files may say why after "none"; the note is not a
+# path. A bare path that merely starts with "none" still is.
+setup_minimum; mk_tree
+{ files_unit 1 'none, production operation with protected evidence artifacts'; files_unit 2 'none (operational)'; } | files_plan EN87 open active
+files_lint
+assert_not_contains "$output" "unit.files-" "a note after none is not a path"
+setup_minimum; mk_tree
+files_unit 1 'none_tool.py' | files_plan EN88 open active
+files_lint
+echo "$output" | grep -q '\[P2\] unit.files-unmarked.*1 Files path' \
+  && pass "a path that starts with none is still a path" \
+  || fail "a path that starts with none is still a path" "$output"
+
 # A (modify) glob is satisfied by a file an earlier unit creates, and not by
 # one only a later unit creates.
 setup_minimum; mk_tree
