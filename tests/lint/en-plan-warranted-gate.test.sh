@@ -134,7 +134,27 @@ grep -qF 'Nor is a choice you can make yourself whose answer is cheap to reverse
   && pass "condition 1 excludes a choice the agent can make that is cheap to reverse" \
   || fail "plan-or-fix.md condition 1 must exclude agent-settleable, reversible choices"
 
-# --- 7. en-fix reads the same list ---
+# --- 7. a plan on a risk surface keeps its peer pass (D152) ---
+# The route keeps a small risk-surface change as a plan so it gets a written
+# plan and a peer pass. The size auto-skips then dropped the peer pass from
+# exactly those plans: a one-unit Lightweight plan to drop six production
+# tables reached Linear with peer_review_iterations: 0. Both the peer step and
+# the status flip must carve risk out of the auto-skips, or the flip promotes
+# a plan the peer step was told to review.
+peer=$(grep -nE '^[0-9]+\. \*\*Outside Voice review' "$SKILL" | head -1 | cut -d: -f1)
+skipline=$(awk -v p="$peer" 'NR>p && /Auto-skipped under/ {print; exit}' "$SKILL")
+missing=""
+for c in 'Neither auto-skip applies to a plan on a risk surface' 'references/plan-or-fix.md' '`risk: high`' '`risk: destructive`'; do
+  printf '%s' "$skipline" | grep -qF -- "$c" || missing="$missing '$c'"
+done
+[ -n "$peer" ] && [ -z "$missing" ] \
+  && pass "the peer step's auto-skips exclude a plan on a risk surface" \
+  || fail "the peer step must keep the peer pass on a risk-surface plan" "peer=$peer missing:$missing"
+grep -qF -- '- The peer was auto-skipped under `skip_peer_below_lines` (plan < 50 lines) or `skip_peer_on_lightweight: true`, on a plan with no risk surface.' "$SKILL" \
+  && pass "the status flip promotes an auto-skipped plan only when it has no risk surface" \
+  || fail "the status flip must not promote a risk-surface plan whose peer pass was auto-skipped"
+
+# --- 8. en-fix reads the same list ---
 assert_eq "$(hash_file "$LIST")" "$(hash_file "$REPO_ROOT/skills/en-fix/references/plan-or-fix.md")" \
   "en-plan and en-fix carry the same plan-or-fix.md"
 

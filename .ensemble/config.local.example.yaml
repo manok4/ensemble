@@ -22,7 +22,8 @@
 # /en-review ignores it: ensemble-review-tier sets review depth.
 # skip_peer_below_lines: 50
 
-# Skip peer review on Lightweight depth.
+# Skip peer review on Lightweight depth. Neither skip applies to a plan on a
+# risk surface (auth, payments, migrations, contracts, destructive data).
 # skip_peer_on_lightweight: true
 
 # --- en-ship watch loop ---
