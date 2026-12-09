@@ -114,7 +114,7 @@ Concrete implementation plan with stable U-IDs and Outside Voice peer review. Ha
     - The loop exited with `verdict: approve`.
     - `--no-peer` was passed.
     - `PEER_AVAILABLE=false` from host detection.
-    - The peer was auto-skipped under `skip_peer_below_lines` (plan < 50 lines) or `skip_peer_on_lightweight: true`, on a plan with no risk surface.
+    - The peer was auto-skipped under `skip_peer_below_lines` (plan < 50 lines) or `skip_peer_on_lightweight: true`, on a plan with no risk surface. A risk-surface plan goes back to the Outside Voice step.
     - The cap was hit on `verdict: revise` AND the user chose "accept as-is".
     - The peer returned `verdict: reject` AND the user explicitly overrode it.
 
