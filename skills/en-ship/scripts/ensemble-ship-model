@@ -9,7 +9,7 @@
 #                        ship_effort_claude  one of SHIP_EFFORTS
 #   --host codex         ship_model_codex    an operator's Codex model ID
 #                        ship_effort_codex   one of SHIP_EFFORTS
-#   --host antigravity   none yet: always the session model and effort (D153, TD49)
+#   --host antigravity   none yet: always the session model and effort (D153)
 #
 # The effort follows every rule below that the model does. Unset, a Claude
 # child on another model runs at that model's default effort, and a Codex

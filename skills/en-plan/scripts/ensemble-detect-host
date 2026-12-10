@@ -120,6 +120,9 @@ peer_for_words() {
   command -v jq >/dev/null 2>&1 && [ -f "$CONFIG_JSON" ] || return 0
   raw=$(jq -r --arg k "$key" '.[$k] // empty' "$CONFIG_JSON" 2>/dev/null) || return 0
   [ -n "$raw" ] || return 0
+  # Split on whitespace only: `ag*` is a word to reject, never a glob to expand
+  # against whatever the current directory holds.
+  set -f
   for word in $raw; do
     case "$word" in
       claude|codex|agy) ;;
@@ -132,6 +135,7 @@ peer_for_words() {
     case " $kept " in *" $word "*) continue ;; esac
     kept="${kept:+$kept }$word"
   done
+  set +f
   if [ -n "$kept" ]; then
     PEER_CANDIDATES="$kept"
     PEER_SOURCE="$key"
@@ -143,13 +147,15 @@ peer_for_words
 
 # --- Session cache: read --------------------------------------------------
 # After HOST, never before: a file written by another host's session must not
-# answer for this one. Only the peer probe below is worth caching. A config.json
-# edited after the cache was written discards it, so a changed peer_for_<host>
-# or peer_mode_override takes effect at once rather than within the TTL.
+# answer for this one. Only the peer probe below is worth caching. The cache
+# answers only while it is strictly newer than config.json, so a changed
+# peer_for_<host> or peer_mode_override takes effect at once rather than within
+# the TTL. Strictly: bash 3.2 compares whole seconds, and an edit in the second
+# the cache was written must not be missed; the cost is one re-detection.
 CACHE_FILE="${ENSEMBLE_DETECT_CACHE_FILE:-$HOME/.ensemble/host-cache-$HOST.env}"
 CACHE_TTL_MIN="${ENSEMBLE_DETECT_CACHE_TTL_MIN:-60}"
 
-if [ "$NO_CACHE" != "true" ] && [ -f "$CACHE_FILE" ] && ! [ "$CONFIG_JSON" -nt "$CACHE_FILE" ]; then
+if [ "$NO_CACHE" != "true" ] && [ -f "$CACHE_FILE" ] && [ "$CACHE_FILE" -nt "$CONFIG_JSON" ]; then
   # File mtime is within TTL → emit cached output and exit
   if [ -n "$(find "$CACHE_FILE" -mmin -"$CACHE_TTL_MIN" 2>/dev/null)" ]; then
     cat "$CACHE_FILE"

@@ -329,7 +329,8 @@ render_claude_agent() {  # <agent.md> <dst.md> -> 0 rendered (copy), 1 no effort
 # hang the agent rather than fail it (EN33). So each agent is rendered: the
 # Claude tool list mapped through antigravity_tool, a source with no `tools:`
 # line starting from the full set less its `disallowedTools`, and
-# `model: inherit`, since a per-agent model for Antigravity is TD49. The body is
+# a `model:` tier from agent_model_antigravity_<tier>, `inherit` when unset
+# (D154). The body is
 # copied unchanged. A tool with no mapping refuses the render by name rather
 # than guessing at an equivalent. Grep and Glob become run_command: agy 1.5.27
 # gives a custom agent no search tool (checked live 2026-12-09; grep_search and

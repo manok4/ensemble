@@ -209,8 +209,10 @@ for cfg in '{"peer_for_claude":"codex agy","peer_model_antigravity":"claude-sonn
            '{"peer_model_antigravity":"claude-sonnet-5-5-high"}'; do
   printf '%s\n' "$cfg" > "$H1/.ensemble/config.json"
   run_setup "$H1" --host antigravity --verify-only; vo_rcs="$vo_rcs $?"
-  if grep -q "Antigravity peer: ⚠ peer_for_claude names agy with a Claude model (claude-sonnet-5-5-high)" "$WORK/out"; then vo_warn="$vo_warn y"; else vo_warn="$vo_warn n"; fi
+  if grep -q "Antigravity peer: ⚠" "$WORK/out"; then vo_warn="$vo_warn y"; else vo_warn="$vo_warn n"; fi
+  [ "$vo_warn" != " y" ] || vo_line=$(grep "Antigravity peer: ⚠" "$WORK/out")
 done
+assert_contains "${vo_line:-}" "peer_for_claude names agy with a Claude model (claude-sonnet-5-5-high)" "--verify-only names the Claude model it warns about"
 assert_eq " y n n" "$vo_warn" "--verify-only warns only when peer_for_claude names agy and peer_model_antigravity is a Claude model"
 assert_eq " 0 0 0" "$vo_rcs" "--verify-only exits the same with or without the warning"
 rm -f "$H1/.ensemble/config.json"
@@ -230,17 +232,18 @@ src_tier() {  # <agent name> -> the tier of the first carrier's copy
   esac
 }
 H9="$WORK/h9"; mkdir -p "$H9/.ensemble"
-printf '{"agent_model_antigravity_evidence":"pro"}\n' > "$H9/.ensemble/config.json"
+printf '{"agent_model_antigravity_retrieval":"flash_lite","agent_model_antigravity_evidence":"pro","agent_model_antigravity_ceiling":"flash"}\n' > "$H9/.ensemble/config.json"
 run_setup "$H9" --host antigravity --symlink; rc=$?
-assert_exit_code 0 "$rc" "setup with an Antigravity tier key exits 0"
-R9="$(root_of "$H9")"; wrong=""; n_pro=0
+assert_exit_code 0 "$rc" "setup with the Antigravity tier keys exits 0"
+R9="$(root_of "$H9")"; wrong=""; seen=""
 for a in "$R9"/agents/*.md; do
-  n=$(basename "$a" .md); want=inherit
-  [ "$(src_tier "$n")" = evidence ] && { want=pro; n_pro=$((n_pro + 1)); }
+  n=$(basename "$a" .md); t=$(src_tier "$n")
+  case "$t" in retrieval) want=flash_lite ;; evidence) want=pro ;; *) want=flash ;; esac
+  case " $seen " in *" $t "*) ;; *) seen="$seen $t" ;; esac
   grep -qx "model: $want" "$a" || wrong="$wrong $n:$(awk '/^model:/{print $2; exit}' "$a")"
 done
-assert_eq "" "$(echo $wrong)" "evidence-tier agents render model: pro, the rest model: inherit"
-[ "$n_pro" -gt 0 ] && pass "at least one bundled agent is evidence tier ($n_pro)" || fail "at least one bundled agent is evidence tier" "none"
+assert_eq "" "$(echo $wrong)" "each agent renders the tier its source names: retrieval flash_lite, evidence pro, ceiling flash"
+assert_eq "3" "$(echo $seen | wc -w | tr -d ' ')" "the bundled agents span all three tiers, so each key is exercised"
 grep -q "rendered agents/repo-research.md (tools:.*; model: pro" "$WORK/out" \
   && pass "setup logs the rendered tier" || fail "setup logs the rendered tier" "$(grep 'agents/repo-research' "$WORK/out")"
 

@@ -126,14 +126,17 @@ case "$PEER_CMD_IN" in
     ;;
   agy|agy\ *|*/agy|*/agy\ *)
     # Antigravity (D153, D154): --model only when the operator supplied one,
-    # same grammar as above plus agy's 64-character bound. The tier is agy's
+    # same grammar as above plus agy's 64-character bound, and never a leading
+    # dash: agy reads `--model --version` as the --version flag (1.5.28,
+    # checked 2026-12-10), so a dash-led id would reach argv beside the deny
+    # list as a flag of its own. The tier is agy's
     # own --effort, but an id that already names an effort level
     # (gemini-4-neon-low) conflicts with a different --effort and agy exits 1,
     # so the id wins and --effort is left off. Only an EMITTED model can
     # suppress it: an id that fails the grammar leaves the effort in place.
     PEER_MODEL=""
     case "$AGY_MODEL" in
-      ''|*[!A-Za-z0-9._-]*) ;;
+      ''|-*|*[!A-Za-z0-9._-]*) ;;
       *) [ "${#AGY_MODEL}" -le 64 ] && PEER_MODEL="--model $AGY_MODEL" ;;
     esac
     if [ "$EFFORT" = inherit ]; then

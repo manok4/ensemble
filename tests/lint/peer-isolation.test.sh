@@ -551,7 +551,8 @@ printf '%s' "$flagline" | grep -q 'mcpServers' \
 # Claude set it survives ENSEMBLE_PEER_ISOLATION=off and a rejection of it fails
 # the peer closed instead of retrying without it.
 AGY_OUT="$T/agy_out"; AGY_RC="$T/agy_rc"
-# With agy_model_err set, a call carrying --model fails the way agy 1.5.28 does
+# With agy_model_err (agy_effort_err) set, a call carrying --model (--effort)
+# fails the way agy 1.5.28 does
 # for an id it does not know (checked live 2026-12-10): exit 1, an ERROR
 # envelope on stdout and the same message on stderr. Every argv is also logged.
 cat > "$T/bin/agy" <<STUB
@@ -560,18 +561,20 @@ echo call >> "$CALLS"
 : > "$ARGV"; for a in "\$@"; do printf '%s\n' "\$a" >> "$ARGV"; done
 { echo -- --call--; cat "$ARGV"; } >> "$T/agy_argv_log"
 cat > "$T/agy_stdin"
-if [ -s "$T/agy_model_err" ] && grep -qxF -- --model "$ARGV"; then
-  m=\$(cat "$T/agy_model_err")
-  printf '{"conversation_id":"","status":"ERROR","response":"","error":"%s"}\n' "\$m"
-  printf 'error: %s\n' "\$m" >&2
-  exit 1
-fi
+for flag in model effort; do
+  if [ -s "$T/agy_\${flag}_err" ] && grep -qxF -- "--\$flag" "$ARGV"; then
+    m=\$(cat "$T/agy_\${flag}_err")
+    printf '{"conversation_id":"","status":"ERROR","response":"","error":"%s"}\n' "\$m"
+    printf 'error: %s\n' "\$m" | sed 's/\\\\"/"/g' >&2
+    exit 1
+  fi
+done
 if [ -s "$T/agy_err" ]; then cat "$T/agy_err" >&2; fi
 cat "$AGY_OUT"
 exit "\$(cat "$AGY_RC" 2>/dev/null || echo 0)"
 STUB
 chmod +x "$T/bin/agy"
-agy_says() { printf '%s' "$1" > "$AGY_OUT"; printf '%s' "${2:-0}" > "$AGY_RC"; : > "$T/agy_err"; : > "$T/agy_model_err"; : > "$T/agy_argv_log"; }
+agy_says() { printf '%s' "$1" > "$AGY_OUT"; printf '%s' "${2:-0}" > "$AGY_RC"; : > "$T/agy_err"; : > "$T/agy_model_err"; : > "$T/agy_effort_err"; : > "$T/agy_argv_log"; }
 inv_agy() {  # [extra flags...] -> decision json; the agy peer's own format, no turn cap
   : > "$CALLS"
   bash --noprofile --norc -c '
@@ -711,6 +714,9 @@ pf_agy "--model sonnet" "--effort high" "the agy model never reaches a claude pe
   -- --effort high --peer-cmd "claude -p" --agy-model gemini-4-neon
 pf_agy "" '-c model_reasoning_effort="high"' "the agy model never reaches a codex peer" \
   -- --effort high --peer-cmd "codex exec" --agy-model gemini-4-neon
+# agy reads `--model --version` as the --version flag, so a dash-led id is a flag.
+pf_agy "" "--effort high" "a dash-led agy id never reaches argv" \
+  -- --effort high --peer-cmd agy --agy-model --dangerously-skip-permissions
 
 # A model agy does not know: one retry without it, still confined.
 MODEL_REJECT='invalid model selection (--model \"bogus\" --effort \"\"): model bogus is not recognized'
@@ -728,6 +734,16 @@ printf '%s\n' "$second" | grep -qxF -- --effort || { r_ok=0; r_why="$r_why retry
 for a in "$first" "$second"; do printf '%s\n' "$a" | grep -qxF -- --settings || { r_ok=0; r_why="$r_why no-deny-list"; }; done
 [ "$r_ok" -eq 1 ] && pass "agy rejecting its model: one retry without --model, deny list on both calls" \
                   || fail "agy rejecting its model" "$r_why decision=$d"
+
+# A model agy knows, at an effort it lacks: the effort is dropped, the model kept.
+agy_says "$SUCCESS_SO"
+printf '%s' 'invalid model selection (--model \"gemini-4-carbon\" --effort \"xhigh\"): gemini-4-carbon has no \"xhigh\" effort (available: low, medium, high)' > "$T/agy_effort_err"
+d=$(inv_agy --access read-tree --peer-model "--model gemini-4-carbon" --peer-effort "--effort xhigh")
+second=$(awk '/^-- --call--$/{n++; next} n==2' "$T/agy_argv_log")
+printf '%s' "$d" | grep -q 'dropped-effort-fragment' && printf '%s\n' "$second" | grep -qxF -- gemini-4-carbon \
+  && ! printf '%s\n' "$second" | grep -qxF -- --effort && printf '%s\n' "$second" | grep -qxF -- --settings \
+  && pass "agy refusing the effort for a known model: the retry drops --effort and keeps the model" \
+  || fail "agy refusing the effort for a known model" "second=$(printf '%s' "$second" | tr '\n' ' ') d=$d"
 
 # The suffixed id carried no --effort, so the retry runs at agy's default.
 pf=$(bash "$FLAGS" --effort medium --peer-cmd agy --agy-model bogus-high 2>/dev/null)

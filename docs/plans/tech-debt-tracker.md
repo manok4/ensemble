@@ -372,6 +372,19 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Rule key:** agy-peer-read-scope
 - **Logged:** 2026-12-09
 
+### TD53. A dash-led Claude alias or Codex model id reaches the peer's argv as a flag
+
+- **Source:** EN34 build, branch review (security, confirmed live on agy 1.5.28 for the agy branch, fixed there)
+- **Severity:** P1
+- **Confidence:** 7/10
+- **Location:** skills/en-review/scripts/ensemble-peer-flags (claude and codex branches), and its copies in en-plan, en-foundation and en-test-audit
+- **Why it matters:** the alias and id grammar `*[!A-Za-z0-9._-]*` admits a leading dash, so `peer_model_claude: --dangerously-skip-permissions` emits `--model --dangerously-skip-permissions` and `peer_model_codex` can do the same with `-m`. The value is read through ensemble-config-get, whose first layer is the reviewed checkout's `.ensemble/config.local.yaml`, gitignored by convention only, so a branch under review can set it. agy parses `--model --version` as the flag, and a CLI that does the same turns the peer's isolation off
+- **Suggested fix:** reject a leading dash in both grammars, as EN34 did for `--agy-model`, and add the two cases to tests/lint/peer-isolation.test.sh
+- **Enforce at:** L2 static
+- **Proposed check:** tests/lint/peer-isolation.test.sh: `ensemble-peer-flags --peer-cmd "claude -p" --model-alias --x` emits the default alias, and `--peer-cmd "codex exec" --codex-model --x` emits no `-m`
+- **Rule key:** peer-model-leading-dash
+- **Logged:** 2026-12-10
+
 ## Resolved
 
 ### TD1. ~~Peer review blocks one tool call, so a killed or truncated call reads as success~~ RESOLVED 2026-08-29

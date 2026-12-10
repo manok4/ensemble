@@ -47,7 +47,11 @@ for f in "$PLAN" "$FOUND"; do
   has "$f" '`--legacy` the old names' "$n: the retired spellings are read for the pair (D104)"
   has "$f" '$PEER_MODEL`, `$PEER_EFFORT`' "$n: passes both fragments to the invoke"
   has "$f" 'scripts/ensemble-config-get' "$n: reads through the shared config reader"
+  has "$f" '--codex-model "$codex" --agy-model "$agy"' "$n: forwards the agy peer model to the translator (D154)"
 done
+has "$REPO_ROOT/skills/en-plan/references/peer-pass.md" 'agy=$(bash "$SKILL_DIR/scripts/ensemble-config-get" peer_model_antigravity)' "peer-pass reads peer_model_antigravity"
+has "$REPO_ROOT/skills/en-plan/references/peer-pass.md" '--codex-model "$codex" --agy-model "$agy"' "peer-pass forwards it to the translator"
+has "$REPO_ROOT/skills/en-test-audit/SKILL.md" '`--agy-model` for `peer_model_antigravity`' "en-test-audit forwards the agy peer model"
 hasnt "$FOUND" "this skill passes no effort flag" "en-foundation no longer disclaims the effort flag"
 hasnt "$BRIEF" "does not apply here" "the brief no longer says the override does not apply"
 has   "$BRIEF" "--effort inherit" "the brief documents inherit as the unset behaviour"

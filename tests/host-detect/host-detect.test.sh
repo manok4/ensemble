@@ -223,6 +223,9 @@ chmod +x "$cache_shim/codex"
 cat > "$cache_home/.ensemble/config.json" <<EOF
 { "peer_mode_override": "auto" }
 EOF
+# Older than any cache this block writes: the cache answers only while it is
+# strictly newer than config.json.
+touch -t "$(date -v-10M +%Y%m%d%H%M.%S 2>/dev/null || date -d '10 minutes ago' +%Y%m%d%H%M.%S)" "$cache_home/.ensemble/config.json"
 
 # First invocation: cache miss → script runs full path
 out1=$(env -i PATH="$cache_shim:/usr/bin:/bin" HOME="$cache_home" \
@@ -449,16 +452,27 @@ case "$OUTPUT_STDERR" in
   *"cannot review its own host"*peer_mode_override*) pass "[peer_for_claude=claude] warning names peer_mode_override" ;;
   *) fail "[peer_for_claude=claude] warning names peer_mode_override" "$OUTPUT_STDERR" ;;
 esac
-case "$OUTPUT_STDERR" in
-  *"default order"*) pass "[peer_for_claude=claude] says the default order is used" ;;
-  *) fail "[peer_for_claude=claude] says the default order is used" "$OUTPUT_STDERR" ;;
-esac
+assert_contains "$OUTPUT_STDERR" "default order" "[peer_for_claude=claude] says the default order is used"
 
 run_scenario "peer-for-claude-unknown-word" env_claude=true has_claude=true has_codex=true has_agy=true \
   config_json='{"peer_for_claude":"gemini agy"}'
 assert_eq "antigravity" "$OUTPUT_PEER" "[peer_for_claude=gemini agy] the known word wins"
 assert_eq "1" "$(printf '%s\n' "$OUTPUT_STDERR" | grep -c "WARNING: peer_for_claude: 'gemini'")" "[peer_for_claude=gemini agy] one warning, for gemini"
 assert_eq "1" "$(printf '%s\n' "$OUTPUT_STDERR" | grep -c .)" "[peer_for_claude=gemini agy] and no other line"
+
+run_scenario "peer-for-claude-duplicate" env_claude=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_claude":"agy agy"}'
+assert_eq "antigravity" "$OUTPUT_PEER" "[peer_for_claude=agy agy] a repeated word still resolves"
+assert_eq "" "$OUTPUT_STDERR" "[peer_for_claude=agy agy] and is dropped silently"
+
+# A word is never a glob: with a file named agy in the working directory,
+# `ag*` must still be rejected, not expanded into a valid word.
+glob_dir=$(mktemp -d); : > "$glob_dir/agy"; cd "$glob_dir"
+run_scenario "peer-for-claude-glob" env_claude=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_claude":"ag*"}'
+cd "$REPO_ROOT"; rm -rf "$glob_dir"
+assert_eq "codex" "$OUTPUT_PEER" "[peer_for_claude=ag*] not expanded against the working directory"
+assert_contains "$OUTPUT_STDERR" "'ag*' is not claude, codex or agy" "[peer_for_claude=ag*] rejected with a warning"
 
 run_scenario "peer-for-claude-agy-missing" env_claude=true has_claude=true has_codex=true \
   config_json='{"peer_for_claude":"agy"}'
@@ -468,18 +482,12 @@ assert_eq "claude-code" "$OUTPUT_PEER" "[peer_for_claude=agy, no agy] PEER=claud
 run_scenario "peer-for-claude-agy-missing-cross-only" env_claude=true has_claude=true has_codex=true \
   config_json='{"peer_for_claude":"agy","peer_mode_override":"cross-agent-only"}'
 assert_eq "off" "$OUTPUT_PEER_MODE" "[peer_for_claude=agy, cross-only] PEER_MODE=off"
-case "$OUTPUT_STDERR" in
-  *"no agy CLI"*) pass "[peer_for_claude=agy, cross-only] warning names agy" ;;
-  *) fail "[peer_for_claude=agy, cross-only] warning names agy" "$OUTPUT_STDERR" ;;
-esac
+assert_contains "$OUTPUT_STDERR" "no agy CLI" "[peer_for_claude=agy, cross-only] warning names agy"
 
 run_scenario "peer-for-bad-json" env_claude=true has_claude=true has_codex=true has_agy=true \
   config_json='{"peer_for_claude": agy'
 assert_eq "codex" "$OUTPUT_PEER" "[config.json not JSON] default order"
-case "$OUTPUT_STDERR" in
-  *peer_for*) fail "[config.json not JSON] no peer_for warning" "$OUTPUT_STDERR" ;;
-  *) pass "[config.json not JSON] no peer_for warning" ;;
-esac
+assert_not_contains "$OUTPUT_STDERR" "peer_for" "[config.json not JSON] no peer_for warning"
 
 # A config.json newer than the cache discards the cache; an older one does not.
 pfc_tmp=$(mktemp -d); pfc_home="$pfc_tmp/home"; mkdir -p "$pfc_home/.ensemble" "$pfc_tmp/bin"
@@ -499,6 +507,12 @@ printf "HOST='claude-code'\nPEER='planted'\n" > "$pfc_home/.ensemble/host-cache-
 touch -t "$(pfc_ago 5)" "$pfc_home/.ensemble/config.json"
 unset PEER; eval "$(pfc_detect)"
 assert_eq "planted" "${PEER:-}" "[peer_for cache] a cache newer than config.json still answers"
+# An edit in the same second as the cache (bash 3.2's -nt sees whole seconds)
+# is not missed: only a strictly newer cache answers.
+printf '{"peer_for_claude":"codex"}\n' > "$pfc_home/.ensemble/config.json"
+touch -r "$pfc_home/.ensemble/host-cache-claude-code.env" "$pfc_home/.ensemble/config.json"
+unset PEER; eval "$(pfc_detect)"
+assert_eq "codex" "${PEER:-}" "[peer_for cache] a config.json as old as the cache discards it"
 rm -rf "$pfc_tmp"; unset HOST PEER
 
 report

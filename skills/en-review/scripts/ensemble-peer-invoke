@@ -73,11 +73,16 @@ EOF
 # Decide which fragment a flag rejection is about.
 #   $1 = stderr text
 # prints: effort | model | "" (ambiguous)
-# agy's unknown-model message names both flags, `invalid model selection
-# (--model "x" --effort "")`, so it is matched before the --effort test.
+# agy prefixes every refusal of the pair with `invalid model selection
+# (--model "x" --effort "y")`, naming both flags, so the reason after it
+# decides (agy 1.5.28, 2026-12-10): `has no "xhigh" effort` or `conflicts with
+# --effort` is the effort; anything else, `not recognized` included, the model.
 _epi_attribute() {
-  if printf '%s' "${1:-}" | grep -qiE 'invalid model selection'; then
-    echo model; return 0
+  if _epi_is_agy_model_rejection "${1:-}"; then
+    if printf '%s' "${1:-}" | grep -qiE 'not recognized'; then echo model
+    elif printf '%s' "${1:-}" | grep -qiE 'has no "[^"]*" effort|conflicts with --effort'; then echo effort
+    else echo model; fi
+    return 0
   fi
   if printf '%s' "${1:-}" | grep -qiE 'model_reasoning_effort|--effort'; then
     echo effort; return 0
@@ -176,6 +181,12 @@ _epi_agy_failure() {  # $1=peer_cmd $2=out_file
   esac
   if [ "$2" != "/dev/null" ] && [ ! -s "$2" ]; then printf 'peer-failed:empty'; return 0; fi
   return 1
+}
+
+# agy refusing the --model/--effort pair it was given (D154). It also writes an
+# ERROR envelope on stdout, which must reach the retry, not end the pass.
+_epi_is_agy_model_rejection() {  # $1=stderr
+  printf '%s' "${1:-}" | grep -qi 'invalid model selection'
 }
 
 # agy rejecting one of the two flags its boundary rests on. Never retried
@@ -582,13 +593,13 @@ ensemble_peer_invoke() {
     _epi_decision "off" "peer-failed:isolation-unavailable" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
     return 1
   fi
-  # agy refusing its configured model also writes an ERROR envelope; that one
-  # goes on to the retry below, which drops the model (D154).
+  # agy refusing its configured model or effort also writes an ERROR envelope;
+  # that one goes on to the retry below, which drops the refused fragment (D154).
   case "${_epi_err_subtype:-}" in agy-*)
-    if [ -n "$peer_model" ] && printf '%s' "$_err" | grep -qi 'invalid model selection'; then :; else
-    _agy_r=$(_epi_agy_failure "$peer_cmd" "$out_file") || _agy_r="peer-failed:unknown"
-    _epi_decision "off" "$_agy_r" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
-    return 1
+    if { [ -z "$peer_model" ] && [ -z "$peer_effort" ]; } || ! _epi_is_agy_model_rejection "$_err"; then
+      _agy_r=$(_epi_agy_failure "$peer_cmd" "$out_file") || _agy_r="peer-failed:unknown"
+      _epi_decision "off" "$_agy_r" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
+      return 1
     fi ;;
   esac
 
