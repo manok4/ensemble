@@ -105,7 +105,8 @@ log ""
 
 # Single-agent fallback notice. A Claude Code session's peer is codex and a
 # Codex session's is claude (D23); an Antigravity session takes claude, then
-# codex, and falls back to a fresh agy run (D153).
+# codex, and falls back to a fresh agy run (D153). peer_for_<host> in
+# config.json changes that order (D154); this notice describes the default.
 if $HAS_CLAUDE_CLI && $HAS_CODEX_CLI; then
   log "Both Claude Code and Codex CLIs detected. Full cross-agent peer review available."
   if $HAS_AGY_CLI; then log "Antigravity CLI detected too; its sessions take claude as the peer."; fi
@@ -609,6 +610,9 @@ config_defaults() {
   cat <<'EOF'
 {
   "peer_mode_override": "auto",
+  "peer_for_claude": null,
+  "peer_for_codex": null,
+  "peer_for_antigravity": null,
   "peer_reject_behavior": "pause",
   "peer_timeout_seconds": 600,
   "skip_peer_below_lines": 50,

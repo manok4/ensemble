@@ -26,6 +26,7 @@ DETECT="$REPO_ROOT/skills/en-review/scripts/ensemble-detect-host"
 #   env_codex=true|false    (CODEX_HOME set)
 #   override=auto|cross-agent-only|single-agent-only|off  (~/.ensemble/config.json)
 #   ensemble_host=<value>   (ENSEMBLE_HOST env var)
+#   config_json=<json>      (written verbatim as config.json; replaces override=)
 #
 # Returns by setting OUTPUT_HOST, OUTPUT_PEER, OUTPUT_PEER_MODE, OUTPUT_PEER_CMD,
 # OUTPUT_PEER_AVAILABLE.
@@ -36,6 +37,7 @@ run_scenario() {
   local env_claude="false" env_codex="false" env_agy="false" env_claudecode="false"
   local override="auto"
   local ensemble_host=""
+  local config_json=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -48,6 +50,7 @@ run_scenario() {
       env_codex=*)     env_codex="${1#env_codex=}";      shift ;;
       override=*)      override="${1#override=}";        shift ;;
       ensemble_host=*) ensemble_host="${1#ensemble_host=}"; shift ;;
+      config_json=*)   config_json="${1#config_json=}";  shift ;;
       *) shift ;;
     esac
   done
@@ -78,10 +81,12 @@ EOF
     chmod +x "$shim_dir/agy"
   fi
 
-  # ~/.ensemble/config.json with the chosen override
-  cat > "$home_dir/.ensemble/config.json" <<EOF
-{ "peer_mode_override": "$override" }
-EOF
+  # ~/.ensemble/config.json with the chosen override, or config_json verbatim
+  if [ -n "$config_json" ]; then
+    printf '%s\n' "$config_json" > "$home_dir/.ensemble/config.json"
+  else
+    printf '{ "peer_mode_override": "%s" }\n' "$override" > "$home_dir/.ensemble/config.json"
+  fi
 
   # Run detect with mocked PATH and HOME
   local env_args=()
@@ -94,6 +99,7 @@ EOF
   local detect_output
   detect_output=$(env -i PATH="$shim_dir:/usr/bin:/bin" HOME="$home_dir" ${env_args[@]+"${env_args[@]}"} "$DETECT" 2>"$tmpdir/stderr")
   OUTPUT_STDERR="$(cat "$tmpdir/stderr")"
+  OUTPUT_RAW="$detect_output"
   OUTPUT_CACHE_FILES="$(cd "$home_dir/.ensemble" && ls host-cache-*.env 2>/dev/null | tr '\n' ' ')"
 
   # Eval the output to populate our shell with the detected variables
@@ -401,5 +407,98 @@ eval "$(env -i PATH="$agyc_tmp/bin:/usr/bin:/bin" HOME="$agyc_tmp/home" ANTIGRAV
 assert_eq "antigravity" "${HOST:-}" "[agy cache] a claude-code cache does not answer"
 assert_eq "claude" "${PEER:-}" "[agy cache] the peer is resolved live"
 rm -rf "$agyc_tmp"; unset HOST PEER
+
+# --- peer_for_<host> (EN34 U1) -------------------------------------------------
+# The key replaces the host's candidate list; unset keeps D23 and D153.
+run_scenario "peer-for-claude-agy" env_claude=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_claude":"agy"}'
+assert_eq "antigravity" "$OUTPUT_PEER" "[peer_for_claude=agy] PEER=antigravity"
+assert_eq "agy" "$OUTPUT_PEER_CMD" "[peer_for_claude=agy] PEER_CMD=agy"
+assert_eq "--output-format json" "$OUTPUT_PEER_FORMAT" "[peer_for_claude=agy] PEER_FORMAT=--output-format json"
+assert_eq "cross-agent" "$OUTPUT_PEER_MODE" "[peer_for_claude=agy] PEER_MODE=cross-agent"
+assert_eq "" "$OUTPUT_PEER_TURNS" "[peer_for_claude=agy] PEER_TURNS empty"
+assert_eq "" "$OUTPUT_STDERR" "[peer_for_claude=agy] no warning"
+
+run_scenario "peer-for-codex-agy-claude" env_codex=true has_claude=true has_codex=true \
+  config_json='{"peer_for_codex":"agy claude"}'
+assert_eq "claude" "$OUTPUT_PEER" "[peer_for_codex=agy claude] agy not installed, claude wins"
+assert_eq "cross-agent" "$OUTPUT_PEER_MODE" "[peer_for_codex=agy claude] PEER_MODE=cross-agent"
+
+run_scenario "peer-for-antigravity-codex" env_agy=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_antigravity":"codex"}'
+assert_eq "codex" "$OUTPUT_PEER" "[peer_for_antigravity=codex] PEER=codex over the default claude"
+
+# Unset, null and "" all leave the output byte-identical to a config with no key.
+for _h in "env_claude=true" "env_codex=true" "env_agy=true"; do
+  run_scenario "peer-for-baseline" "$_h" has_claude=true has_codex=true has_agy=true config_json='{}'
+  _base="$OUTPUT_RAW"
+  for _k in claude codex antigravity; do
+    for _v in null '""'; do
+      run_scenario "peer-for-unset" "$_h" has_claude=true has_codex=true has_agy=true \
+        config_json="{\"peer_for_$_k\":$_v}"
+      assert_eq "$_base" "$OUTPUT_RAW" "[peer_for unset] $_h, peer_for_$_k=$_v matches no key"
+      assert_eq "" "$OUTPUT_STDERR" "[peer_for unset] $_h, peer_for_$_k=$_v warns nothing"
+    done
+  done
+done
+
+run_scenario "peer-for-claude-self" env_claude=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_claude":"claude"}'
+assert_eq "codex" "$OUTPUT_PEER" "[peer_for_claude=claude] self dropped, default order"
+case "$OUTPUT_STDERR" in
+  *"cannot review its own host"*peer_mode_override*) pass "[peer_for_claude=claude] warning names peer_mode_override" ;;
+  *) fail "[peer_for_claude=claude] warning names peer_mode_override" "$OUTPUT_STDERR" ;;
+esac
+case "$OUTPUT_STDERR" in
+  *"default order"*) pass "[peer_for_claude=claude] says the default order is used" ;;
+  *) fail "[peer_for_claude=claude] says the default order is used" "$OUTPUT_STDERR" ;;
+esac
+
+run_scenario "peer-for-claude-unknown-word" env_claude=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_claude":"gemini agy"}'
+assert_eq "antigravity" "$OUTPUT_PEER" "[peer_for_claude=gemini agy] the known word wins"
+assert_eq "1" "$(printf '%s\n' "$OUTPUT_STDERR" | grep -c "WARNING: peer_for_claude: 'gemini'")" "[peer_for_claude=gemini agy] one warning, for gemini"
+assert_eq "1" "$(printf '%s\n' "$OUTPUT_STDERR" | grep -c .)" "[peer_for_claude=gemini agy] and no other line"
+
+run_scenario "peer-for-claude-agy-missing" env_claude=true has_claude=true has_codex=true \
+  config_json='{"peer_for_claude":"agy"}'
+assert_eq "single-agent-fallback" "$OUTPUT_PEER_MODE" "[peer_for_claude=agy, no agy] single-agent fallback"
+assert_eq "claude-code" "$OUTPUT_PEER" "[peer_for_claude=agy, no agy] PEER=claude-code"
+
+run_scenario "peer-for-claude-agy-missing-cross-only" env_claude=true has_claude=true has_codex=true \
+  config_json='{"peer_for_claude":"agy","peer_mode_override":"cross-agent-only"}'
+assert_eq "off" "$OUTPUT_PEER_MODE" "[peer_for_claude=agy, cross-only] PEER_MODE=off"
+case "$OUTPUT_STDERR" in
+  *"no agy CLI"*) pass "[peer_for_claude=agy, cross-only] warning names agy" ;;
+  *) fail "[peer_for_claude=agy, cross-only] warning names agy" "$OUTPUT_STDERR" ;;
+esac
+
+run_scenario "peer-for-bad-json" env_claude=true has_claude=true has_codex=true has_agy=true \
+  config_json='{"peer_for_claude": agy'
+assert_eq "codex" "$OUTPUT_PEER" "[config.json not JSON] default order"
+case "$OUTPUT_STDERR" in
+  *peer_for*) fail "[config.json not JSON] no peer_for warning" "$OUTPUT_STDERR" ;;
+  *) pass "[config.json not JSON] no peer_for warning" ;;
+esac
+
+# A config.json newer than the cache discards the cache; an older one does not.
+pfc_tmp=$(mktemp -d); pfc_home="$pfc_tmp/home"; mkdir -p "$pfc_home/.ensemble" "$pfc_tmp/bin"
+for c in claude codex agy; do printf '#!/usr/bin/env bash\necho "{}"\n' > "$pfc_tmp/bin/$c"; chmod +x "$pfc_tmp/bin/$c"; done
+pfc_detect() { env -i PATH="$pfc_tmp/bin:/usr/bin:/bin" HOME="$pfc_home" CLAUDE_CODE_VERSION=test "$DETECT" 2>/dev/null; }
+pfc_ago() { date -v-"$1"M +%Y%m%d%H%M.%S 2>/dev/null || date -d "$1 minutes ago" +%Y%m%d%H%M.%S; }
+printf '{}\n' > "$pfc_home/.ensemble/config.json"
+touch -t "$(pfc_ago 10)" "$pfc_home/.ensemble/config.json"
+unset PEER; eval "$(pfc_detect)"
+assert_eq "codex" "${PEER:-}" "[peer_for cache] first detection, no key: codex"
+# bash 3.2's -nt compares whole seconds, so age the cache rather than race the clock.
+touch -t "$(pfc_ago 2)" "$pfc_home/.ensemble/host-cache-claude-code.env"
+printf '{"peer_for_claude":"agy"}\n' > "$pfc_home/.ensemble/config.json"
+unset PEER; eval "$(pfc_detect)"
+assert_eq "antigravity" "${PEER:-}" "[peer_for cache] a newer config.json discards the cache"
+printf "HOST='claude-code'\nPEER='planted'\n" > "$pfc_home/.ensemble/host-cache-claude-code.env"
+touch -t "$(pfc_ago 5)" "$pfc_home/.ensemble/config.json"
+unset PEER; eval "$(pfc_detect)"
+assert_eq "planted" "${PEER:-}" "[peer_for cache] a cache newer than config.json still answers"
+rm -rf "$pfc_tmp"; unset HOST PEER
 
 report

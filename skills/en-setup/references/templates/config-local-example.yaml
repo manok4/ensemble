@@ -15,6 +15,17 @@
 #   off                  - disable cross-review across all skills
 # peer_mode_override: auto
 
+# Which CLI reviews each host's work (D154). One or more of claude, codex and
+# agy, separated by spaces; the first one installed is the peer. Unset keeps
+# the default: codex for Claude Code, claude for Codex, claude then codex for
+# Antigravity. A host cannot name its own CLI; use single-agent-only above.
+# Naming agy accepts TD52: an agy peer can read outside the repo and call
+# search_web. Its model and effort are peer_model_antigravity and
+# peer_effort_antigravity below.
+# peer_for_claude: codex
+# peer_for_codex: claude
+# peer_for_antigravity: claude codex
+
 # Hard timeout per peer-review subprocess (the read-tree access mode defaults to 1200).
 # peer_timeout_seconds: 600
 
