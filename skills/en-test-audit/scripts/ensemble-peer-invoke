@@ -597,6 +597,12 @@ ensemble_peer_invoke() {
     # An isolation flag the installed CLI no longer knows. Drop the whole
     # isolation set (it is one fragment for this purpose) and keep the model
     # and effort fragments; the review still runs, and the decision says so.
+    # Never for agy: its set is the whole boundary, so a rejection in any
+    # wording fails closed rather than reaching the retry that drops it.
+    if _epi_is_agy "$peer_cmd"; then
+      _epi_decision "off" "peer-failed:isolation-unavailable" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
+      return 1
+    fi
     _target="isolation"
   else
     _target=$(_epi_attribute "$_err")

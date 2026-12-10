@@ -635,6 +635,15 @@ printf '%s' "$d" | grep -q '"reason": *"peer-failed:isolation-unavailable"' && [
   && pass "agy rejecting --settings fails closed, never retried without the deny list" \
   || fail "agy rejecting --settings fails closed" "decision=$d calls=$calls"
 
+# The same rejection in the wording the Claude and Codex pattern matches must not
+# reach the retry that drops the isolation set: for agy that set is the boundary.
+agy_says '' 2; printf "error: unknown option '--json-schema'\n" > "$T/agy_err"
+d=$(inv_agy --access read-tree --peer-effort "--effort high")
+calls=$(wc -l < "$CALLS" | tr -d ' ')
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:isolation-unavailable"' && [ "$calls" = "1" ] \
+  && pass "agy rejecting an isolation flag in any wording fails closed, never retried without the deny list" \
+  || fail "agy rejecting an isolation flag in any wording fails closed" "decision=$d calls=$calls"
+
 J10="$T/job10"; agy_says "$SUCCESS_SO"
 env ANTIGRAVITY_AGENT=1 PATH="$T/bin:$PATH" bash --noprofile --norc -c '
   set -eu; . "$1"
