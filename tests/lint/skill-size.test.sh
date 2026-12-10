@@ -92,4 +92,31 @@ done
 [ -z "$unknown" ] && pass "every baseline row names a skill" \
                   || fail "every baseline row names a skill" "$unknown"
 
+# Antigravity loads only the first 24,000 bytes of a SKILL.md body (TD51), and
+# five bodies run past it. Until they are trimmed, what the cut drops must not
+# be a skill's safety rules: each "What this skill never does" section ends
+# inside the limit. Negative control at authoring: restoring en-ship's old order,
+# with the section after its failure protocol, went red.
+AGY_BODY_LIMIT=24000
+never_past_limit() {  # <skills-root> -> one "<skill>:<end-byte>" per section ending past the limit
+  python3 -I - "$1" "$AGY_BODY_LIMIT" <<'PY'
+import glob, os, re, sys
+root, limit = sys.argv[1], int(sys.argv[2])
+for f in sorted(glob.glob(os.path.join(root, "*", "SKILL.md"))):
+    t = open(f, "rb").read()
+    m = re.match(rb"---\n.*?\n---\n", t, re.S)
+    body = t[m.end():] if m else t
+    s = re.search(rb"(?m)^## What this skill never does\n", body)
+    if not s:
+        continue
+    n = re.search(rb"(?m)^## ", body[s.end():])
+    end = s.end() + n.start() if n else len(body)
+    if end > limit:
+        print(f"{os.path.basename(os.path.dirname(f))}:{end}")
+PY
+}
+late=$(never_past_limit "$REPO_ROOT/skills")
+[ -z "$late" ] && pass "every never-do section sits inside Antigravity's $AGY_BODY_LIMIT-byte body limit" \
+               || fail "every never-do section sits inside Antigravity's $AGY_BODY_LIMIT-byte body limit" "$late"
+
 report

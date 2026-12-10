@@ -142,6 +142,23 @@ if [ "$VERIFY_ONLY" = "true" ]; then
       log "  Antigravity plugin: ⚠ $(printf '%s\n' "$_agy_check" | tail -n 1)"
     fi
   fi
+  # Run the installed guardrail hook the way agy does, on a destructive command.
+  # A hook that cannot run prints nothing, which agy reads as no objection, so a
+  # dangling skill link would otherwise switch the guardrail off unseen.
+  if [ -f "$AGY_ROOT/hooks.json" ]; then
+    _hook_cmd=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["ensemble-guardrail"]["PreToolUse"][0]["hooks"][0]["command"])' "$AGY_ROOT/hooks.json" 2>/dev/null || true)
+    _hook_out=""
+    if [ -n "$_hook_cmd" ]; then
+      _probe_dir=$(mktemp -d)
+      _hook_out=$(cd "$AGY_ROOT" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/ensemble-guardrail-probe"}},"cwd":"/"}' \
+        | env -u ENSEMBLE_GUARDRAIL_BYPASS ENSEMBLE_ANALYTICS_DIR="$_probe_dir" sh -c "$_hook_cmd" 2>/dev/null || true)
+      rm -rf "$_probe_dir"
+    fi
+    case "$_hook_out" in
+      *'"force_ask"'*) log "  Antigravity guardrail: ✓ the hook asks on rm -rf" ;;
+      *) log "  Antigravity guardrail: ⚠ the hook did not ask on rm -rf; re-run ./setup --host antigravity" ;;
+    esac
+  fi
   log "--verify-only: stopping after checks. No files written."
   exit 0
 fi
@@ -302,7 +319,12 @@ render_claude_agent() {  # <agent.md> <dst.md> -> 0 rendered (copy), 1 no effort
 # line starting from the full set less its `disallowedTools`, and
 # `model: inherit`, since a per-agent model for Antigravity is TD49. The body is
 # copied unchanged. A tool with no mapping refuses the render by name rather
-# than guessing at an equivalent.
+# than guessing at an equivalent. Grep and Glob become run_command: agy 1.5.27
+# gives a custom agent no search tool (checked live 2026-12-09; grep_search and
+# find_by_name in its frontmatter are silently left out), so an agent that is
+# read-only in Claude Code can run commands there, under agy's own command
+# permissions and the guardrail hook (D153).
+AGY_ALL_TOOLS="read_file write_file edit_file run_command search_web"
 antigravity_tool() {  # <Claude tool> -> Antigravity tool, empty when dropped; 1 when unmapped
   case "$1" in
     Read)                 echo read_file ;;
@@ -336,7 +358,7 @@ render_antigravity_agent() {  # <agent.md> <dst.md> -> 0 rendered, 1 refused (re
       m="$(antigravity_tool "$t")" || { echo "  ✗ $(basename "$src"): disallowed tool '$t' has no Antigravity equivalent; not rendered" >&2; return 1; }
       drop="$drop $m"
     done
-    for t in read_file write_file edit_file run_command search_web; do
+    for t in $AGY_ALL_TOOLS; do
       case " $drop " in *" $t "*) ;; *) tools="$tools $t" ;; esac
     done
   fi
@@ -461,7 +483,7 @@ install_into() {
     if [ -e "$target_root/hooks.json" ] || [ -L "$target_root/hooks.json" ]; then
       log "  ⚠ $target_root/hooks.json already exists (not from a prior Ensemble install); skipping. The guardrail is not active on Antigravity."
     elif [ ! -d "$SOURCE_DIR/skills/en-guardrail" ]; then
-      :
+      log "  ⚠ $SOURCE_DIR has no skills/en-guardrail; the guardrail hook is not written."
     elif printf '%s' "$target_root" | grep -q "[\"'\\]"; then
       log "  ⚠ $target_root contains a quote or backslash; the guardrail hook is not written."
     else
@@ -513,26 +535,18 @@ install_into() {
     agent_name="$(basename "$agent_file")"
     local dst="$target_root/agents/$agent_name"
 
-    if [ "$target_slug" = "antigravity" ]; then
+    # Codex and Antigravity get a rendered file rather than a link to the source.
+    local render=""
+    case "$target_slug" in
+      codex)       render=render_codex_agent; dst="$target_root/agents/${agent_name%.md}.toml" ;;
+      antigravity) render=render_antigravity_agent ;;
+    esac
+    if [ -n "$render" ]; then
       if grep -qxF "$dst" "$manifest_tmp" 2>/dev/null; then continue; fi   # union: same bytes from another skill
       if [ -e "$dst" ] || [ -L "$dst" ]; then
         log "  ⚠ $dst already exists (not from a prior Ensemble install); skipping."; continue
       fi
-      if render_antigravity_agent "$agent_file" "$dst"; then
-        echo "$dst" >> "$manifest_tmp"; agent_count=$((agent_count + 1))
-      else
-        RENDER_FAILURES="$RENDER_FAILURES ${agent_name%.md}"
-      fi
-      continue
-    fi
-
-    if [ "$target_slug" = "codex" ]; then
-      dst="$target_root/agents/${agent_name%.md}.toml"
-      if grep -qxF "$dst" "$manifest_tmp" 2>/dev/null; then continue; fi   # union: same bytes from another skill
-      if [ -e "$dst" ] || [ -L "$dst" ]; then
-        log "  ⚠ $dst already exists (not from a prior Ensemble install); skipping."; continue
-      fi
-      if render_codex_agent "$agent_file" "$dst"; then
+      if "$render" "$agent_file" "$dst"; then
         echo "$dst" >> "$manifest_tmp"; agent_count=$((agent_count + 1))
       else
         RENDER_FAILURES="$RENDER_FAILURES ${agent_name%.md}"

@@ -159,6 +159,11 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
 
 15. **Close the run.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" finish`, then report as usual. **Every terminal path closes the run.** Success, a blocked preflight, a secret-scan stop, a failed push: each ends here.
 
+## What this skill never does
+
+- **Never rewrites history unasked.** No amending published commits, no `--force-with-lease` without the explicit approval step 3 requires, no branch deletion. Rewrites and cleanup are the user's call.
+- **Never skips hooks** (`--no-verify`) and never bypasses branch protection. A failing pre-commit hook is for the user to investigate, and a repo requiring N reviews still requires them.
+
 ## Flags
 
 | Flag | Effect |
@@ -189,11 +194,6 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
 | Secret scan matches a high-confidence pattern | Stop; report the pattern, path, line and commit, with step 6's remedy for where it sits. |
 | Push target is the default branch | Refuse until the step-3 confirmation is given verbatim. There is no flag for this: a typed confirmation is the whole mechanism, and a flag would let a caller pre-authorise it in a config file. |
 | Unstaged dirty tree at start | Resolve it with step 7's state machine: scope-matching changes are staged path by path, everything else is preserved and excluded. "Stage all" is not offered — it was, and on a tree holding unrelated work it commits what the user never offered. |
-
-## What this skill never does
-
-- **Never rewrites history unasked.** No amending published commits, no `--force-with-lease` without the explicit approval step 3 requires, no branch deletion. Rewrites and cleanup are the user's call.
-- **Never skips hooks** (`--no-verify`) and never bypasses branch protection. A failing pre-commit hook is for the user to investigate, and a repo requiring N reviews still requires them.
 
 ## Excuses
 

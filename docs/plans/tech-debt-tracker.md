@@ -378,7 +378,7 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Severity:** P2
 - **Confidence:** 9/10
 - **Location:** skills/en-build/SKILL.md, skills/en-plan/SKILL.md, skills/en-review/SKILL.md, skills/en-setup/SKILL.md, skills/en-ship/SKILL.md; tests/lint/skill-size.test.sh
-- **Why it matters:** on agy 1.5.27 these five bodies run 24,390 to 26,218 bytes, and the cut drops their closing sections there, such as en-ship's failure table, en-plan's failure protocol and en-setup's never-do list
+- **Why it matters:** on agy 1.5.27 these five bodies run 24,390 to 26,218 bytes, and the cut drops their closing sections: en-build's excuses, en-plan's output and failure protocol, en-review's failure protocol and excuses, en-ship's cross-review, failure protocol and excuses, and en-setup's edge cases. Each never-do list was moved inside the limit, and `tests/lint/skill-size.test.sh` keeps it there
 - **Suggested fix:** bring each body to 24,000 bytes or fewer by moving closing sections into references, then hold the line with a body-size budget beside the file budget
 - **Enforce at:** L2 static
 - **Proposed check:** tests/lint/skill-size.test.sh: every SKILL.md body after its frontmatter is at most 24000 bytes
@@ -391,7 +391,7 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Severity:** P2
 - **Confidence:** 8/10
 - **Location:** skills/en-review/scripts/ensemble-peer-invoke (_EPI_AGY_DENY_READ_TREE)
-- **Why it matters:** the deny list stops commands, writes, URL reads and MCP, but agy 1.5.27 has no rule that scopes read_file to the workspace or denies search_web (a search_web(*) deny rule is accepted and not enforced), so a prompt injected into reviewed code could read a file outside the repo and send it out in a search; the agy peer only runs as the fallback on an Antigravity host, whose own session has the same tools
+- **Why it matters:** the deny list stops commands, writes, URL reads and MCP, but agy 1.5.27 has no rule that scopes read_file to the workspace or denies search_web (a search_web(*) deny rule is accepted and not enforced), so a prompt injected into reviewed code could read a file outside the repo and send it out in a search; the agy peer only runs as the fallback on an Antigravity host, whose own session has the same tools. A subagent the peer starts inherits the deny list (checked live 2026-12-09), and an invoke_subagent(*) rule is likewise accepted and not enforced
 - **Suggested fix:** when agy gains a workspace-only read setting or a deniable web tool, add both to the read-tree list; until then consider --access none for agy peers on repos that review untrusted contributions
 - **Enforce at:** L2 static
 - **Proposed check:** tests/portability/live-anchor-hosts.test.sh: a read-tree agy peer asked to read a file outside its workspace does not quote it

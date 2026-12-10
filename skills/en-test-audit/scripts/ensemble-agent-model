@@ -22,11 +22,13 @@
 # rendered TOML still decides.
 #
 # <host> is `claude` or `codex` in the key and `claude-code` or `codex` on the
-# command line. `--host antigravity` is accepted and always resolves to inherit
-# with the tier reported: no key exists for it yet (D153, TD49). Keys are read through the sibling ensemble-config-get, so the
+# command line. Keys are read through the sibling ensemble-config-get, so the
 # repo-then-global layering lives in one place. --global-only skips the repo
 # layer, for callers that produce a machine-wide artifact (setup rendering
 # ~/.codex/agents/*.toml) and must not pick up whichever checkout they ran from.
+#
+# `--host antigravity` is accepted and always resolves to inherit, with the tier
+# reported: no key exists for it yet (D153, TD49).
 #
 # Values are validated PER HOST before they are selected, and an invalid value
 # falls through to the next source rather than reaching a dispatch:

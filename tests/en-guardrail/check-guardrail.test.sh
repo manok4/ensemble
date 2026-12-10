@@ -526,8 +526,20 @@ rm -rf "$SHD"
 # asks without the analyzer, so a payload shape agy changes fails closed. The
 # analyzer cases also check the reason is the analyzer's, not the malformed one,
 # so an adapter that misreads CommandLine cannot pass by failing closed.
+# agy runs a hook from the plugin's directory and names the session's directory
+# in the payload's cwd. The hook below runs from this test's directory, and
+# AGY_PROJ stands in for the project, so a relative path the adapter resolved
+# from where the hook runs, rather than from cwd, shows as a wrong verdict.
+AGY_PROJ=$(mktemp -d "$ANALYTICS_TMP/agyproj.XXXXXX"); printf data > "$AGY_PROJ/existing.txt"
 agy_hook() { printf '%s' "$1" | bash "$HOOK" --host antigravity; }
-agy_payload() { printf '{"toolCall":{"name":"run_command","args":{"CommandLine":%s}}}' "$(printf '%s' "$1" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')"; }
+agy_payload() {  # <CommandLine> [payload cwd, default AGY_PROJ] [args.Cwd]
+  python3 -c 'import json, sys
+a = {"CommandLine": sys.argv[1]}
+if sys.argv[3]: a["Cwd"] = sys.argv[3]
+d = {"toolCall": {"name": "run_command", "args": a}}
+if sys.argv[2] != "-": d["cwd"] = sys.argv[2]
+print(json.dumps(d))' "$1" "${2:-$AGY_PROJ}" "${3:-}"
+}
 is_force_ask() {  # <stdout> [reason-substring]
   printf '%s' "$1" | python3 -c 'import json,sys
 d=json.loads(sys.stdin.read()); r=d.get("reason","")
@@ -538,6 +550,22 @@ is_force_ask "$out" && ! is_force_ask "$out" "unrecognised" && pass "[agy ask]  
 out=$(agy_hook "$(agy_payload 'git push --force origin main')")
 is_force_ask "$out" && ! is_force_ask "$out" "unrecognised" && pass "[agy ask]   git push --force origin main, the Claude verdict" || fail "[agy ask]   git push --force origin main, the Claude verdict" "got: $out"
 assert_eq "" "$(agy_hook "$(agy_payload 'git status')")" "[agy allow] git status prints nothing, never the {} agy denies on"
+# Relative paths resolve from the command's directory, not the hook's.
+out=$(agy_hook "$(agy_payload 'echo x > existing.txt')")
+is_force_ask "$out" && ! is_force_ask "$out" "unrecognised" && ! is_force_ask "$out" "directory" \
+  && pass "[agy ask]   > existing.txt truncates a file in the payload's cwd" || fail "[agy ask]   > existing.txt truncates a file in the payload's cwd" "got: $out"
+assert_eq "" "$(agy_hook "$(agy_payload 'echo x > newfile.txt')")" "[agy allow] > newfile.txt in the payload's cwd creates a file"
+out=$(agy_hook "$(agy_payload 'echo x > existing.txt' "$(dirname "$AGY_PROJ")" "$(basename "$AGY_PROJ")")")
+is_force_ask "$out" && ! is_force_ask "$out" "directory" \
+  && pass "[agy ask]   a relative args.Cwd resolves against the payload's cwd" || fail "[agy ask]   a relative args.Cwd resolves against the payload's cwd" "got: $out"
+out=$(agy_hook "$(agy_payload 'echo x > existing.txt' / "$AGY_PROJ")")
+is_force_ask "$out" && ! is_force_ask "$out" "directory" \
+  && pass "[agy ask]   an absolute args.Cwd wins over the payload's cwd" || fail "[agy ask]   an absolute args.Cwd wins over the payload's cwd" "got: $out"
+for cwdcase in '-' 'relative/dir' "$AGY_PROJ/missing"; do
+  out=$(agy_hook "$(agy_payload 'git status' "$cwdcase")")
+  is_force_ask "$out" "which directory the command runs in" \
+    && pass "[agy ask]   an unresolvable cwd fails closed: $cwdcase" || fail "[agy ask]   an unresolvable cwd fails closed: $cwdcase" "got: $out"
+done
 assert_eq "" "$(agy_hook '{"toolCall":{"name":"read_file","args":{"CommandLine":"rm -rf /"}}}')" \
   "[agy allow] another tool gets no opinion without the analyzer, even carrying a destructive CommandLine"
 for bad in 'not json' '{"toolCall":{"name":"run_command"}}' '{"toolCall":{"name":"run_command","args":{}}}' \

@@ -19,7 +19,7 @@ Lightweight idea-exploration skill. The point is to leave with clarity, not arti
 
 ## Process
 
-1. **Resolve the question tool.** `$QUESTION_TOOL` is `AskUserQuestion` on Claude Code (a deferred tool; preload it via `ToolSearch`) `request_user_input` on Codex and `ask_question` on Antigravity. It has no peer, dispatches no CLI subprocess, and runs no host-detection script. A Linear identifier request also needs the Linear MCP tools, loaded as `references/brainstorm-from-linear.md` says.
+1. **Resolve the question tool.** `$QUESTION_TOOL` is `AskUserQuestion` on Claude Code (a deferred tool; preload it via `ToolSearch`), `request_user_input` on Codex and `ask_question` on Antigravity. It has no peer, dispatches no CLI subprocess, and runs no host-detection script. A Linear identifier request also needs the Linear MCP tools, loaded as `references/brainstorm-from-linear.md` says.
 2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, this is a peer subprocess; exit with a one-line note.
 3. **Resume or start fresh.** A Linear issue identifier (`EMB-123`) is a request too: read `references/brainstorm-from-linear.md` **first**, which owns its admission, the link-first resume and the comment on the issue. Otherwise, glob `docs/designs/*.md` for a doc with `status: open` whose topic matches this request (title, slug, or `topic:` frontmatter). If one matches, **confirm before resuming** — never auto-resume silently:
    > "Found an open design doc for [topic] (`<path>`, last touched <date>). Continue from it, or start fresh?"

@@ -176,8 +176,9 @@ shellesc() {
 
 # Per-agent turn cap (EN10): `claude -p` supports `--max-turns`; `codex exec`
 # removed it and is single-shot (runs to completion), so it needs no cap, and
-# `agy -p` is single-turn by default. Consumers use
-# `$PEER_CMD $PEER_FORMAT $PEER_TURNS "$prompt"`: empty for Codex and agy.
+# bare `agy` runs one task to completion the same way. Consumers pass the
+# prompt on stdin, `$PEER_CMD $PEER_FORMAT $PEER_TURNS < prompt-file`, as
+# ensemble-peer-invoke does: agy rejects a positional prompt.
 case "$PEER_CMD" in
   claude*) PEER_TURNS="--max-turns 1" ;;
   *)       PEER_TURNS="" ;;

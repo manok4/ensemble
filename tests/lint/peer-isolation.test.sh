@@ -555,7 +555,7 @@ cat > "$T/bin/agy" <<STUB
 #!/usr/bin/env bash
 echo call >> "$CALLS"
 : > "$ARGV"; for a in "\$@"; do printf '%s\n' "\$a" >> "$ARGV"; done
-cat > /dev/null
+cat > "$T/agy_stdin"
 if [ -s "$T/agy_err" ]; then cat "$T/agy_err" >&2; fi
 cat "$AGY_OUT"
 exit "\$(cat "$AGY_RC" 2>/dev/null || echo 0)"
@@ -582,12 +582,15 @@ ag_ok=1; ag_why=""
 for f in --disable-slash-commands --output-format --json-schema --settings; do has_arg "$f" || { ag_ok=0; ag_why="$ag_why missing:$f"; }; done
 for f in -p --print --dangerously-skip-permissions --mode --max-turns --tools; do has_arg "$f" && { ag_ok=0; ag_why="$ag_why leaked:$f"; }; done
 [ "$(arg_after --json-schema)" = "$T/schema.json" ] || { ag_ok=0; ag_why="$ag_why schema=$(arg_after --json-schema)"; }
+# agy takes the prompt on stdin: -p would read the next flag as the prompt.
+cmp -s "$T/agy_stdin" "$T/p" || { ag_ok=0; ag_why="$ag_why prompt-not-on-stdin"; }
+grep -qxF "$(head -n 1 "$T/p")" "$ARGV" && { ag_ok=0; ag_why="$ag_why prompt-in-argv"; }
 rules=$(deny_list)
 for r in 'command(*)' 'write_file(*)' 'read_url(*)' 'execute_url(*)' 'mcp(*)'; do
   printf '%s\n' "$rules" | grep -qxF "$r" || { ag_ok=0; ag_why="$ag_why deny-missing:$r"; }
 done
 printf '%s\n' "$rules" | grep -qxF 'read_file(*)' && { ag_ok=0; ag_why="$ag_why read-tree-denies-read"; }
-[ "$ag_ok" -eq 1 ] && pass "agy read-tree: deny list without read_file, schema path, no -p, no permission bypass" \
+[ "$ag_ok" -eq 1 ] && pass "agy read-tree: prompt on stdin, deny list without read_file, schema path, no -p, no permission bypass" \
                    || fail "agy read-tree argv" "$ag_why"
 printf '%s' "$d" | grep -q '"peer": *"on"' && grep -qE '"verdict": *"approve"' "$T/out" && ! grep -q 'conversation_id' "$T/out" \
   && pass "agy envelope: structured_output becomes the findings file" \
@@ -621,6 +624,12 @@ d=$(inv_agy --access read-tree)
 printf '%s' "$d" | grep -q '"reason": *"peer-failed:error"' \
   && pass "agy status ERROR on a non-zero exit: peer-failed:error" \
   || fail "agy status ERROR on a non-zero exit" "decision=$d"
+
+agy_says '{"conversation_id":"c3","status":"","response":"","usage":{}}'
+d=$(inv_agy --access read-tree)
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:unknown"' \
+  && pass "agy with an empty status: peer-failed:unknown, never a bare peer-failed:" \
+  || fail "agy with an empty status" "decision=$d"
 
 agy_says '{"conversation_id":"c4","status":"SUCCESS","response":"","structured_output":null,"usage":{"input_tokens":5,"output_tokens":0}}'
 d=$(inv_agy --access read-tree)

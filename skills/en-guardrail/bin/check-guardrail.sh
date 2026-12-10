@@ -11,7 +11,10 @@
 # Antigravity reads {} as a decision-less verdict and DENIES the call, while an
 # empty stdout leaves the call to its own permission policy, as if no hook ran
 # (agy 1.5.27, checked live). It never prints "allow", which would approve the
-# command past the operator's settings.
+# command past the operator's settings. agy runs the hook from the plugin's own
+# directory, so the analyzer is run from the command's working directory (the
+# call's Cwd, else the payload's cwd): a relative `> file` must be checked
+# against the project, not the plugin.
 #
 # Thin wrapper (EN09): all shell/SQL parsing lives in guardrail_analyze.py —
 # proper tokenization (shlex), structural connection-target parsing, and a
@@ -61,13 +64,15 @@ fi
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 RESULT=""
 
-# Antigravity: classify the payload into exactly one of three outcomes. A
-# run_command with a non-empty string CommandLine becomes the analyzer's own
-# input shape; another tool's call gets no opinion; anything else asks without
-# the analyzer, because a payload this script cannot read is one it cannot judge.
+# Antigravity: classify the payload into exactly one of four outcomes. A
+# run_command with a non-empty string CommandLine and an existing working
+# directory becomes the analyzer's own input shape, run from that directory;
+# one whose directory cannot be resolved asks, since relative paths cannot be
+# judged; another tool's call gets no opinion; anything else asks without the
+# analyzer, because a payload this script cannot read is one it cannot judge.
 if [ "$HOST" = "antigravity" ]; then
   CLASS=$(printf '%s' "$INPUT" | python3 -I -c '
-import json, sys
+import json, os, sys
 try:
     d = json.loads(sys.stdin.read())
 except Exception:
@@ -80,14 +85,30 @@ elif tc["name"] != "run_command":
 else:
     a = tc.get("args")
     c = a.get("CommandLine") if isinstance(a, dict) else None
-    if isinstance(c, str) and c:
-        print("CONVERT\t" + json.dumps({"tool_name": "run_command", "tool_input": {"command": c}}))
-    else:
+    if not (isinstance(c, str) and c):
         print("MALFORMED")
+        sys.exit(0)
+    pc = d.get("cwd")
+    base = pc if isinstance(pc, str) and os.path.isabs(pc) else None
+    ac = a.get("Cwd")
+    if isinstance(ac, str) and ac:
+        wd = ac if os.path.isabs(ac) else (os.path.join(base, ac) if base else None)
+    else:
+        wd = base
+    if wd is None or "\t" in wd or "\n" in wd or not os.path.isdir(wd):
+        print("NO_CWD")
+    else:
+        print("CONVERT\t" + wd + "\t" + json.dumps({"tool_name": "run_command", "tool_input": {"command": c}}))
 ' 2>/dev/null || echo MALFORMED)
   case "$CLASS" in
     NO_OPINION) no_opinion ;;
-    CONVERT$'\t'*) INPUT=${CLASS#CONVERT$'\t'} ;;
+    CONVERT$'\t'*)
+      CLASS=${CLASS#CONVERT$'\t'}
+      WORKDIR=${CLASS%%$'\t'*}
+      INPUT=${CLASS#*$'\t'}
+      cd "$WORKDIR" 2>/dev/null || RESULT=$(printf 'ASK\tunresolved_cwd\tcannot enter the directory the command runs in; confirm the command is safe.')
+      ;;
+    NO_CWD) RESULT=$(printf 'ASK\tunresolved_cwd\tcannot tell which directory the command runs in; confirm the command is safe.') ;;
     *) RESULT=$(printf 'ASK\tunrecognised_payload\tunrecognised Antigravity hook payload; confirm the command is safe.') ;;
   esac
 fi

@@ -16,7 +16,7 @@ Ensemble fixes each by design:
 
 - **Document-as-source-of-truth** — every phase produces a durable artifact in `docs/`; the next phase reads it. The repo *is* the system of record.
 - **Compounding wiki** — `/en-learn` captures what the code cannot say (terms in `docs/CONTEXT.md`, decisions in `docs/decisions/`, solved problems in `docs/learnings/`), writes nothing that fails its gate, and planning reads it back.
-- **Cross-agent peer review** — Claude Code and Codex review each other's work via subprocess CLI calls. Single-agent fallback when only one CLI is installed.
+- **Cross-agent peer review** — Claude Code and Codex review each other's work via subprocess CLI calls, and an Antigravity CLI session takes either one as its peer. Single-agent fallback when only one CLI is installed.
 - **Always-on safety** — `/en-guardrail` prompts before destructive Bash commands; `/en-sweep` cleans up doc drift on a schedule from a dedicated machine.
 
 ## Five design pillars
@@ -250,7 +250,7 @@ Diagnostic mode — runs health checks, surfaces 🟢/🟡/🔴 per check, offer
 
 ## Installation
 
-Both paths require at least one of `claude` (Claude Code), `codex` or `agy` (Antigravity CLI) installed. **Both is recommended** for full cross-agent peer review; single-agent fallback works with one.
+Both paths require at least one of `claude` (Claude Code), `codex` or `agy` (Antigravity CLI) installed. **`claude` and `codex` together are recommended**: each reviews the other, and an `agy` session takes either one as its peer. Single-agent fallback works with one.
 
 ### Path 1 — Direct clone + `./setup` (preferred)
 

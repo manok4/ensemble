@@ -63,6 +63,8 @@ nonfile=""; for a in "$R1"/agents/*; do { [ -f "$a" ] && [ ! -L "$a" ]; } || non
 assert_eq "" "$(echo $nonfile)" "agents are rendered files, never links to the Claude Code markdown"
 assert_eq "$(printf 'read_file\nrun_command\nwrite_file')" "$(fm_list "$R1/agents/repo-research.md")" \
   "repo-research (Read, Grep, Glob, Write) renders read_file, run_command, write_file"
+assert_eq "$(printf 'read_file\nrun_command')" "$(fm_list "$R1/agents/dimension-reviewer.md")" \
+  "dimension-reviewer (Read, Grep, Glob) searches through run_command, agy's only search tool"
 assert_eq "$(printf 'read_file\nwrite_file\nsearch_web')" "$(fm_list "$R1/agents/web-research.md")" \
   "web-research (no tools line, Edit, NotebookEdit and Bash disallowed) renders read_file, write_file, search_web"
 assert_eq "$(printf 'read_file\nrun_command')" "$(fm_list "$R1/agents/code-simplifier.md")" "code-simplifier (Read, Bash) renders read_file, run_command"
@@ -80,12 +82,13 @@ assert_eq "$body_src" "$body_out" "the agent body is copied unchanged"
 # The guardrail hook (U4): hooks.json parses, its command names the installed
 # script by absolute path, and running it from an unrelated directory, as a
 # project's own skills/ would sit, still forces a prompt on a destructive payload.
-hook_cmd=$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["ensemble-guardrail"]["PreToolUse"][0]; print(h["matcher"]+"|"+h["hooks"][0]["command"])' "$R1/hooks.json" 2>&1)
-assert_eq "run_command|bash '$R1/skills/en-guardrail/bin/check-guardrail.sh' --host antigravity" "$hook_cmd" "hooks.json matches run_command with the guardrail command by absolute path"
+hook_cmd=$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["ensemble-guardrail"]["PreToolUse"][0]; print(h["matcher"]+" :: "+h["hooks"][0]["command"])' "$R1/hooks.json" 2>&1)
+assert_eq "run_command :: bash '$R1/skills/en-guardrail/bin/check-guardrail.sh' --host antigravity" "$hook_cmd" "hooks.json matches run_command with the guardrail command by absolute path"
 [ -x "$R1/skills/en-guardrail/bin/check-guardrail.sh" ] && pass "the hook command resolves to an executable script" || fail "the hook command resolves to an executable script"
 mkdir -p "$WORK/project/skills/en-guardrail/bin"; printf '#!/bin/sh\n' > "$WORK/project/skills/en-guardrail/bin/check-guardrail.sh"
-hook_out=$(cd "$WORK/project" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}}}' | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" sh -c "${hook_cmd#*|}")
-case "$hook_out" in *'"decision":"force_ask"'*) pass "the installed hook forces a prompt on rm -rf from a project holding its own skills/ path" ;; *) fail "the installed hook forces a prompt on rm -rf from a project holding its own skills/ path" "got: $hook_out" ;; esac
+AGY_RM='{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}},"cwd":"/"}'
+hook_out=$(cd "$WORK/project" && printf '%s' "$AGY_RM" | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" sh -c "${hook_cmd#* :: }")
+case "$hook_out" in *'which directory'*) fail "the installed hook judges the command, not a missing cwd" "got: $hook_out" ;; *'"decision":"force_ask"'*) pass "the installed hook forces a prompt on rm -rf from a project holding its own skills/ path" ;; *) fail "the installed hook forces a prompt on rm -rf from a project holding its own skills/ path" "got: $hook_out" ;; esac
 written=$( { echo "$R1/plugin.json"; echo "$R1/hooks.json"; ls -d "$R1"/skills/* "$R1"/agents/*; } | sort)
 assert_eq "$written" "$(sort "$H1/.ensemble/install-manifest-antigravity.txt")" "the manifest lists exactly the paths written"
 [ -e "$H1/.claude" ] || [ -e "$H1/.codex" ] && fail "--host antigravity touches no other host" "$(ls -a "$H1")" || pass "--host antigravity touches no other host"
@@ -99,7 +102,7 @@ assert_exit_code 0 "$rc" "setup --host antigravity --copy exits 0"
 { [ -d "$R2/skills/en-plan" ] && [ ! -L "$R2/skills/en-plan" ] && [ -f "$R2/skills/en-plan/SKILL.md" ]; } \
   && pass "--copy installs real skill directories" || fail "--copy installs real skill directories"
 hook2=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ensemble-guardrail"]["PreToolUse"][0]["hooks"][0]["command"])' "$R2/hooks.json" 2>&1)
-hook_out=$(cd "$WORK" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}}}' | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" sh -c "$hook2")
+hook_out=$(cd "$WORK" && printf '%s' "$AGY_RM" | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" sh -c "$hook2")
 case "$hook_out" in *'"decision":"force_ask"'*) pass "the hook command also resolves in copy mode" ;; *) fail "the hook command also resolves in copy mode" "got: $hook_out" ;; esac
 diff -r "$R1/agents" "$R2/agents" >/dev/null && pass "rendered agents are identical in copy and symlink mode" || fail "rendered agents are identical in copy and symlink mode" "$(diff -r "$R1/agents" "$R2/agents" | head -5)"
 
@@ -113,6 +116,29 @@ assert_exit_code 0 "$rc" "a re-run exits 0"
 [ -L "$R1/skills/en-plan" ] && [ -f "$R1/plugin.json" ] && pass "the rest are reinstalled, plugin.json included" || fail "the rest are reinstalled, plugin.json included"
 assert_eq "mine" "$(cat "$R1/notes.md" 2>/dev/null)" "a foreign file in the plugin root survives the re-run"
 grep -q "already exists" "$WORK/out" && fail "a re-run reports nothing as foreign" "$(grep 'already exists' "$WORK/out" | head -2)" || pass "a re-run reports nothing as foreign"
+
+# --- 3b. foreign plugin.json and hooks.json are left alone and never listed ---
+H3="$WORK/h3"; R3="$(root_of "$H3")"; mkdir -p "$R3"
+echo '{"name":"theirs"}' > "$R3/plugin.json"; echo '{"theirs":{}}' > "$R3/hooks.json"
+run_setup "$H3" --host antigravity; rc=$?
+assert_exit_code 0 "$rc" "setup over a foreign plugin.json and hooks.json exits 0"
+assert_eq '{"name":"theirs"}|{"theirs":{}}' "$(cat "$R3/plugin.json")|$(cat "$R3/hooks.json")" "a foreign plugin.json and hooks.json are left as they were"
+grep -qE "/(plugin|hooks)\.json$" "$H3/.ensemble/install-manifest-antigravity.txt" \
+  && fail "neither foreign file enters the manifest" "$(grep json "$H3/.ensemble/install-manifest-antigravity.txt")" || pass "neither foreign file enters the manifest"
+grep -q "guardrail is not active on Antigravity" "$WORK/out" && pass "a foreign hooks.json is reported, naming the inactive guardrail" || fail "a foreign hooks.json is reported, naming the inactive guardrail" "$(tail -5 "$WORK/out")"
+
+# --- 3c. a plugin root holding a quote or backslash gets no hook command ---
+# The root is embedded in a single-quoted sh -c string inside JSON, so setup
+# refuses it rather than escape it.
+for odd in "h'q" 'h\b' 'h"d'; do
+  HQ="$WORK/$odd"; mkdir -p "$HQ"
+  run_setup "$HQ" --host antigravity; rc=$?
+  RQ="$(root_of "$HQ")"
+  { [ "$rc" -eq 0 ] && [ -f "$RQ/plugin.json" ] && [ ! -e "$RQ/hooks.json" ] && grep -q "quote or backslash" "$WORK/out" \
+    && ! grep -q "hooks.json" "$HQ/.ensemble/install-manifest-antigravity.txt"; } \
+    && pass "a root containing $odd installs without a hook and says why" \
+    || fail "a root containing $odd installs without a hook and says why" "rc=$rc $(grep -i 'guardrail\|quote' "$WORK/out" | head -2)"
+done
 
 # --- 4. auto installs Antigravity when its directory exists; both never does ---
 H4="$WORK/h4"; mkdir -p "$H4/.gemini/antigravity-cli"
@@ -173,6 +199,11 @@ assert_exit_code 0 "$rc" "--verify-only exits 0"
 grep -qxF "plugin validate $R1" "$AGY_LOG" && pass "--verify-only runs agy plugin validate on the plugin root" || fail "--verify-only runs agy plugin validate on the plugin root" "$(cat "$AGY_LOG")"
 grep -q "Plugin ensemble: valid" "$WORK/out" && pass "--verify-only reports validate's last line" || fail "--verify-only reports validate's last line"
 grep -q "No files written" "$WORK/out" && pass "--verify-only writes nothing" || fail "--verify-only writes nothing"
+grep -q "Antigravity guardrail: ✓" "$WORK/out" && pass "--verify-only runs the installed hook and sees it ask" || fail "--verify-only runs the installed hook and sees it ask" "$(grep -i guardrail "$WORK/out")"
 rm -f "$BIN/agy"
+# A hook that cannot run prints nothing, which agy reads as no objection.
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); h=d["ensemble-guardrail"]["PreToolUse"][0]["hooks"][0]; h["command"]=h["command"].replace("check-guardrail.sh","gone.sh"); json.dump(d,open(p,"w"))' "$R2/hooks.json"
+run_setup "$H2" --host antigravity --verify-only
+grep -q "Antigravity guardrail: ⚠" "$WORK/out" && pass "--verify-only flags a hook whose script is missing" || fail "--verify-only flags a hook whose script is missing" "$(grep -i guardrail "$WORK/out")"
 
 report
