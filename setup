@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # setup — machine-level install for Ensemble.
-# Detects which host CLIs are present (~/.claude/, ~/.codex/), then symlinks or copies
-# skills and agents into each detected host's directory.
+# Detects which hosts are present (~/.claude/, ~/.codex/, ~/.gemini/antigravity-cli/),
+# then symlinks or copies skills and agents into each detected host's directory.
+# Antigravity takes them as a plugin, ~/.gemini/config/plugins/ensemble/ (EN33).
 #
-# Usage: ./setup [--host claude|codex|both|auto] [--symlink|--copy] [--verify-only] [--quiet]
+# Usage: ./setup [--host claude|codex|antigravity|both|all|auto] [--symlink|--copy] [--verify-only] [--quiet]
 
 set -eu
 
@@ -23,9 +24,10 @@ while [ $# -gt 0 ]; do
     --quiet) QUIET="true"; shift ;;
     -h|--help)
       cat <<EOF
-Usage: ./setup [--host claude|codex|both|auto] [--symlink|--copy] [--verify-only] [--quiet]
+Usage: ./setup [--host claude|codex|antigravity|both|all|auto] [--symlink|--copy] [--verify-only] [--quiet]
 
-  --host          Override host detection (default: auto)
+  --host          Override host detection (default: auto). both is Claude Code
+                  and Codex; all adds Antigravity
   --symlink       Force symlink (default on macOS/Linux)
   --copy          Force copy (default on Windows or when symlink unavailable)
   --verify-only   Run dependency + install checks without making changes
@@ -56,27 +58,34 @@ HAS_CLAUDE_CLI=false; command -v claude >/dev/null 2>&1 && HAS_CLAUDE_CLI=true
 HAS_CODEX_CLI=false;  command -v codex  >/dev/null 2>&1 && HAS_CODEX_CLI=true
 HAS_CLAUDE_DIR=false; [ -d "$HOME/.claude" ] && HAS_CLAUDE_DIR=true
 HAS_CODEX_DIR=false;  [ -d "$HOME/.codex" ]  && HAS_CODEX_DIR=true
+HAS_AGY_CLI=false;    command -v agy    >/dev/null 2>&1 && HAS_AGY_CLI=true
+HAS_AGY_DIR=false;    [ -d "$HOME/.gemini/antigravity-cli" ] && HAS_AGY_DIR=true
+# Antigravity discovers a plugin as a directory here holding plugin.json.
+AGY_ROOT="$HOME/.gemini/config/plugins/ensemble"
 
 # Resolve host preference
 case "$HOST_PREF" in
   auto)
     INSTALL_CLAUDE=$($HAS_CLAUDE_DIR && echo true || echo false)
     INSTALL_CODEX=$($HAS_CODEX_DIR && echo true || echo false)
-    if [ "$INSTALL_CLAUDE" = "false" ] && [ "$INSTALL_CODEX" = "false" ]; then
+    INSTALL_AGY=$($HAS_AGY_DIR && echo true || echo false)
+    if [ "$INSTALL_CLAUDE" = "false" ] && [ "$INSTALL_CODEX" = "false" ] && [ "$INSTALL_AGY" = "false" ]; then
       # In --verify-only mode, fall through with a warning so dependency checks
       # still run. CI environments and bare installers commonly hit this.
       if [ "$VERIFY_ONLY" = "true" ]; then
-        log "  ⚠ No host CLI directories found (~/.claude or ~/.codex)."
+        log "  ⚠ No host CLI directories found (~/.claude, ~/.codex or ~/.gemini/antigravity-cli)."
         log "    Verify-only mode continues to check dependencies; install will be a no-op."
       else
-        err "No host CLI directories found (~/.claude or ~/.codex). Install at least one CLI first."
+        err "No host CLI directories found (~/.claude, ~/.codex or ~/.gemini/antigravity-cli). Install at least one CLI first."
       fi
     fi
     ;;
-  claude) INSTALL_CLAUDE=true; INSTALL_CODEX=false ;;
-  codex)  INSTALL_CLAUDE=false; INSTALL_CODEX=true ;;
-  both)   INSTALL_CLAUDE=true; INSTALL_CODEX=true ;;
-  *) err "Invalid --host value: $HOST_PREF (use claude, codex, both, auto)" ;;
+  claude)      INSTALL_CLAUDE=true;  INSTALL_CODEX=false; INSTALL_AGY=false ;;
+  codex)       INSTALL_CLAUDE=false; INSTALL_CODEX=true;  INSTALL_AGY=false ;;
+  antigravity) INSTALL_CLAUDE=false; INSTALL_CODEX=false; INSTALL_AGY=true ;;
+  both)        INSTALL_CLAUDE=true;  INSTALL_CODEX=true;  INSTALL_AGY=false ;;
+  all)         INSTALL_CLAUDE=true;  INSTALL_CODEX=true;  INSTALL_AGY=true ;;
+  *) err "Invalid --host value: $HOST_PREF (use claude, codex, antigravity, both, all, auto)" ;;
 esac
 
 log "Ensemble installer"
@@ -84,6 +93,7 @@ log "  Source:        $SOURCE_DIR"
 log "  Mode:          $COPY_MODE"
 log "  Install Claude: $INSTALL_CLAUDE"
 log "  Install Codex:  $INSTALL_CODEX"
+log "  Install Antigravity: $INSTALL_AGY"
 log ""
 
 # Verify dependencies
@@ -93,25 +103,45 @@ command -v gh  >/dev/null 2>&1 && log "  gh: ✓"  || log "  gh: ⚠ (optional b
 command -v jq  >/dev/null 2>&1 && log "  jq: ✓"  || log "  jq: ⚠ (optional but recommended for config parsing)"
 log ""
 
-# Single-agent fallback notice
+# Single-agent fallback notice. A Claude Code session's peer is codex and a
+# Codex session's is claude (D23); an Antigravity session takes claude, then
+# codex, and falls back to a fresh agy run (D153).
 if $HAS_CLAUDE_CLI && $HAS_CODEX_CLI; then
   log "Both Claude Code and Codex CLIs detected. Full cross-agent peer review available."
-elif $HAS_CLAUDE_CLI || $HAS_CODEX_CLI; then
+  if $HAS_AGY_CLI; then log "Antigravity CLI detected too; its sessions take claude as the peer."; fi
+elif $HAS_AGY_CLI && { $HAS_CLAUDE_CLI || $HAS_CODEX_CLI; }; then
   ONE=$($HAS_CLAUDE_CLI && echo claude || echo codex)
   OTHER=$($HAS_CLAUDE_CLI && echo codex || echo claude)
+  log "Antigravity and $ONE CLIs detected."
+  log "Antigravity sessions get $ONE as a cross-agent peer; $ONE sessions fall back to a fresh instance of $ONE."
+  log "For full cross-agent peer review on every host, install $OTHER as well."
+  log ""
+elif $HAS_CLAUDE_CLI || $HAS_CODEX_CLI || $HAS_AGY_CLI; then
+  if $HAS_CLAUDE_CLI; then ONE=claude; OTHER=codex
+  elif $HAS_CODEX_CLI; then ONE=codex; OTHER=claude
+  else ONE=agy; OTHER="claude or codex"; fi
   log "Only $ONE CLI detected."
   log "Ensemble will run cross-review as single-agent fallback (fresh instance of $ONE)."
-  log "For full cross-agent peer review, install $OTHER as well — it's not required, but recommended."
+  log "For full cross-agent peer review, install $OTHER as well. It is not required, but recommended."
   log ""
 else
-  log "Neither claude nor codex CLI detected on PATH."
-  log "Skills and agents will be installed in directories detected (~/.claude/, ~/.codex/),"
+  log "No claude, codex or agy CLI detected on PATH."
+  log "Skills and agents will be installed in the host directories detected,"
   log "but you'll need to install at least one CLI to actually use them."
   log ""
 fi
 
 
 if [ "$VERIFY_ONLY" = "true" ]; then
+  # agy checks a plugin the way its loader reads it, so a skill or agent it
+  # would skip shows here rather than as a silently missing command.
+  if $HAS_AGY_CLI && [ -d "$AGY_ROOT" ]; then
+    if _agy_check=$(agy plugin validate "$AGY_ROOT" 2>&1); then
+      log "  Antigravity plugin: ✓ $(printf '%s\n' "$_agy_check" | tail -n 1)"
+    else
+      log "  Antigravity plugin: ⚠ $(printf '%s\n' "$_agy_check" | tail -n 1)"
+    fi
+  fi
   log "--verify-only: stopping after checks. No files written."
   exit 0
 fi
@@ -126,7 +156,8 @@ fi
 # .codex/agents/<name>.toml. Scalars are TOML basic strings (backslash and
 # double quote escaped); the body is a literal multi-line string, which cannot
 # hold ''' and is refused with a named error rather than rendered broken.
-toml_basic() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+# TOML basic strings and YAML double-quoted scalars escape \ and " the same way.
+dq_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 yaml_unescape() {  # the escapes a YAML double-quoted scalar can carry: \" and \\
   local in="$1" out="" c i n=${#1}
   for ((i = 0; i < n; i++)); do
@@ -220,10 +251,10 @@ render_codex_agent() {  # <agent.md> <dst.toml> -> 0 rendered, 1 refused (reason
     || { echo "  ✗ $(basename "$src"): cannot create a temp file in $(dirname "$dst"); not rendered" >&2; return 1; }
   if ! {
     printf '# Rendered by Ensemble setup from skills/*/agents/%s.md; edit the source, then re-run ./setup.\n' "$name"
-    printf 'name = "%s"\n' "$(toml_basic "$name")"
-    printf 'description = "%s"\n' "$(toml_basic "$desc")"
-    if [ -n "$model" ];  then printf 'model = "%s"\n' "$(toml_basic "$model")"; fi
-    if [ -n "$effort" ]; then printf 'model_reasoning_effort = "%s"\n' "$(toml_basic "$effort")"; fi
+    printf 'name = "%s"\n' "$(dq_escape "$name")"
+    printf 'description = "%s"\n' "$(dq_escape "$desc")"
+    if [ -n "$model" ];  then printf 'model = "%s"\n' "$(dq_escape "$model")"; fi
+    if [ -n "$effort" ]; then printf 'model_reasoning_effort = "%s"\n' "$(dq_escape "$effort")"; fi
     printf "developer_instructions = '''\n%s\n'''\n" "$body"
   } > "$tmp"; then
     rm -f "$tmp"; echo "  ✗ $(basename "$src"): write to $tmp failed; not rendered" >&2; return 1
@@ -264,9 +295,91 @@ render_claude_agent() {  # <agent.md> <dst.md> -> 0 rendered (copy), 1 no effort
   return 0
 }
 
+# Antigravity agents are markdown with YAML frontmatter, as in Claude Code, but
+# its `tools:` names Antigravity's own tools, and a name it does not know can
+# hang the agent rather than fail it (EN33). So each agent is rendered: the
+# Claude tool list mapped through antigravity_tool, a source with no `tools:`
+# line starting from the full set less its `disallowedTools`, and
+# `model: inherit`, since a per-agent model for Antigravity is TD49. The body is
+# copied unchanged. A tool with no mapping refuses the render by name rather
+# than guessing at an equivalent.
+antigravity_tool() {  # <Claude tool> -> Antigravity tool, empty when dropped; 1 when unmapped
+  case "$1" in
+    Read)                 echo read_file ;;
+    Grep|Glob|Bash)       echo run_command ;;
+    Write)                echo write_file ;;
+    Edit)                 echo edit_file ;;
+    WebSearch|WebFetch)   echo search_web ;;
+    NotebookEdit)         echo "" ;;
+    *) return 1 ;;
+  esac
+}
+render_antigravity_agent() {  # <agent.md> <dst.md> -> 0 rendered, 1 refused (reason logged)
+  local src="$1" dst="$2" name desc raw t m tools="" tmp
+  name="$(frontmatter_field "$src" name)"
+  desc="$(frontmatter_field "$src" description)"
+  case "$name" in
+    ''|*[!A-Za-z0-9_-]*) echo "  ✗ $(basename "$src"): name '$name' is not [A-Za-z0-9_-]+; not rendered" >&2; return 1 ;;
+  esac
+  if printf '%s%s' "$name" "$desc" | tr -d '\t' | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    echo "  ✗ $(basename "$src"): control character in name or description; not rendered" >&2; return 1
+  fi
+  raw="$(frontmatter_field "$src" tools)"
+  if [ -n "$raw" ]; then
+    for t in $(printf '%s' "$raw" | tr -d '[]' | tr ',' ' '); do
+      m="$(antigravity_tool "$t")" || { echo "  ✗ $(basename "$src"): tool '$t' has no Antigravity equivalent; not rendered" >&2; return 1; }
+      case " $tools " in *" $m "*) ;; *) [ -z "$m" ] || tools="$tools $m" ;; esac
+    done
+  else
+    local drop=""
+    for t in $(frontmatter_field "$src" disallowedTools | tr -d '[]' | tr ',' ' '); do
+      m="$(antigravity_tool "$t")" || { echo "  ✗ $(basename "$src"): disallowed tool '$t' has no Antigravity equivalent; not rendered" >&2; return 1; }
+      drop="$drop $m"
+    done
+    for t in read_file write_file edit_file run_command search_web; do
+      case " $drop " in *" $t "*) ;; *) tools="$tools $t" ;; esac
+    done
+  fi
+  tmp="$(mktemp "$(dirname "$dst")/.$name.md.XXXXXX" 2>/dev/null)" \
+    || { echo "  ✗ $(basename "$src"): cannot create a temp file in $(dirname "$dst"); not rendered" >&2; return 1; }
+  if ! {
+    printf -- '---\n'
+    printf '# Rendered by Ensemble setup from skills/*/agents/%s.md; edit the source, then re-run ./setup.\n' "$name"
+    printf 'name: %s\n' "$name"
+    printf 'description: "%s"\n' "$(dq_escape "$desc")"
+    printf 'tools:\n'
+    for t in $tools; do printf '  - %s\n' "$t"; done
+    printf 'model: inherit\n---\n'
+    awk 'NR==1 { next } p { print; next } /^---$/ { p=1 }' "$src"
+  } > "$tmp"; then
+    rm -f "$tmp"; echo "  ✗ $(basename "$src"): write to $tmp failed; not rendered" >&2; return 1
+  fi
+  mv -f "$tmp" "$dst" || { rm -f "$tmp"; echo "  ✗ $(basename "$src"): cannot move into place at $dst; not rendered" >&2; return 1; }
+  log "  rendered agents/$name.md (tools:$tools; model: inherit)"
+  return 0
+}
+
+# Antigravity reads the plugin's identity from plugin.json. The version is the
+# package's own, so `agy plugin list` names the release that is installed.
+write_antigravity_manifest() {  # <dst> -> 0 written, 1 failed
+  local dst="$1" version="" desc="Ensemble skills for plan-driven development with cross-agent peer review."
+  if command -v jq >/dev/null 2>&1; then
+    version="$(jq -r '.version // empty' "$SOURCE_DIR/package.json" 2>/dev/null)"
+  else
+    version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SOURCE_DIR/package.json" 2>/dev/null | head -n 1)"
+  fi
+  [ -n "$version" ] || { echo "  ✗ cannot read the version from $SOURCE_DIR/package.json; plugin.json not written" >&2; return 1; }
+  if command -v jq >/dev/null 2>&1; then
+    jq -n --arg v "$version" --arg d "$desc" '{name: "ensemble", version: $v, description: $d}' > "$dst"
+  else
+    printf '{\n  "name": "ensemble",\n  "version": "%s",\n  "description": "%s"\n}\n' "$(dq_escape "$version")" "$desc" > "$dst"
+  fi
+}
+
 install_into() {
   local target_root="$1"  # e.g., $HOME/.claude
   local label="$2"
+  local target_slug="$3"  # claude, codex or antigravity: names the manifest and picks the agent format
 
   log "Installing into $target_root ($label)..."
   mkdir -p "$target_root/skills" "$target_root/agents"
@@ -276,9 +389,6 @@ install_into() {
   # any unrelated user-installed skills or agents.
   local manifest_dir="$HOME/.ensemble"
   mkdir -p "$manifest_dir"
-  local target_slug
-  target_slug="$(basename "$target_root")"  # ".claude" -> "claude" after stripping leading dot below
-  target_slug="${target_slug#.}"
   local manifest_file="$manifest_dir/install-manifest-$target_slug.txt"
 
   # Sweep the prior install. Every path the manifest names was written by an
@@ -310,8 +420,10 @@ install_into() {
         */../*|" "*|"	"*) log "  ⚠ manifest path contains .. or leading whitespace; ignoring: $prior_path"
            continue ;;
       esac
-      case "$prior_path" in
-        "$target_root"/skills/*|"$target_root"/agents/*) ;;
+      case "$target_slug:$prior_path" in
+        *:"$target_root"/skills/*|*:"$target_root"/agents/*) ;;
+        # The plugin root's own files, under the Antigravity slug only.
+        antigravity:"$target_root"/plugin.json|antigravity:"$target_root"/hooks.json) ;;
         *) log "  ⚠ manifest lists a path outside $target_root/{skills,agents}; ignoring: $prior_path"
            continue ;;
       esac
@@ -330,6 +442,16 @@ install_into() {
   # leaves something that can sweep.
   local manifest_tmp
   manifest_tmp="$(mktemp "$manifest_dir/.install-manifest-$target_slug.XXXXXX")"
+
+  if [ "$target_slug" = "antigravity" ]; then
+    if [ -e "$target_root/plugin.json" ] || [ -L "$target_root/plugin.json" ]; then
+      log "  ⚠ $target_root/plugin.json already exists (not from a prior Ensemble install); skipping. Antigravity will not load this install until it is removed."
+    elif write_antigravity_manifest "$target_root/plugin.json"; then
+      echo "$target_root/plugin.json" >> "$manifest_tmp"
+    else
+      RENDER_FAILURES="$RENDER_FAILURES plugin.json"
+    fi
+  fi
 
   # Skills: one symlink (or copy) per skill folder, placed directly under
   # ~/.<host>/skills/<skill-name>/. Hosts discover skills as <skills-root>/<skill>/SKILL.md;
@@ -372,6 +494,19 @@ install_into() {
     agent_name="$(basename "$agent_file")"
     local dst="$target_root/agents/$agent_name"
 
+    if [ "$target_slug" = "antigravity" ]; then
+      if grep -qxF "$dst" "$manifest_tmp" 2>/dev/null; then continue; fi   # union: same bytes from another skill
+      if [ -e "$dst" ] || [ -L "$dst" ]; then
+        log "  ⚠ $dst already exists (not from a prior Ensemble install); skipping."; continue
+      fi
+      if render_antigravity_agent "$agent_file" "$dst"; then
+        echo "$dst" >> "$manifest_tmp"; agent_count=$((agent_count + 1))
+      else
+        RENDER_FAILURES="$RENDER_FAILURES ${agent_name%.md}"
+      fi
+      continue
+    fi
+
     if [ "$target_slug" = "codex" ]; then
       dst="$target_root/agents/${agent_name%.md}.toml"
       if grep -qxF "$dst" "$manifest_tmp" 2>/dev/null; then continue; fi   # union: same bytes from another skill
@@ -409,6 +544,8 @@ install_into() {
   done
   if [ "$target_slug" = "codex" ]; then
     log "  Rendered $agent_count agent(s) as TOML into $target_root/agents/ (Codex reads TOML only)"
+  elif [ "$target_slug" = "antigravity" ]; then
+    log "  Rendered $agent_count agent(s) into $target_root/agents/ with Antigravity tool names"
   else
     log "  Installed $agent_count agent(s) into $target_root/agents/ ($COPY_MODE)"
   fi
@@ -420,8 +557,9 @@ install_into() {
 }
 
 
-[ "$INSTALL_CLAUDE" = "true" ] && install_into "$HOME/.claude" "Claude Code"
-[ "$INSTALL_CODEX"  = "true" ] && install_into "$HOME/.codex"  "Codex"
+[ "$INSTALL_CLAUDE" = "true" ] && install_into "$HOME/.claude" "Claude Code" claude
+[ "$INSTALL_CODEX"  = "true" ] && install_into "$HOME/.codex"  "Codex"       codex
+[ "$INSTALL_AGY"    = "true" ] && install_into "$AGY_ROOT"     "Antigravity" antigravity
 
 # Ensure ~/.ensemble/config.json exists AND carries the current default keys.
 # EN11: this previously ran only when the file was ABSENT, so any machine that
@@ -558,7 +696,7 @@ if [ "$QUIET" != "true" ]; then
 fi
 
 if [ -n "$RENDER_FAILURES" ]; then
-  echo "✗ Codex agents not rendered:$RENDER_FAILURES. Fix the source files named above and re-run ./setup." >&2
+  echo "✗ Not rendered:$RENDER_FAILURES. Fix the source files named above and re-run ./setup." >&2
   exit 3
 fi
 

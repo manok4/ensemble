@@ -138,10 +138,12 @@ clear_cfg
 res repo-research claude-code >/dev/null
 assert_eq "" "$(cat "$W/err")" "a clean resolution prints nothing to stderr"
 
-# --- check-health --models lists every agent on both hosts ---
+# --- check-health --models lists every agent on all three hosts ---
 lines=$("$REPO_ROOT/scripts/check-health" --models 2>/dev/null | tail -n +2)
 names=$(ls "$REPO_ROOT"/skills/*/agents/*.md | xargs -n1 basename | sed 's/\.md$//' | sort -u | wc -l | tr -d ' ')
-assert_eq "$((names * 2))" "$(printf '%s\n' "$lines" | grep -c .)" "check-health --models prints one line per agent per host"
+assert_eq "$((names * 3))" "$(printf '%s\n' "$lines" | grep -c .)" "check-health --models prints one line per agent per host"
+assert_eq "$names" "$(printf '%s\n' "$lines" | awk '$3 == "antigravity" && $4 == "inherit" && $5 == "inherit"' | grep -c .)" \
+  "check-health --models prints inherit for every agent on antigravity"
 printf '%s\n' "$lines" | awk '$2 == "?" || $2 == "" {bad=1} END {exit bad}' \
   && pass "every bundled agent resolves to a non-empty tier" \
   || fail "every bundled agent resolves to a non-empty tier" "$(printf '%s\n' "$lines" | awk '$2 == "?"')"

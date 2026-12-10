@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# tests/install/antigravity-plugin.test.sh
+#
+# EN33 U3. Antigravity CLI discovers a plugin as a directory under
+# ~/.gemini/config/plugins/<name>/ holding plugin.json, skills/<name>/SKILL.md
+# and agents/<name>.md. Its agent frontmatter names Antigravity's own tools
+# (read_file, run_command, ...), so setup renders each bundled agent rather than
+# linking the Claude Code markdown, whose Read/Grep/Bash names Antigravity does
+# not know. Every property below is one a broken install would violate quietly:
+# agy skips a file it cannot read and still lists the plugin as enabled.
+
+set -u
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
+. "$REPO_ROOT/tests/lib/assert.sh"
+TEST_NAME="setup installs Ensemble as an Antigravity plugin"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT INT TERM HUP
+
+SRC="$WORK/src"; mkdir -p "$SRC"
+cp "$REPO_ROOT/setup" "$REPO_ROOT/package.json" "$SRC/"; cp -R "$REPO_ROOT/skills" "$SRC/skills"
+
+# A PATH with no real host CLI on it: setup's smoke probe would otherwise spend
+# tokens on whichever of claude, codex or agy this machine has. The agy here is
+# a stub that records its argv, so --verify-only's validate call is observable.
+BIN="$WORK/bin"; mkdir -p "$BIN"
+for t in git jq python3 awk sed grep; do p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$BIN/$t"; done
+cat > "$WORK/agy-stub" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$AGY_LOG"
+echo "Plugin ensemble: valid"
+STUB
+chmod +x "$WORK/agy-stub"
+export AGY_LOG="$WORK/agy.log"
+CLEAN_PATH="$BIN:/usr/bin:/bin"
+
+run_setup() {  # <home> [flags...]; output in $WORK/out
+  local home="$1"; shift
+  ( cd "$WORK" && HOME="$home" PATH="$CLEAN_PATH" bash "$SRC/setup" "$@" ) >"$WORK/out" 2>&1
+}
+root_of() { printf '%s/.gemini/config/plugins/ensemble' "$1"; }
+fm_list() {  # <agent.md> -> the tools list items, one per line
+  awk 'NR==1{next} /^---$/{exit} /^tools:/{t=1; next} t && /^  - /{sub(/^  - /,""); print; next} t{t=0}' "$1"
+}
+canonical_agents=$(ls "$REPO_ROOT"/skills/*/agents/*.md | xargs -n1 basename | sort -u)
+canonical_skills=$(ls -d "$REPO_ROOT"/skills/*/ | xargs -n1 basename | sort)
+version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$REPO_ROOT/package.json")
+
+# --- 1. symlink install: plugin.json, linked skills, rendered agents, manifest ---
+H1="$WORK/h1"; mkdir -p "$H1"
+run_setup "$H1" --host antigravity --symlink; rc=$?
+R1="$(root_of "$H1")"
+assert_exit_code 0 "$rc" "setup --host antigravity exits 0 ($(tail -1 "$WORK/out"))"
+assert_eq "ensemble|$version" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["name"]+"|"+d["version"])' "$R1/plugin.json" 2>&1)" \
+  "plugin.json parses, names the plugin ensemble and carries the package.json version"
+assert_eq "$canonical_skills" "$(ls "$R1/skills" | sort)" "every skill is installed under the plugin's skills/"
+nonlink=""; for s in "$R1"/skills/*; do [ -L "$s" ] || nonlink="$nonlink $(basename "$s")"; done
+assert_eq "" "$(echo $nonlink)" "--symlink links every skill rather than copying it"
+assert_eq "$SRC/skills/en-plan" "$(readlink "$R1/skills/en-plan")" "a skill link points into the checkout"
+assert_eq "$canonical_agents" "$(ls "$R1/agents" | sort)" "one rendered markdown file per bundled agent"
+nonfile=""; for a in "$R1"/agents/*; do { [ -f "$a" ] && [ ! -L "$a" ]; } || nonfile="$nonfile $(basename "$a")"; done
+assert_eq "" "$(echo $nonfile)" "agents are rendered files, never links to the Claude Code markdown"
+assert_eq "$(printf 'read_file\nrun_command\nwrite_file')" "$(fm_list "$R1/agents/repo-research.md")" \
+  "repo-research (Read, Grep, Glob, Write) renders read_file, run_command, write_file"
+assert_eq "$(printf 'read_file\nwrite_file\nsearch_web')" "$(fm_list "$R1/agents/web-research.md")" \
+  "web-research (no tools line, Edit, NotebookEdit and Bash disallowed) renders read_file, write_file, search_web"
+assert_eq "$(printf 'read_file\nrun_command')" "$(fm_list "$R1/agents/code-simplifier.md")" "code-simplifier (Read, Bash) renders read_file, run_command"
+bad_model=""; claude_tool=""; for a in "$R1"/agents/*.md; do
+  grep -qx 'model: inherit' "$a" || bad_model="$bad_model $(basename "$a")"
+  awk 'NR==1{next} /^---$/{exit} {print}' "$a" | grep -Eq '^(disallowedTools|effort):|^  - (Read|Grep|Glob|Bash|Write|Edit|WebSearch|WebFetch)$' && claude_tool="$claude_tool $(basename "$a")"
+done
+assert_eq "" "$(echo $bad_model)" "every rendered agent says model: inherit"
+assert_eq "" "$(echo $claude_tool)" "no rendered frontmatter keeps a Claude tool name, effort or disallowedTools"
+assert_eq '"Scans the project codebase' "$(awk 'NR==1{next} /^---$/{exit} /^description:/{print substr($0, 14, 27)}' "$R1/agents/repo-research.md")" \
+  "the description is a YAML double-quoted scalar"
+body_src=$(awk 'NR==1{next} p{print; next} /^---$/{p=1}' "$SRC/skills/en-plan/agents/repo-research.md")
+body_out=$(awk 'NR==1{next} p{print; next} /^---$/{p=1}' "$R1/agents/repo-research.md")
+assert_eq "$body_src" "$body_out" "the agent body is copied unchanged"
+written=$( { echo "$R1/plugin.json"; ls -d "$R1"/skills/* "$R1"/agents/*; } | sort)
+assert_eq "$written" "$(sort "$H1/.ensemble/install-manifest-antigravity.txt")" "the manifest lists exactly the paths written"
+[ -e "$H1/.claude" ] || [ -e "$H1/.codex" ] && fail "--host antigravity touches no other host" "$(ls -a "$H1")" || pass "--host antigravity touches no other host"
+assert_eq "0" "$(ls -A "$R1/agents" | grep -c '^\.')" "no temp render files are left in agents/"
+
+# --- 2. copy install: real skill directories, the same agents ---
+H2="$WORK/h2"; mkdir -p "$H2"
+run_setup "$H2" --host antigravity --copy; rc=$?
+R2="$(root_of "$H2")"
+assert_exit_code 0 "$rc" "setup --host antigravity --copy exits 0"
+{ [ -d "$R2/skills/en-plan" ] && [ ! -L "$R2/skills/en-plan" ] && [ -f "$R2/skills/en-plan/SKILL.md" ]; } \
+  && pass "--copy installs real skill directories" || fail "--copy installs real skill directories"
+diff -r "$R1/agents" "$R2/agents" >/dev/null && pass "rendered agents are identical in copy and symlink mode" || fail "rendered agents are identical in copy and symlink mode" "$(diff -r "$R1/agents" "$R2/agents" | head -5)"
+
+# --- 3. a re-run sweeps what the last run wrote and spares a foreign file ---
+echo "mine" > "$R1/notes.md"
+mv "$SRC/skills/en-sweep" "$WORK/en-sweep.away"
+run_setup "$H1" --host antigravity --symlink; rc=$?
+mv "$WORK/en-sweep.away" "$SRC/skills/en-sweep"
+assert_exit_code 0 "$rc" "a re-run exits 0"
+[ -e "$R1/skills/en-sweep" ] || [ -L "$R1/skills/en-sweep" ] && fail "a skill gone from the source is swept" || pass "a skill gone from the source is swept"
+[ -L "$R1/skills/en-plan" ] && [ -f "$R1/plugin.json" ] && pass "the rest are reinstalled, plugin.json included" || fail "the rest are reinstalled, plugin.json included"
+assert_eq "mine" "$(cat "$R1/notes.md" 2>/dev/null)" "a foreign file in the plugin root survives the re-run"
+grep -q "already exists" "$WORK/out" && fail "a re-run reports nothing as foreign" "$(grep 'already exists' "$WORK/out" | head -2)" || pass "a re-run reports nothing as foreign"
+
+# --- 4. auto installs Antigravity when its directory exists; both never does ---
+H4="$WORK/h4"; mkdir -p "$H4/.gemini/antigravity-cli"
+run_setup "$H4" --host auto; rc=$?
+assert_exit_code 0 "$rc" "--host auto with only ~/.gemini/antigravity-cli exits 0"
+[ -f "$(root_of "$H4")/plugin.json" ] && pass "auto installs the Antigravity plugin" || fail "auto installs the Antigravity plugin" "$(tail -3 "$WORK/out")"
+[ -e "$H4/.claude" ] || [ -e "$H4/.codex" ] && fail "auto installs no host whose directory is absent" || pass "auto installs no host whose directory is absent"
+H4b="$WORK/h4b"; mkdir -p "$H4b/.gemini/antigravity-cli"
+run_setup "$H4b" --host both; rc=$?
+assert_exit_code 0 "$rc" "--host both exits 0"
+[ -e "$H4b/.gemini/config" ] && fail "--host both never installs Antigravity" || pass "--host both never installs Antigravity"
+H4c="$WORK/h4c"; mkdir -p "$H4c"
+run_setup "$H4c" --host all; rc=$?
+assert_exit_code 0 "$rc" "--host all exits 0"
+{ [ -d "$H4c/.claude/skills" ] && [ -d "$H4c/.codex/agents" ] && [ -f "$(root_of "$H4c")/plugin.json" ]; } \
+  && pass "--host all installs all three hosts" || fail "--host all installs all three hosts" "$(ls -a "$H4c")"
+H4d="$WORK/h4d"; mkdir -p "$H4d"
+run_setup "$H4d" --host auto; rc=$?
+[ "$rc" -ne 0 ] && grep -q "antigravity-cli" "$WORK/out" \
+  && pass "auto with no host directory fails and names the Antigravity directory too" \
+  || fail "auto with no host directory fails and names the Antigravity directory too" "rc=$rc $(tail -1 "$WORK/out")"
+
+# --- 5. an unmapped tool refuses that agent by name, exit 3 ---
+BAD="$SRC/skills/en-plan/agents/frob-agent.md"
+printf -- '---\nname: frob-agent\ndescription: "x"\nmodel: sonnet\ntools: Read, Frobnicate\n---\n# frob\n' > "$BAD"
+H5="$WORK/h5"; mkdir -p "$H5"
+run_setup "$H5" --host antigravity; rc=$?
+rm -f "$BAD"
+assert_exit_code 3 "$rc" "an unmapped tool makes setup exit 3"
+grep -q "Frobnicate" "$WORK/out" && pass "the refusal names the unmapped tool" || fail "the refusal names the unmapped tool" "$(tail -3 "$WORK/out")"
+[ -e "$(root_of "$H5")/agents/frob-agent.md" ] && fail "no file is written for the refused agent" || pass "no file is written for the refused agent"
+[ -f "$(root_of "$H5")/agents/repo-research.md" ] && pass "the other agents still render" || fail "the other agents still render"
+
+# --- 6. a dot-dot manifest line is refused; nothing outside the root is touched ---
+H6="$WORK/h6"; mkdir -p "$H6"
+run_setup "$H6" --host antigravity
+R6="$(root_of "$H6")"
+mkdir -p "$H6/.gemini/config/.ssh"; echo key > "$H6/.gemini/config/.ssh/id"
+echo "$R6/../../.ssh" >> "$H6/.ensemble/install-manifest-antigravity.txt"
+run_setup "$H6" --host antigravity; rc=$?
+assert_exit_code 0 "$rc" "a re-run with a dot-dot manifest line exits 0"
+assert_eq "key" "$(cat "$H6/.gemini/config/.ssh/id" 2>/dev/null)" "the path the dot-dot line names is untouched"
+grep -q "manifest path contains .." "$WORK/out" && pass "the dot-dot line is refused with the existing warning" || fail "the dot-dot line is refused with the existing warning"
+
+# --- 7. plugin.json and hooks.json are sweepable under the antigravity slug only ---
+H7="$WORK/h7"; mkdir -p "$H7/.codex"
+echo keep > "$H7/.codex/plugin.json"
+mkdir -p "$H7/.ensemble"; echo "$H7/.codex/plugin.json" > "$H7/.ensemble/install-manifest-codex.txt"
+run_setup "$H7" --host codex; rc=$?
+assert_exit_code 0 "$rc" "setup --host codex exits 0"
+assert_eq "keep" "$(cat "$H7/.codex/plugin.json" 2>/dev/null)" "a codex manifest naming <root>/plugin.json does not delete it"
+grep -q "outside $H7/.codex" "$WORK/out" && pass "the codex manifest line is refused as outside the allowlist" || fail "the codex manifest line is refused as outside the allowlist" "$(grep plugin.json "$WORK/out")"
+
+# --- 8. --verify-only validates an installed plugin through agy ---
+ln -sf "$WORK/agy-stub" "$BIN/agy"; : > "$AGY_LOG"
+run_setup "$H1" --host antigravity --verify-only; rc=$?
+assert_exit_code 0 "$rc" "--verify-only exits 0"
+grep -qxF "plugin validate $R1" "$AGY_LOG" && pass "--verify-only runs agy plugin validate on the plugin root" || fail "--verify-only runs agy plugin validate on the plugin root" "$(cat "$AGY_LOG")"
+grep -q "Plugin ensemble: valid" "$WORK/out" && pass "--verify-only reports validate's last line" || fail "--verify-only reports validate's last line"
+grep -q "No files written" "$WORK/out" && pass "--verify-only writes nothing" || fail "--verify-only writes nothing"
+rm -f "$BIN/agy"
+
+report
