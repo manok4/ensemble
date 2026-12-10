@@ -3,10 +3,10 @@ type: plan
 plan_type: feature
 plan_id: EN33
 title: Antigravity CLI as a third Ensemble host
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-09
-shipped:
+shipped: 2026-12-09
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -387,3 +387,4 @@ No item resolved. U6 files TD48, TD49 and TD50.
 > - 2026-12-09 (initial): plan v0 from the operator's request via `/en-conductor`, with live probes of `agy` 1.5.27 (env vars, plugin discovery, subagent dispatch, hook payload, headless permissions, `--json-schema`).
 > - 2026-12-09 (peer pass 1, codex, verdict revise): applied 1-1 (P1, the agy peer is read-only by enforced `--settings` deny rules, verified live, and fails closed without them) and 1-2 (P2, malformed hook payloads force a prompt). Re-review runs because 1-1 was P1.
 > - 2026-12-09 (peer pass 2, codex, verdict revise): 1-1 and 1-2 verified as landed. New 2-1 (P1, raised under id 1-1): does `write_file(*)` deny `edit_file`? Settled by a live probe (yes) and applied to U2 and its live test. Pass cap reached; accepted as-is under `--orchestrated` and promoted to open.
+> - 2026-12-09 (shipped by /en-build): all six units landed. Deviations: `HOST_CMD` and `PEER_CMD` are bare `agy` with the prompt on stdin, not `agy -p`; the guardrail allows with an empty stdout, since agy denies on `{}`, and runs the analyzer from the payload's `cwd`; the host-tool lint checks only lines that already pair the Claude and Codex tools; research-dispatch blocks and TD51/TD52 widened the scope. Review kept `Grep`/`Glob` as `run_command` (agy 1.5.27 gives custom agents no search tool) and moved the en-ship and en-setup never-do lists inside agy's 24,000-byte body limit; the rest of TD51 stays open.
