@@ -518,4 +518,46 @@ echo "$sh_out" | grep -q '"permissionDecision":"ask"' && grep -q '"cmd_sha":"[0-
   || fail "a json.py in the working tree does not shadow the hook's imports" "out=$sh_out log=$(cat "$GL")"
 rm -rf "$SHD"
 
+
+# --- Antigravity (EN33): --host antigravity reads agy's PreToolUse payload ---
+# agy sends {"toolCall":{"name":"run_command","args":{"CommandLine":...}}} and
+# reads {"decision":"force_ask","reason":...} back. Allowing prints nothing:
+# agy denies a call whose hook prints {}, and treats empty stdout as no hook. Anything it cannot classify
+# asks without the analyzer, so a payload shape agy changes fails closed. The
+# analyzer cases also check the reason is the analyzer's, not the malformed one,
+# so an adapter that misreads CommandLine cannot pass by failing closed.
+agy_hook() { printf '%s' "$1" | bash "$HOOK" --host antigravity; }
+agy_payload() { printf '{"toolCall":{"name":"run_command","args":{"CommandLine":%s}}}' "$(printf '%s' "$1" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')"; }
+is_force_ask() {  # <stdout> [reason-substring]
+  printf '%s' "$1" | python3 -c 'import json,sys
+d=json.loads(sys.stdin.read()); r=d.get("reason","")
+sys.exit(0 if set(d)=={"decision","reason"} and d["decision"]=="force_ask" and r.startswith("[guardrail] ") and sys.argv[1] in r else 1)' "${2:-}" 2>/dev/null
+}
+out=$(agy_hook "$(agy_payload 'rm -rf ~/projects')")
+is_force_ask "$out" && ! is_force_ask "$out" "unrecognised" && pass "[agy ask]   rm -rf ~/projects forces a prompt" || fail "[agy ask]   rm -rf ~/projects forces a prompt" "got: $out"
+out=$(agy_hook "$(agy_payload 'git push --force origin main')")
+is_force_ask "$out" && ! is_force_ask "$out" "unrecognised" && pass "[agy ask]   git push --force origin main, the Claude verdict" || fail "[agy ask]   git push --force origin main, the Claude verdict" "got: $out"
+assert_eq "" "$(agy_hook "$(agy_payload 'git status')")" "[agy allow] git status prints nothing, never the {} agy denies on"
+assert_eq "" "$(agy_hook '{"toolCall":{"name":"read_file","args":{"CommandLine":"rm -rf /"}}}')" \
+  "[agy allow] another tool gets no opinion without the analyzer, even carrying a destructive CommandLine"
+for bad in 'not json' '{"toolCall":{"name":"run_command"}}' '{"toolCall":{"name":"run_command","args":{}}}' \
+           '{"toolCall":{"name":"run_command","args":{"CommandLine":["rm","-rf","/"]}}}' \
+           '{"toolCall":{"name":"run_command","args":{"CommandLine":""}}}' \
+           '{"toolCall":{"args":{"CommandLine":"rm -rf /"}}}' '{"toolCall":"run_command"}' '[]' '{}'; do
+  out=$(agy_hook "$bad")
+  is_force_ask "$out" "unrecognised Antigravity hook payload" \
+    && pass "[agy ask]   malformed payload fails closed: $bad" || fail "[agy ask]   malformed payload fails closed: $bad" "got: $out"
+done
+: > "$GL"
+agy_hook "$(agy_payload 'rm -rf /var/data')" >/dev/null
+tail -1 "$GL" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["tool"]=="run_command" else 1)' \
+  && pass "an Antigravity fire records the tool as run_command" || fail "an Antigravity fire records the tool as run_command" "$(tail -1 "$GL")"
+out=$(ENSEMBLE_GUARDRAIL_BYPASS=on bash -c 'printf %s "$1" | bash "$2" --host antigravity' _ "$(agy_payload 'rm -rf /var/data')" "$HOOK")
+assert_eq "" "$out" "[agy allow] the operator's bypass applies on Antigravity too, printing nothing"
+out=$(printf '{"tool_input":{"command":"ls"}}' | bash "$HOOK" --host bogus 2>"$ANALYTICS_TMP/usage.err")
+echo "$out" | grep -q '"permissionDecision":"ask"' && grep -qi 'usage' "$ANALYTICS_TMP/usage.err" \
+  && pass "--host bogus prints usage and the Claude ask envelope" || fail "--host bogus prints usage and the Claude ask envelope" "out=$out err=$(cat "$ANALYTICS_TMP/usage.err")"
+out=$(printf '{"tool_input":{"command":"rm -rf /tmp/foo"}}' | bash "$HOOK" --host claude-code)
+echo "$out" | grep -q '"permissionDecision":"ask"' && pass "--host claude-code keeps the Claude contract" || fail "--host claude-code keeps the Claude contract" "got: $out"
+
 report

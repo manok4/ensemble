@@ -451,6 +451,18 @@ install_into() {
     else
       RENDER_FAILURES="$RENDER_FAILURES plugin.json"
     fi
+    # The guardrail (EN33 U4). A plugin's hooks.json must sit at its root, and
+    # Antigravity runs the hook with the plugin root as the working directory,
+    # so the relative path resolves through the installed skill entry in both
+    # symlink and copy mode. Only run_command is matched (TD50).
+    if [ -e "$target_root/hooks.json" ] || [ -L "$target_root/hooks.json" ]; then
+      log "  ⚠ $target_root/hooks.json already exists (not from a prior Ensemble install); skipping. The guardrail is not active on Antigravity."
+    elif [ -d "$SOURCE_DIR/skills/en-guardrail" ]; then
+      printf '%s\n' '{"ensemble-guardrail":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"bash ./skills/en-guardrail/bin/check-guardrail.sh --host antigravity","timeout":10}]}]}}' \
+        > "$target_root/hooks.json"
+      echo "$target_root/hooks.json" >> "$manifest_tmp"
+      log "  Guardrail hook written to $target_root/hooks.json (run_command)"
+    fi
   fi
 
   # Skills: one symlink (or copy) per skill folder, placed directly under
