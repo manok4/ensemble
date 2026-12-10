@@ -385,6 +385,18 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Rule key:** peer-model-leading-dash
 - **Logged:** 2026-12-10
 
+### TD54. A stage agent can end its turn while the full suite runs in the background
+
+- **Source:** EN34 build stage, 2026-12-10
+- **Severity:** P2
+- **Confidence:** 8/10
+- **Location:** skills/en-conductor/SKILL.md (Stage agents brief); skills/en-build/SKILL.md (step 10.4)
+- **Why it matters:** The EN34 Build agent started the full suite as a background command and returned "Waiting on the full suite" with no contract fields; its first suite run had already been lost when an earlier turn ended. The conductor then sees a stage with no result and has to resume or fall back.
+- **Suggested fix:** Add one sentence to the conductor stage brief and to en-build step 10.4: run the full suite in the foreground, or wait on a background run before ending the turn; never return while it runs.
+- **Enforce at:** L4 skill
+- **Rule key:** stage-agent-foreground-suite
+- **Logged:** 2026-12-10
+
 ## Resolved
 
 ### TD1. ~~Peer review blocks one tool call, so a killed or truncated call reads as success~~ RESOLVED 2026-08-29

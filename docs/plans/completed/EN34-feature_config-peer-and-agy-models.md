@@ -3,10 +3,10 @@ type: plan
 plan_type: feature
 plan_id: EN34
 title: Choose the review peer and Antigravity models from the config file
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-10
-shipped:
+shipped: 2026-12-10
 deepened:
 covers_requirements: []
 requirements_pending: true

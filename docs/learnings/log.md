@@ -22,3 +22,4 @@ updated: 2026-11-03
 ## [2026-11-12] capture | EN31 build: gate wrote no learning, the ffmpeg idle-compression lesson lives in the script comment; the hostname leak in a plan example filed as TD46 (L2) | eee2fe5
 ## [2026-11-24] capture | EN32 build: extended the git-listing gate learning with three narrower-than-the-batch listings from ensemble-doc-only-check; the nested-fence lesson stays in the reader's header and fixtures; the sweep runner's unverified merge filed as TD47 (L2) | cf5317f
 ## [2026-12-09] capture | EN33 build: an agent CLI can accept a permission rule or tool name and silently ignore it (agy search_web and invoke_subagent deny rules, grep_search agent tools, {} hook verdict); plan moved to completed; no new terms | 6d58c83
+## [2026-12-10] capture | EN34 build: gate skipped the agy facts (held by D154); TD54 filed for the stage-agent background-suite lesson | e696a7d
