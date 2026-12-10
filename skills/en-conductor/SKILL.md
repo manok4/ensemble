@@ -41,7 +41,7 @@ So which test seam to use and which of two user-facing error messages to show ar
 ## Process
 
 1. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit: this skill never runs inside a peer subprocess.
-2. **Preflight.** Run `eval "$(bash "$SKILL_DIR/scripts/ensemble-detect-host")"` and read `HOST`. Resolve `$QUESTION_TOOL`: `AskUserQuestion` on Claude Code (a deferred tool; preload it via `ToolSearch`), `request_user_input` on Codex. Run `git remote` once: no remote records `local_only`, a terminal success and never an error to retry. Tracked files with uncommitted edits stop the run, naming the files. Never stash.
+2. **Preflight.** Run `eval "$(bash "$SKILL_DIR/scripts/ensemble-detect-host")"` and read `HOST`. Resolve `$QUESTION_TOOL`: `AskUserQuestion` on Claude Code (a deferred tool; preload it via `ToolSearch`), `request_user_input` on Codex, `ask_question` on Antigravity. Run `git remote` once: no remote records `local_only`, a terminal success and never an error to retry. Tracked files with uncommitted edits stop the run, naming the files. Never stash.
 3. **Route.** State the route in one line with the reason that decided it. The first match wins:
    - `--resume`: go to `## Resume`.
    - `--plan <path>` or a `docs/designs/*.md` input: the plan route.
