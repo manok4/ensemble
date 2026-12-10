@@ -3,7 +3,7 @@ type: plan
 plan_type: feature
 plan_id: EN34
 title: Choose the review peer and Antigravity models from the config file
-status: open
+status: in_progress
 location: active
 created: 2026-12-10
 shipped:
