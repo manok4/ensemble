@@ -117,6 +117,12 @@ case "$PEER_CMD_IN" in
     esac
     if [ "$EFFORT" = inherit ]; then PEER_EFFORT=""; else PEER_EFFORT="-c model_reasoning_effort=\"$EFFORT\""; fi
     ;;
+  agy|agy\ *|*/agy|*/agy\ *)
+    # Antigravity (D153): no model key yet (TD49), so the session's model; the
+    # effort tier is agy's own --effort, which takes these four values.
+    PEER_MODEL=""
+    if [ "$EFFORT" = inherit ]; then PEER_EFFORT=""; else PEER_EFFORT="--effort $EFFORT"; fi
+    ;;
   *)
     # Unrecognized or absent peer CLI: emit nothing and succeed, so a future
     # CLI degrades to inherit-everything rather than breaking review.

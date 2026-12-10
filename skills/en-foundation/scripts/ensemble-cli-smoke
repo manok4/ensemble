@@ -65,7 +65,7 @@ ensemble_smoke_probe() {
   case "$_smoke_class" in
     ok)        printf '  %s: ✓ flags accepted\n' "$_smoke_label" ;;
     flagdrift) printf '  %s: ⚠ flag drift — the installed CLI rejected a flag; check references/cli-wrappers.md\n' "$_smoke_label" ;;
-    auth)      printf '  %s: ⚠ not authenticated — sign in first (Claude: `claude` / `claude setup-token`; Codex: `codex login`), then re-run\n' "$_smoke_label" ;;
+    auth)      printf '  %s: ⚠ not authenticated — sign in first (Claude: `claude` / `claude setup-token`; Codex: `codex login`; Antigravity: run `agy` once interactively), then re-run\n' "$_smoke_label" ;;
     *)
       # Never trail off after the dash. An empty reason is indistinguishable
       # from a broken message, and this branch printed one for months.

@@ -97,19 +97,30 @@ _epi_attribute() {
 #              model-to-tool round trip inside the peer; the host sees one
 #              report either way. No Bash, Edit, Write, Agent, web or MCP.
 # `codex exec` gets `-s read-only` in both modes and none of the Claude flags.
+# `agy` (D153) has no tool-disable flag, so its boundary is a session deny list
+# passed through --settings. Antigravity's precedence is Deny > Ask > Allow, so
+# the list beats every allow rule in the operator's settings.json; edit_file is
+# checked as write_file (all verified on agy 1.5.27, 2026-12-09). read-tree
+# keeps read_file; none denies it too.
 # Flags are keyed on the command, never on the host.
-# ENSEMBLE_PEER_ISOLATION=off disables the set for one session (debugging).
+# ENSEMBLE_PEER_ISOLATION=off disables the set for one session (debugging),
+# except for agy: its deny list is the whole boundary, not a convenience, so it
+# is always sent, and a CLI that rejects it fails the peer closed.
 _EPI_ISOLATION_BASE=(--strict-mcp-config --mcp-config '{"mcpServers":{}}'
                      --disable-slash-commands --no-session-persistence
                      --setting-sources project)
 _EPI_ACCESS_NONE=(--tools '')
 _EPI_ACCESS_READ_TREE=(--tools Read,Grep,Glob --permission-mode dontAsk)
 _EPI_CODEX_SANDBOX=(-s read-only)
+_EPI_AGY_DENY_READ_TREE='{"permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}'
+_EPI_AGY_DENY_NONE='{"permissions":{"deny":["read_file(*)","command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}'
 
 _epi_is_claude() { case "${1%% *}" in claude|*/claude) return 0 ;; esac; return 1; }
 _epi_is_codex()  { case "${1%% *}" in codex|*/codex)   return 0 ;; esac; return 1; }
+_epi_is_agy()    { case "${1%% *}" in agy|*/agy)       return 0 ;; esac; return 1; }
 
 _epi_isolation_applies() {  # $1=peer_cmd
+  _epi_is_agy "$1" && return 0
   [ "${ENSEMBLE_PEER_ISOLATION:-on}" != "off" ] || return 1
   _epi_is_claude "$1" || _epi_is_codex "$1"
 }
@@ -137,7 +148,36 @@ _epi_push_isolation() {
   elif _epi_is_codex "$1"; then
     _epi_argv+=("${_EPI_CODEX_SANDBOX[@]}")
     [ -z "$3" ] || _epi_argv+=(--output-schema "$3")
+  elif _epi_is_agy "$1"; then
+    if [ "$2" = "read-tree" ]; then
+      _epi_argv+=(--disable-slash-commands --settings "$_EPI_AGY_DENY_READ_TREE")
+    else
+      _epi_argv+=(--disable-slash-commands --settings "$_EPI_AGY_DENY_NONE")
+    fi
+    [ -z "$3" ] || _epi_argv+=(--json-schema "$3")
   fi
+}
+
+# agy's run can end "SUCCESS" with nothing in it (a tool denied mid-run ends the
+# turn with no output) or carry its own failure status on a zero exit, so the
+# exit code alone does not say whether a review came back. The envelope does:
+# _epi_unwrap_envelope records agy-status:<status> or agy-empty, and this turns
+# that into the decision's reason. Prints the reason and returns 0 when the
+# pass failed; returns 1 when it did not, or when the peer is not agy.
+_epi_agy_failure() {  # $1=peer_cmd $2=out_file
+  _epi_is_agy "$1" || return 1
+  case "${_epi_err_subtype:-}" in
+    agy-status:*) printf 'peer-failed:%s' "${_epi_err_subtype#agy-status:}"; return 0 ;;
+    agy-empty)    printf 'peer-failed:empty'; return 0 ;;
+  esac
+  if [ "$2" != "/dev/null" ] && [ ! -s "$2" ]; then printf 'peer-failed:empty'; return 0; fi
+  return 1
+}
+
+# agy rejecting one of the two flags its boundary rests on. Never retried
+# without them: a peer that cannot be confined does not run.
+_epi_is_agy_isolation_rejection() {  # $1=stderr
+  printf '%s' "${1:-}" | grep -qiE "(not defined|unknown|unrecognized|unexpected)[^[:cntrl:]]*-(settings|disable-slash-commands)"
 }
 
 # A rejection of one of the isolation flags, as opposed to the model or effort
@@ -317,6 +357,25 @@ if isinstance(d, dict) and d.get("type") == "result":
     emit(actual, d.get("total_cost_usd"), tin, tout, sub)
     sys.exit(0)
 
+# agy: one object {conversation_id, status, response, structured_output, usage,
+# error}. A status other than SUCCESS, or a SUCCESS with nothing in it, is a
+# failed pass: read, never rewritten, and named through the subtype line.
+if isinstance(d, dict) and "conversation_id" in d and "status" in d and "type" not in d:
+    u = d.get("usage") or {}
+    status = str(d.get("status") or "")
+    so = d.get("structured_output")
+    body = json.dumps(so) if isinstance(so, dict) else (d.get("response") or "")
+    if status != "SUCCESS":
+        sub = "agy-status:" + "".join(c for c in status.lower() if c.isalnum() or c == "-")
+    elif not body.strip():
+        sub = "agy-empty"
+    else:
+        sub = ""
+    if not READONLY and not sub:
+        open(p, "w", encoding="utf-8").write(body)
+    emit("", None, u.get("input_tokens"), u.get("output_tokens"), sub)
+    sys.exit(0)
+
 # Codex: a stream. Read the last turn.completed and touch nothing.
 tin = tout = None
 for line in raw.splitlines():
@@ -486,8 +545,13 @@ ensemble_peer_invoke() {
   # another is a prompt path. "Was --json-schema actually bound?" was the first
   # question a failing run raised, and the trace could not answer it.
   _epi_trace "invoke:exec-begin flags=$(printf '%s\n' "${_epi_argv[@]}" 2>/dev/null | grep '^-' | tr '\n' ' ')"
+  local _agy_r
   if _err=$("${_epi_argv[@]}" < "$prompt_file" 2>&1 >"$out_file"); then
     _epi_normalize_out "$out_file"
+    if _agy_r=$(_epi_agy_failure "$peer_cmd" "$out_file"); then
+      _epi_decision "off" "$_agy_r" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
+      return 1
+    fi
     _epi_decision "on" "$reason_on" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))" "$_epi_model_actual"
     return 0
   else
@@ -510,6 +574,15 @@ ensemble_peer_invoke() {
     _epi_decision "off" "peer-failed:max-turns" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))" "$_epi_model_actual"
     return 1
   fi
+  if _epi_is_agy "$peer_cmd" && _epi_is_agy_isolation_rejection "$_err"; then
+    _epi_decision "off" "peer-failed:isolation-unavailable" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
+    return 1
+  fi
+  case "${_epi_err_subtype:-}" in agy-*)
+    _agy_r=$(_epi_agy_failure "$peer_cmd" "$out_file") || _agy_r="peer-failed:unknown"
+    _epi_decision "off" "$_agy_r" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
+    return 1 ;;
+  esac
 
   _class=$(ensemble_smoke_classify "$_err" "$_rc")
 
@@ -568,6 +641,10 @@ ensemble_peer_invoke() {
   # a timed-out retry as retry-exhausted.
   if _err=$("${_epi_argv[@]}" < "$prompt_file" 2>&1 >"$out_file"); then
     _epi_normalize_out "$out_file"
+    if _agy_r=$(_epi_agy_failure "$peer_cmd" "$out_file"); then
+      _epi_decision "off" "$_agy_r" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
+      return 1
+    fi
     _epi_decision "degraded" "$_dropped" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))" "$_epi_model_actual"
     return 0
   else
@@ -743,7 +820,9 @@ _epi_detach_ok() {
     never)  return 1 ;;
     always) return 0 ;;
   esac
-  [ -n "${CODEX_HOME:-}" ] || [ -n "${CODEX_VERSION:-}" ] || return 0
+  # Antigravity likewise (D153): whether a background job outlives an agy
+  # run_command is unverified, and the foreground path is correct everywhere.
+  [ -n "${CODEX_HOME:-}" ] || [ -n "${CODEX_VERSION:-}" ] || [ -n "${ANTIGRAVITY_AGENT:-}" ] || return 0
   return 1
 }
 
