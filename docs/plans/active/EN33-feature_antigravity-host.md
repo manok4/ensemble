@@ -3,7 +3,7 @@ type: plan
 plan_type: feature
 plan_id: EN33
 title: Antigravity CLI as a third Ensemble host
-status: open
+status: in_progress
 location: active
 created: 2026-12-09
 shipped:
