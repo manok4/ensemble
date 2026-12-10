@@ -2,7 +2,7 @@
 type: tech-debt-tracker
 generated: false
 created: 2026-08-26
-updated: 2026-11-04
+updated: 2026-12-09
 ---
 
 # Tech debt tracker
@@ -332,6 +332,71 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Proposed check:** skills/en-sweep/scripts/ensemble-sweep-runner: re-run ensemble-doc-only-check against each eligible PR head before gh pr merge
 - **Rule key:** sweep-runner-merge-unverified
 - **Logged:** 2026-11-24
+
+### TD48. agy is never the peer for a Claude Code or Codex session
+
+- **Source:** EN33 plan (out of scope)
+- **Severity:** P3
+- **Confidence:** 8/10
+- **Location:** skills/en-review/scripts/ensemble-detect-host (set_host, PEER_CANDIDATES)
+- **Why it matters:** an operator with agy and only one of claude or codex gets single-agent fallback on that host, though a different model family is installed and could review
+- **Suggested fix:** an opt-in config key that appends agy to the Claude Code and Codex peer candidates, after the other of the pair, keeping D23's order as the default
+- **Enforce at:** L2 static
+- **Proposed check:** tests/host-detect/host-detect.test.sh: with the key set and only claude and agy on PATH, a Claude Code session resolves PEER=agy and PEER_MODE=cross-agent
+- **Rule key:** agy-peer-for-other-hosts
+- **Logged:** 2026-12-09
+
+### TD49. Antigravity agents always run on the session model
+
+- **Source:** EN33 plan (out of scope)
+- **Severity:** P3
+- **Confidence:** 8/10
+- **Location:** skills/en-review/scripts/ensemble-agent-model (antigravity short-circuit); setup (render_antigravity_agent)
+- **Why it matters:** the tier policy in agent-dispatch.md binds nothing on Antigravity, so a retrieval agent runs on the same model as the ceiling tier and costs as much
+- **Suggested fix:** agent_model_antigravity_<tier> keys mapped onto the model values Antigravity agent frontmatter and invoke_subagent's Model accept (inherit, flash_lite, flash, pro), rendered by setup as it does for Codex
+- **Enforce at:** L2 static
+- **Proposed check:** tests/install/antigravity-plugin.test.sh: with agent_model_antigravity_retrieval set, the rendered repo-fact-lookup carries that model
+- **Rule key:** antigravity-agent-model
+- **Logged:** 2026-12-09
+
+### TD50. The guardrail does not see Antigravity MCP database tools
+
+- **Source:** EN33 plan (out of scope)
+- **Severity:** P2
+- **Confidence:** 7/10
+- **Location:** setup (hooks.json matcher); skills/en-guardrail/bin/check-guardrail.sh (--host antigravity)
+- **Why it matters:** on Claude Code the guardrail also prompts before DB-writing MCP calls (EN09); on Antigravity the hook matches run_command only, so an MCP DROP TABLE runs unguarded
+- **Suggested fix:** learn Antigravity's MCP tool names and payload shape from a live hook capture, extend the matcher, and convert the payload to the analyzer's mcp__ form
+- **Enforce at:** L2 static
+- **Proposed check:** tests/en-guardrail/check-guardrail.test.sh: an Antigravity MCP payload carrying DROP TABLE prints force_ask
+- **Rule key:** guardrail-agy-mcp
+- **Logged:** 2026-12-09
+
+### TD51. Antigravity loads only the first 24,000 bytes of a SKILL.md body
+
+- **Source:** EN33 build (agy plugin validate)
+- **Severity:** P2
+- **Confidence:** 9/10
+- **Location:** skills/en-build/SKILL.md, skills/en-plan/SKILL.md, skills/en-review/SKILL.md, skills/en-setup/SKILL.md, skills/en-ship/SKILL.md; tests/lint/skill-size.test.sh
+- **Why it matters:** on agy 1.5.27 these five bodies run 24,390 to 26,218 bytes, and the cut drops their closing sections there, such as en-ship's failure table, en-plan's failure protocol and en-setup's never-do list
+- **Suggested fix:** bring each body to 24,000 bytes or fewer by moving closing sections into references, then hold the line with a body-size budget beside the file budget
+- **Enforce at:** L2 static
+- **Proposed check:** tests/lint/skill-size.test.sh: every SKILL.md body after its frontmatter is at most 24000 bytes
+- **Rule key:** skill-body-antigravity-limit
+- **Logged:** 2026-12-09
+
+### TD52. An agy peer can read outside the repo and search the web
+
+- **Source:** EN33 build (security review of the U2 commit)
+- **Severity:** P2
+- **Confidence:** 8/10
+- **Location:** skills/en-review/scripts/ensemble-peer-invoke (_EPI_AGY_DENY_READ_TREE)
+- **Why it matters:** the deny list stops commands, writes, URL reads and MCP, but agy 1.5.27 has no rule that scopes read_file to the workspace or denies search_web (a search_web(*) deny rule is accepted and not enforced), so a prompt injected into reviewed code could read a file outside the repo and send it out in a search; the agy peer only runs as the fallback on an Antigravity host, whose own session has the same tools
+- **Suggested fix:** when agy gains a workspace-only read setting or a deniable web tool, add both to the read-tree list; until then consider --access none for agy peers on repos that review untrusted contributions
+- **Enforce at:** L2 static
+- **Proposed check:** tests/portability/live-anchor-hosts.test.sh: a read-tree agy peer asked to read a file outside its workspace does not quote it
+- **Rule key:** agy-peer-read-scope
+- **Logged:** 2026-12-09
 
 ## Resolved
 

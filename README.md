@@ -1,8 +1,8 @@
 # Ensemble
 
-> An engineering harness for **Claude Code** and **Codex** with cross-agent peer review, structured plans, a compounding learnings wiki, and event-driven doc-drift cleanup.
+> An engineering harness for **Claude Code**, **Codex** and **Antigravity CLI** with cross-agent peer review, structured plans, a compounding learnings wiki, and event-driven doc-drift cleanup.
 
-Ensemble is a toolkit of skills and agents that turns rough ideas into shipped, peer-reviewed code and keeps the project's documentation honest as it goes. Every skill detects whether it's running under Claude Code or Codex and adapts tool names, peer-review CLI invocations, and platform-specific behaviors automatically.
+Ensemble is a toolkit of skills and agents that turns rough ideas into shipped, peer-reviewed code and keeps the project's documentation honest as it goes. Every skill detects whether it's running under Claude Code, Codex or Antigravity CLI and adapts tool names, peer-review CLI invocations, and platform-specific behaviors automatically.
 
 ## What problem this solves
 
@@ -250,11 +250,11 @@ Diagnostic mode — runs health checks, surfaces 🟢/🟡/🔴 per check, offer
 
 ## Installation
 
-Both paths require at least one of `claude` (Claude Code) or `codex` CLI installed. **Both is recommended** for full cross-agent peer review; single-agent fallback works with one.
+Both paths require at least one of `claude` (Claude Code), `codex` or `agy` (Antigravity CLI) installed. **Both is recommended** for full cross-agent peer review; single-agent fallback works with one.
 
 ### Path 1 — Direct clone + `./setup` (preferred)
 
-Works for Claude Code, Codex, or both, on any host:
+Works for Claude Code, Codex, Antigravity CLI or any mix of them, on any host:
 
 ```bash
 git clone https://github.com/manok4/ensemble.git ~/.ensemble-source
@@ -262,6 +262,8 @@ cd ~/.ensemble-source && ./setup
 ```
 
 The `./setup` script auto-detects which CLIs are installed and symlinks (or copies on Windows) the skills and agents into the right places. Run with `--verify-only` to check without making changes.
+
+On Antigravity CLI, `./setup --host antigravity` (or plain `./setup` once `~/.gemini/antigravity-cli` exists) installs Ensemble as a plugin at `~/.gemini/config/plugins/ensemble/`, and `agy plugin list` then shows `ensemble (enabled)`. `--host all` installs all three hosts. On Antigravity, agents run on the session's model, the guardrail covers `run_command` only, and a skill longer than 24,000 bytes loses its closing sections (TD51). Peer review there uses `claude`, then `codex`, then a fresh `agy`.
 
 ### Path 2 — Claude Code marketplace (alternative)
 
