@@ -9,6 +9,7 @@
 #                        ship_effort_claude  one of SHIP_EFFORTS
 #   --host codex         ship_model_codex    an operator's Codex model ID
 #                        ship_effort_codex   one of SHIP_EFFORTS
+#   --host antigravity   none yet: always the session model and effort (D153, TD49)
 #
 # The effort follows every rule below that the model does. Unset, a Claude
 # child on another model runs at that model's default effort, and a Codex
@@ -23,7 +24,7 @@
 # choose nothing themselves (D103).
 #
 # Usage:
-#   ensemble-ship-model --host <claude-code|codex> [--repo-root <dir>] [--home <dir>]
+#   ensemble-ship-model --host <claude-code|codex|antigravity> [--repo-root <dir>] [--home <dir>]
 #
 # Emits eval-able lines (same contract as ensemble-detect-host):
 #   SHIP_MODEL='<alias|id|>'
@@ -48,7 +49,7 @@ SHIP_EFFORTS="low,medium,high,xhigh"
 HOST=""; REPO_ROOT=""; HOME_DIR="${HOME:-}"
 
 usage() {
-  echo "usage: ensemble-ship-model --host <claude-code|codex> [--repo-root <dir>] [--home <dir>]" >&2
+  echo "usage: ensemble-ship-model --host <claude-code|codex|antigravity> [--repo-root <dir>] [--home <dir>]" >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -64,8 +65,10 @@ done
 case "$HOST" in
   claude-code) KEY="ship_model_claude"; EKEY="ship_effort_claude" ;;
   codex)       KEY="ship_model_codex";  EKEY="ship_effort_codex" ;;
+  antigravity)
+    printf "SHIP_MODEL=''\nSHIP_MODEL_SOURCE='inherit'\nSHIP_EFFORT=''\n"; exit 0 ;;
   '')          usage; exit 2 ;;
-  *) echo "ensemble-ship-model: unknown --host '$HOST' (expected claude-code|codex)" >&2; exit 2 ;;
+  *) echo "ensemble-ship-model: unknown --host '$HOST' (expected claude-code|codex|antigravity)" >&2; exit 2 ;;
 esac
 
 [ -n "$REPO_ROOT" ] || REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"

@@ -125,6 +125,12 @@ assert_exit_code 2 "$rc" "a missing --agent-file exits 2"
 grep -q "cannot read --agent-file" "$W/err" && pass "the missing-file error names the flag" || fail "the missing-file error names the flag" "$(cat "$W/err")"
 out=$("$R" --agent repo-research --host gemini --agent-file "$W/agents/repo-research.md" 2>/dev/null); rc=$?
 assert_exit_code 2 "$rc" "an unknown --host exits 2"
+# --- Antigravity (EN33 U1): accepted, always inherit, reads no key ---
+J '{"agent_model_claude_evidence":"opus","agent_effort_claude_evidence":"high","agent_model_codex_evidence":"gpt-x"}'
+assert_eq "evidence|||inherit" "$(res repo-research antigravity)" "Antigravity: tier kept, model and effort inherit, no Claude or Codex key read"
+assert_eq "ceiling|||inherit"  "$(res dimension-reviewer antigravity)" "Antigravity: the frontmatter alias is never emitted"
+assert_eq "evidence|||inherit" "$(res dimension-reviewer antigravity --tier evidence)" "Antigravity: --tier still sets the tier"
+clear_cfg
 J '{"agent_model_claude_evidence": opus}'
 assert_eq "evidence|sonnet||frontmatter" "$(res repo-research claude-code)" "malformed global JSON: resolution continues from the frontmatter"
 assert_eq "1" "$(grep -c "is not valid JSON" "$W/err")" "malformed global JSON warns exactly once per resolution"

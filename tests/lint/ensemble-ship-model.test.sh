@@ -87,6 +87,12 @@ for R in "$REPO_ROOT"/skills/*/scripts/ensemble-ship-model; do
   assert_eq "" "$(cat "$W/err")" "$skill: an explicit inherit is not reported as invalid"
   Y 'ship_model_codex: inherit'
   assert_eq "|inherit" "$(res codex)" "$skill: a repo inherit overrides a global Codex ID"
+  # --- Antigravity (EN33 U1): no ship keys yet, always the session model ---
+  clear_cfg; J '{"ship_model_claude":"opus","ship_effort_claude":"high","ship_model_codex":"gpt-x"}'
+  assert_eq "|inherit" "$(res antigravity)" "$skill: antigravity inherits, ignoring Claude and Codex keys"
+  assert_eq "" "$(eff antigravity)" "$skill: antigravity effort is empty"
+  assert_eq "" "$(cat "$W/err")" "$skill: antigravity writes nothing to stderr"
+  clear_cfg
   "$R" --host vim --repo-root "$W/repo" --home "$W/home" >/dev/null 2>&1; rc=$?
   assert_eq "2" "$rc" "$skill: an unknown --host exits 2"
   "$R" --repo-root "$W/repo" --home "$W/home" >/dev/null 2>&1; rc=$?

@@ -46,44 +46,59 @@ EOF
 fi
 
 # 1. Identify HOST
-if [ -n "${CLAUDE_CODE_VERSION:-}" ] || [ -n "${CLAUDE_AGENT_NAME:-}" ] || [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ]; then
-  HOST="claude-code"
-  HOST_CMD="claude -p"
-  HOST_FORMAT="--output-format json"
-  OTHER="codex"
-  OTHER_CMD="codex exec"
-  OTHER_FORMAT="--json"
+# Each host sets HOST_CMD/HOST_FORMAT and PEER_CANDIDATES: the CLIs that may
+# review its work, in preference order, as "<name>" words resolved by
+# peer_triple below. Claude Code and Codex each have one candidate, the other
+# (D23). Antigravity has two, claude then codex (D153).
+#
+# ANTIGRAVITY_AGENT is checked FIRST. agy sets it to 1 in every shell it spawns
+# and passes the parent environment through, so an agy session launched from a
+# Claude Code terminal also carries CLAUDECODE=1 (observed 2026-12-09, agy
+# 1.5.27). The innermost host is the one running this script.
+#
+# HOST_CMD for Antigravity is bare `agy`, not `agy -p`: its -p takes the prompt
+# as its own value and rejects a positional one, while `agy` with a prompt on
+# stdin runs headless (same date and version). Every peer prompt arrives on
+# stdin, so `agy -p` would swallow the next flag as the prompt.
+set_host() {  # <claude-code|codex|antigravity>
+  HOST="$1"
+  case "$1" in
+    claude-code) HOST_CMD="claude -p";  HOST_FORMAT="--output-format json"; PEER_CANDIDATES="codex" ;;
+    codex)       HOST_CMD="codex exec"; HOST_FORMAT="--json";               PEER_CANDIDATES="claude" ;;
+    antigravity) HOST_CMD="agy";        HOST_FORMAT="--output-format json"; PEER_CANDIDATES="claude codex" ;;
+  esac
+}
+peer_triple() {  # <candidate> -> sets CAND_NAME CAND_CMD CAND_FORMAT
+  case "$1" in
+    claude) CAND_NAME="claude"; CAND_CMD="claude -p";  CAND_FORMAT="--output-format json" ;;
+    codex)  CAND_NAME="codex";  CAND_CMD="codex exec"; CAND_FORMAT="--json" ;;
+  esac
+}
+
+if [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+  set_host antigravity
+elif [ -n "${CLAUDE_CODE_VERSION:-}" ] || [ -n "${CLAUDE_AGENT_NAME:-}" ] || [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ]; then
+  set_host claude-code
 elif [ -n "${CODEX_HOME:-}" ] || [ -n "${CODEX_VERSION:-}" ]; then
-  HOST="codex"
-  HOST_CMD="codex exec"
-  HOST_FORMAT="--json"
-  OTHER="claude"
-  OTHER_CMD="claude -p"
-  OTHER_FORMAT="--output-format json"
+  set_host codex
 elif [ -n "${ENSEMBLE_HOST:-}" ]; then
-  HOST="${ENSEMBLE_HOST}"
-  case "$HOST" in
-    claude-code|claude)
-      HOST="claude-code"; HOST_CMD="claude -p"; HOST_FORMAT="--output-format json"
-      OTHER="codex"; OTHER_CMD="codex exec"; OTHER_FORMAT="--json"
-      ;;
-    codex)
-      HOST_CMD="codex exec"; HOST_FORMAT="--json"
-      OTHER="claude"; OTHER_CMD="claude -p"; OTHER_FORMAT="--output-format json"
-      ;;
+  case "$ENSEMBLE_HOST" in
+    claude-code|claude) set_host claude-code ;;
+    codex)              set_host codex ;;
+    antigravity|agy)    set_host antigravity ;;
     *)
-      echo "ENSEMBLE_HOST=$HOST not recognized; falling back to claude-code" >&2
-      HOST="claude-code"; HOST_CMD="claude -p"; HOST_FORMAT="--output-format json"
-      OTHER="codex"; OTHER_CMD="codex exec"; OTHER_FORMAT="--json"
+      echo "ENSEMBLE_HOST=$ENSEMBLE_HOST not recognized; falling back to claude-code" >&2
+      set_host claude-code
       ;;
   esac
 else
-  if command -v codex >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; then
-    HOST="codex"; HOST_CMD="codex exec"; HOST_FORMAT="--json"
-    OTHER="claude"; OTHER_CMD="claude -p"; OTHER_FORMAT="--output-format json"
+  _has() { command -v "$1" >/dev/null 2>&1; }
+  if _has codex && ! _has claude; then
+    set_host codex
+  elif _has agy && ! _has claude && ! _has codex; then
+    set_host antigravity
   else
-    HOST="claude-code"; HOST_CMD="claude -p"; HOST_FORMAT="--output-format json"
-    OTHER="codex"; OTHER_CMD="codex exec"; OTHER_FORMAT="--json"
+    set_host claude-code
   fi
 fi
 
@@ -109,25 +124,37 @@ if command -v jq >/dev/null 2>&1 && [ -f "$HOME/.ensemble/config.json" ]; then
 fi
 
 # 3. Resolve peer mode
+# The first candidate on PATH is the cross-agent peer. None on PATH falls back
+# to a fresh instance of the host's own CLI, unless the override forbids it.
 PEER=""
 PEER_CMD=""
 PEER_FORMAT=""
+FOUND_PEER=""
+for _cand in $PEER_CANDIDATES; do
+  peer_triple "$_cand"
+  if command -v "${CAND_CMD%% *}" >/dev/null 2>&1; then
+    FOUND_PEER="$_cand"
+    break
+  fi
+done
 case "$PEER_OVERRIDE" in
   off)
     PEER_MODE="off"
     PEER_AVAILABLE="false"
     ;;
   *)
-    if command -v "${OTHER_CMD%% *}" >/dev/null 2>&1 && [ "$PEER_OVERRIDE" != "single-agent-only" ]; then
+    if [ -n "$FOUND_PEER" ] && [ "$PEER_OVERRIDE" != "single-agent-only" ]; then
+      peer_triple "$FOUND_PEER"
       PEER_MODE="cross-agent"
-      PEER="$OTHER"
-      PEER_CMD="$OTHER_CMD"
-      PEER_FORMAT="$OTHER_FORMAT"
+      PEER="$CAND_NAME"
+      PEER_CMD="$CAND_CMD"
+      PEER_FORMAT="$CAND_FORMAT"
       PEER_AVAILABLE="true"
     elif [ "$PEER_OVERRIDE" = "cross-agent-only" ]; then
       PEER_MODE="off"
       PEER_AVAILABLE="false"
-      echo "WARNING: peer_mode_override=cross-agent-only but $OTHER CLI is not installed. Skipping cross-review." >&2
+      _names=$(printf '%s' "$PEER_CANDIDATES" | sed 's/ / or /g')
+      echo "WARNING: peer_mode_override=cross-agent-only but no $_names CLI is installed. Skipping cross-review." >&2
     else
       PEER_MODE="single-agent-fallback"
       PEER="$HOST"
@@ -148,8 +175,9 @@ shellesc() {
 }
 
 # Per-agent turn cap (EN10): `claude -p` supports `--max-turns`; `codex exec`
-# removed it and is single-shot (runs to completion), so it needs no cap.
-# Consumers use `$PEER_CMD $PEER_FORMAT $PEER_TURNS "$prompt"` — empty for Codex.
+# removed it and is single-shot (runs to completion), so it needs no cap, and
+# `agy -p` is single-turn by default. Consumers use
+# `$PEER_CMD $PEER_FORMAT $PEER_TURNS "$prompt"`: empty for Codex and agy.
 case "$PEER_CMD" in
   claude*) PEER_TURNS="--max-turns 1" ;;
   *)       PEER_TURNS="" ;;
@@ -185,7 +213,7 @@ if [ "$VERBOSE" = "true" ]; then
     echo "---"
     echo "Host detection — verbose"
     echo "  Detected HOST: $HOST"
-    echo "  Other CLI installed: $(command -v "${OTHER_CMD%% *}" >/dev/null 2>&1 && echo yes || echo no)"
+    echo "  Peer candidates: $PEER_CANDIDATES (first on PATH: ${FOUND_PEER:-none})"
     echo "  PEER_OVERRIDE: $PEER_OVERRIDE"
     echo "  Resolved PEER_MODE: $PEER_MODE"
   } >&2
@@ -212,6 +240,13 @@ if [ "$SMOKE_TEST" = "true" ]; then
       echo "  Codex CLI: ✓ flags accepted" >&2
     else
       echo "  Codex CLI: ⚠ flag mismatch — check the cli-wrappers tables" >&2
+    fi
+  fi
+  if command -v agy >/dev/null 2>&1; then
+    if (cd "$_probe_dir" && printf '%s' "$_probe" | agy --output-format json --print-timeout 60s >/dev/null 2>&1); then
+      echo "  Antigravity CLI: ✓ flags accepted" >&2
+    else
+      echo "  Antigravity CLI: ⚠ flag mismatch — check the cli-wrappers tables" >&2
     fi
   fi
   [ "$_probe_dir" = "." ] || rm -rf "$_probe_dir"

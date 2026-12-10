@@ -22,7 +22,8 @@
 # rendered TOML still decides.
 #
 # <host> is `claude` or `codex` in the key and `claude-code` or `codex` on the
-# command line. Keys are read through the sibling ensemble-config-get, so the
+# command line. `--host antigravity` is accepted and always resolves to inherit
+# with the tier reported: no key exists for it yet (D153, TD49). Keys are read through the sibling ensemble-config-get, so the
 # repo-then-global layering lives in one place. --global-only skips the repo
 # layer, for callers that produce a machine-wide artifact (setup rendering
 # ~/.codex/agents/*.toml) and must not pick up whichever checkout they ran from.
@@ -39,7 +40,7 @@
 # session's model, and at its model's default on any other.
 #
 # Usage:
-#   ensemble-agent-model --agent <name> --host <claude-code|codex> --agent-file <path>
+#   ensemble-agent-model --agent <name> --host <claude-code|codex|antigravity> --agent-file <path>
 #                        [--tier <retrieval|evidence|ceiling>]
 #                        [--repo-root <dir>] [--home <dir>] [--global-only]
 #
@@ -64,7 +65,7 @@ CLAUDE_ALIASES="haiku,sonnet,opus,fable"
 AGENT=""; HOST=""; AGENT_FILE=""; REQ_TIER=""; REPO_ROOT="."; HOME_DIR="${HOME:-}"; GLOBAL_ONLY=false
 
 usage() {
-  echo "usage: ensemble-agent-model --agent <name> --host <claude-code|codex> --agent-file <path> [--tier <retrieval|evidence|ceiling>] [--repo-root <dir>] [--home <dir>] [--global-only]" >&2
+  echo "usage: ensemble-agent-model --agent <name> --host <claude-code|codex|antigravity> --agent-file <path> [--tier <retrieval|evidence|ceiling>] [--repo-root <dir>] [--home <dir>] [--global-only]" >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -85,7 +86,8 @@ done
 case "$HOST" in
   claude-code) HOST_KEY="claude" ;;
   codex)       HOST_KEY="codex" ;;
-  *) echo "ensemble-agent-model: unknown --host '$HOST' (expected claude-code|codex)" >&2; exit 2 ;;
+  antigravity) HOST_KEY="antigravity" ;;
+  *) echo "ensemble-agent-model: unknown --host '$HOST' (expected claude-code|codex|antigravity)" >&2; exit 2 ;;
 esac
 case "$REQ_TIER" in
   ''|retrieval|evidence|ceiling) ;;
@@ -159,7 +161,13 @@ valid_codex_id() {
 
 AGENT_MODEL=""; AGENT_EFFORT=""; AGENT_MODEL_SOURCE="inherit"
 
-if [ "$HOST_KEY" = claude ]; then
+if [ "$HOST_KEY" = antigravity ]; then
+  # Antigravity binds no per-agent model or effort (D153): setup renders every
+  # agent with `model: inherit`, and invoke_subagent's Model enum has no tier
+  # mapping yet (TD49). No key is read, and the file's Claude alias is never
+  # emitted, so the tier is reported and everything else inherits.
+  :
+elif [ "$HOST_KEY" = claude ]; then
   v=$(cfg "agent_model_override_${AGENT}_claude" --allowed "$CLAUDE_ALIASES")
   if [ -n "$v" ]; then AGENT_MODEL="$v"; AGENT_MODEL_SOURCE="override"
   else
