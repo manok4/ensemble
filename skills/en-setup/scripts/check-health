@@ -77,15 +77,20 @@ command -v jq >/dev/null 2>&1 && check "jq on PATH" green || check "jq on PATH" 
 command -v gnhf >/dev/null 2>&1 && check "gnhf on PATH (optional; /en-loop)" green || check "gnhf on PATH (optional; /en-loop)" yellow "Optional: npm i -g gnhf (only needed for /en-loop; agent-agnostic loop engine)"
 
 # At least one host CLI
-HAS_CLAUDE=false; HAS_CODEX=false
+# A Claude Code session's peer is codex and a Codex session's is claude (D23);
+# an Antigravity session takes claude, then codex (D153).
+HAS_CLAUDE=false; HAS_CODEX=false; HAS_AGY=false
 command -v claude >/dev/null 2>&1 && HAS_CLAUDE=true
 command -v codex  >/dev/null 2>&1 && HAS_CODEX=true
+command -v agy    >/dev/null 2>&1 && HAS_AGY=true
 if $HAS_CLAUDE && $HAS_CODEX; then
   check "Both Claude Code and Codex CLIs on PATH" green "Full cross-agent peer review available"
-elif $HAS_CLAUDE || $HAS_CODEX; then
-  check "Host CLI on PATH" yellow "Only one CLI; cross-review will use single-agent fallback. Install the other for full cross-agent."
+elif $HAS_AGY && { $HAS_CLAUDE || $HAS_CODEX; }; then
+  check "Host CLI on PATH" yellow "Antigravity sessions get a cross-agent peer; the other host falls back to single-agent. Install both claude and codex for full cross-agent."
+elif $HAS_CLAUDE || $HAS_CODEX || $HAS_AGY; then
+  check "Host CLI on PATH" yellow "Only one CLI; cross-review will use single-agent fallback. Install claude or codex alongside it for full cross-agent."
 else
-  check "Host CLI on PATH" red "Install at least one of claude or codex"
+  check "Host CLI on PATH" red "Install at least one of claude, codex or agy"
 fi
 
 # en-guardrail hook (Bash + MCP DB-tool matchers) — EN09

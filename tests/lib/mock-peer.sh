@@ -31,9 +31,10 @@ exit "$exit_code"
 EOF
   chmod +x "$shadow_dir/_mock_replay"
 
-  # Symlink claude and codex to the shared replay
+  # Symlink claude, codex and agy to the shared replay
   ln -sf "$shadow_dir/_mock_replay" "$shadow_dir/claude"
   ln -sf "$shadow_dir/_mock_replay" "$shadow_dir/codex"
+  ln -sf "$shadow_dir/_mock_replay" "$shadow_dir/agy"
 
   export MOCK_PEER_FIXTURE="$fixture_file"
 }
@@ -90,6 +91,7 @@ EOF
 
   ln -sf "$shadow_dir/_mock_replay" "$shadow_dir/claude"
   ln -sf "$shadow_dir/_mock_replay" "$shadow_dir/codex"
+  ln -sf "$shadow_dir/_mock_replay" "$shadow_dir/agy"
 }
 
 # Returns how many times the sequenced mock has been invoked so far.

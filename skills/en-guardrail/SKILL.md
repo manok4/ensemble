@@ -10,9 +10,13 @@ Always-on `PreToolUse` hook that prompts before destructive Bash commands. Vendo
 
 > **Activation model.** The script is run by a global `PreToolUse` hook registered in `~/.claude/settings.json`. Once installed, it is on for **every** session and **every** Bash call — no opt-in per session needed.
 
+> **On Antigravity** (EN33), `./setup --host antigravity` writes the hook into the plugin's `hooks.json`, so `install-guardrail` is not needed there.
+> It runs as `check-guardrail.sh --host antigravity` and covers `run_command` only; MCP database tools are not matched on Antigravity (TD50).
+> A headless `agy` run auto-denies a `force_ask`, so a guarded command is refused there rather than prompted; `--dangerously-skip-permissions` approves it.
+
 ## Process (when invoked manually)
 
-1. **Resolve the skill directory** so the bundled scripts can be run and the installed hook compared against them. Nothing else here needs resolving: the guardrail has no modes, no peer, and no host branch — the same three scripts do the same thing wherever it runs.
+1. **Resolve the skill directory** so the bundled scripts can be run and the installed hook compared against them. Nothing else here needs resolving: the guardrail has no modes and no peer, and its one host branch is the `--host antigravity` flag Antigravity's hook passes.
 
 2. **Status check.** Steps 2 to 4 are independent reads; issue them in one message. Run `bash "$SKILL_DIR/bin/install-guardrail" status`. It reports both scopes, and whether the registered command still points at a `check-guardrail.sh` that exists; a registered hook whose path no longer resolves is reported as **broken**, not installed. If nothing is active, surface the installer commands (see "Installation" below) and stop.
 3. **Show protected patterns** — render the table from "What's protected" below.

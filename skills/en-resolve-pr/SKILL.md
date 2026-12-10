@@ -111,7 +111,7 @@ Handle incoming PR review feedback — triage, fix, reply, resolve. Pairs with `
     For `needs-human` items, include each item's `decision_context` (quoted feedback / what was found / why it needs decision / options with tradeoffs / the agent's lean).
 
     **How that reaches a person depends on who is driving.**
-    - **Interactive (default):** use the host's blocking question tool (`AskUserQuestion` on Claude Code, `request_user_input` on Codex); otherwise present in conversation and wait.
+    - **Interactive (default):** use the host's blocking question tool (`AskUserQuestion` on Claude Code, `request_user_input` on Codex, `ask_question` on Antigravity); otherwise present in conversation and wait.
     - **`--orchestrated`: never block, and never call a question tool.** Return the `decision_context` as a result for the caller to surface, and leave the thread open — an open thread is the escalation ledger, and it is still there when a human next looks. A caller like `/en-ship`'s watch loop runs unattended by design; a question asked there waits for a human who is not coming, and stalls the loop indefinitely rather than failing.
     - **`--yes`:** the user has already consented to the whole run, so decide the item and fix it rather than escalating. Record in the summary that it was resolved under standing consent, so the decisions made on their behalf are reviewable.
 

@@ -9,7 +9,7 @@ target_length_lines: 100
 
 # Ensemble agent map
 
-> A set of self-contained Claude Code and Codex skills for plan-driven development with cross-agent peer review.
+> A set of self-contained Claude Code, Codex and Antigravity CLI skills for plan-driven development with cross-agent peer review.
 
 Put shared agent guidance here, never in `CLAUDE.md`, which only imports this file.
 

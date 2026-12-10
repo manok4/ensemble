@@ -61,6 +61,13 @@ spawn_agent("repo-research", ...)
 spawn_agent("learnings-research", ...)
 ```
 
+In Antigravity:
+
+```
+invoke_subagent({ TypeName: "repo-research", ... })
+invoke_subagent({ TypeName: "learnings-research", ... })
+```
+
 ## What each agent receives
 
 ### `repo-research`

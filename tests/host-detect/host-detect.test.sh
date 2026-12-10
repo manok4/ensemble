@@ -32,8 +32,8 @@ DETECT="$REPO_ROOT/skills/en-review/scripts/ensemble-detect-host"
 
 run_scenario() {
   local label="$1"; shift
-  local has_claude="false" has_codex="false"
-  local env_claude="false" env_codex="false"
+  local has_claude="false" has_codex="false" has_agy="false"
+  local env_claude="false" env_codex="false" env_agy="false" env_claudecode="false"
   local override="auto"
   local ensemble_host=""
 
@@ -41,6 +41,9 @@ run_scenario() {
     case "$1" in
       has_claude=*)    has_claude="${1#has_claude=}";    shift ;;
       has_codex=*)     has_codex="${1#has_codex=}";      shift ;;
+      has_agy=*)       has_agy="${1#has_agy=}";          shift ;;
+      env_agy=*)       env_agy="${1#env_agy=}";          shift ;;
+      env_claudecode=*) env_claudecode="${1#env_claudecode=}"; shift ;;
       env_claude=*)    env_claude="${1#env_claude=}";    shift ;;
       env_codex=*)     env_codex="${1#env_codex=}";      shift ;;
       override=*)      override="${1#override=}";        shift ;;
@@ -70,6 +73,10 @@ echo "{}"
 EOF
     chmod +x "$shim_dir/codex"
   fi
+  if [ "$has_agy" = "true" ]; then
+    printf '#!/usr/bin/env bash\necho "{}"\n' > "$shim_dir/agy"
+    chmod +x "$shim_dir/agy"
+  fi
 
   # ~/.ensemble/config.json with the chosen override
   cat > "$home_dir/.ensemble/config.json" <<EOF
@@ -81,13 +88,21 @@ EOF
   [ "$env_claude" = "true" ] && env_args+=("CLAUDE_CODE_VERSION=test")
   [ "$env_codex" = "true" ]  && env_args+=("CODEX_HOME=$home_dir/.codex")
   [ -n "$ensemble_host" ]    && env_args+=("ENSEMBLE_HOST=$ensemble_host")
+  [ "$env_agy" = "true" ]    && env_args+=("ANTIGRAVITY_AGENT=1")
+  [ "$env_claudecode" = "true" ] && env_args+=("CLAUDECODE=1")
 
   local detect_output
-  detect_output=$(env -i PATH="$shim_dir:/usr/bin:/bin" HOME="$home_dir" "${env_args[@]}" "$DETECT" 2>/dev/null)
+  detect_output=$(env -i PATH="$shim_dir:/usr/bin:/bin" HOME="$home_dir" ${env_args[@]+"${env_args[@]}"} "$DETECT" 2>"$tmpdir/stderr")
+  OUTPUT_STDERR="$(cat "$tmpdir/stderr")"
+  OUTPUT_CACHE_FILES="$(cd "$home_dir/.ensemble" && ls host-cache-*.env 2>/dev/null | tr '\n' ' ')"
 
   # Eval the output to populate our shell with the detected variables
-  unset HOST PEER PEER_MODE PEER_CMD PEER_FORMAT PEER_AVAILABLE
+  unset HOST HOST_CMD HOST_FORMAT PEER PEER_MODE PEER_CMD PEER_FORMAT PEER_TURNS PEER_AVAILABLE
   eval "$detect_output"
+  OUTPUT_HOST_CMD="${HOST_CMD:-}"
+  OUTPUT_HOST_FORMAT="${HOST_FORMAT:-}"
+  OUTPUT_PEER_FORMAT="${PEER_FORMAT:-}"
+  OUTPUT_PEER_TURNS="${PEER_TURNS:-}"
 
   OUTPUT_HOST="${HOST:-}"
   OUTPUT_PEER="${PEER:-}"
@@ -312,5 +327,79 @@ eval "$out5"
 assert_eq "claude-code" "${HOST:-}" "[cache-ttl] stale cache (2h old) is bypassed; detection re-runs"
 
 rm -rf "$ttl_tmp"
+
+# --- Antigravity (EN33 U1) ---------------------------------------------------
+# agy sets ANTIGRAVITY_AGENT=1 in every shell it spawns and passes the parent
+# environment through, so an agy launched from a Claude Code terminal also
+# carries CLAUDECODE=1 (observed 2026-12-09, agy 1.5.27). ANTIGRAVITY_AGENT is
+# therefore checked first.
+run_scenario "agy-all-clis" env_agy=true has_claude=true has_codex=true has_agy=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[agy-all] HOST=antigravity"
+assert_eq "agy" "$OUTPUT_HOST_CMD" "[agy-all] HOST_CMD=agy (prompt on stdin; -p takes a value)"
+assert_eq "--output-format json" "$OUTPUT_HOST_FORMAT" "[agy-all] HOST_FORMAT=--output-format json"
+assert_eq "claude" "$OUTPUT_PEER" "[agy-all] PEER=claude (first candidate)"
+assert_eq "cross-agent" "$OUTPUT_PEER_MODE" "[agy-all] PEER_MODE=cross-agent"
+assert_eq "claude -p" "$OUTPUT_PEER_CMD" "[agy-all] PEER_CMD=claude -p"
+assert_eq "--max-turns 1" "$OUTPUT_PEER_TURNS" "[agy-all] PEER_TURNS for a claude peer"
+assert_eq "host-cache-antigravity.env " "$OUTPUT_CACHE_FILES" "[agy-all] cache is keyed host-cache-antigravity.env"
+
+run_scenario "agy-codex-only" env_agy=true has_codex=true has_agy=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[agy-codex] HOST=antigravity"
+assert_eq "codex" "$OUTPUT_PEER" "[agy-codex] PEER=codex (second candidate)"
+assert_eq "codex exec" "$OUTPUT_PEER_CMD" "[agy-codex] PEER_CMD=codex exec"
+assert_eq "" "$OUTPUT_PEER_TURNS" "[agy-codex] PEER_TURNS empty for codex"
+
+run_scenario "agy-alone" env_agy=true has_agy=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[agy-alone] HOST=antigravity"
+assert_eq "single-agent-fallback" "$OUTPUT_PEER_MODE" "[agy-alone] PEER_MODE=single-agent-fallback"
+assert_eq "antigravity" "$OUTPUT_PEER" "[agy-alone] PEER=antigravity"
+assert_eq "agy" "$OUTPUT_PEER_CMD" "[agy-alone] PEER_CMD=agy"
+assert_eq "--output-format json" "$OUTPUT_PEER_FORMAT" "[agy-alone] PEER_FORMAT=--output-format json"
+assert_eq "" "$OUTPUT_PEER_TURNS" "[agy-alone] PEER_TURNS empty for agy"
+
+run_scenario "agy-inside-claude-terminal" env_agy=true env_claudecode=true has_claude=true has_codex=true has_agy=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[agy+CLAUDECODE] ANTIGRAVITY_AGENT wins over an inherited CLAUDECODE"
+
+run_scenario "ensemble-host-agy" ensemble_host=agy has_claude=true has_codex=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[ENSEMBLE_HOST=agy] normalises to antigravity"
+assert_eq "claude" "$OUTPUT_PEER" "[ENSEMBLE_HOST=agy] PEER=claude"
+run_scenario "ensemble-host-antigravity" ensemble_host=antigravity has_codex=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[ENSEMBLE_HOST=antigravity] HOST=antigravity"
+assert_eq "codex" "$OUTPUT_PEER" "[ENSEMBLE_HOST=antigravity] PEER=codex"
+run_scenario "ensemble-host-gemini" ensemble_host=gemini has_claude=true has_codex=true
+assert_eq "claude-code" "$OUTPUT_HOST" "[ENSEMBLE_HOST=gemini] still falls back to claude-code"
+
+run_scenario "path-agy-only" has_agy=true
+assert_eq "antigravity" "$OUTPUT_HOST" "[PATH agy only] fallback picks antigravity"
+run_scenario "path-all-three" has_claude=true has_codex=true has_agy=true
+assert_eq "claude-code" "$OUTPUT_HOST" "[PATH all three] fallback unchanged: claude-code"
+
+run_scenario "claude-host-ignores-agy" env_claude=true has_codex=true has_agy=true
+assert_eq "codex" "$OUTPUT_PEER" "[claude host] PEER stays codex with agy on PATH"
+run_scenario "claude-host-agy-no-codex" env_claude=true has_claude=true has_agy=true
+assert_eq "single-agent-fallback" "$OUTPUT_PEER_MODE" "[claude host] agy is never a peer for claude-code"
+run_scenario "codex-host-ignores-agy" env_codex=true has_claude=true has_agy=true
+assert_eq "claude" "$OUTPUT_PEER" "[codex host] PEER stays claude with agy on PATH"
+
+run_scenario "agy-cross-only-no-candidate" env_agy=true has_agy=true override=cross-agent-only
+assert_eq "off" "$OUTPUT_PEER_MODE" "[agy cross-only] PEER_MODE=off with no claude or codex"
+assert_eq "false" "$OUTPUT_PEER_AVAILABLE" "[agy cross-only] PEER_AVAILABLE=false"
+case "$OUTPUT_STDERR" in
+  *claude*codex*|*codex*claude*) pass "[agy cross-only] warning names claude and codex" ;;
+  *) fail "[agy cross-only] warning names claude and codex" "$OUTPUT_STDERR" ;;
+esac
+
+run_scenario "agy-single-only" env_agy=true has_claude=true has_agy=true override=single-agent-only
+assert_eq "agy" "$OUTPUT_PEER_CMD" "[agy single-only] self-fallback is agy"
+
+# A fresh claude-code cache does not answer an antigravity session.
+agyc_tmp=$(mktemp -d); mkdir -p "$agyc_tmp/home/.ensemble" "$agyc_tmp/bin"
+for c in claude codex agy; do printf '#!/usr/bin/env bash\necho "{}"\n' > "$agyc_tmp/bin/$c"; chmod +x "$agyc_tmp/bin/$c"; done
+printf "HOST='claude-code'\nPEER='planted'\n" > "$agyc_tmp/home/.ensemble/host-cache-claude-code.env"
+unset HOST PEER
+eval "$(env -i PATH="$agyc_tmp/bin:/usr/bin:/bin" HOME="$agyc_tmp/home" ANTIGRAVITY_AGENT=1 CLAUDECODE=1 "$DETECT" 2>/dev/null)"
+assert_eq "antigravity" "${HOST:-}" "[agy cache] a claude-code cache does not answer"
+assert_eq "claude" "${PEER:-}" "[agy cache] the peer is resolved live"
+rm -rf "$agyc_tmp"; unset HOST PEER
 
 report

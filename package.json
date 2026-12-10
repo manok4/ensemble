@@ -1,7 +1,7 @@
 {
   "name": "ensemble",
   "version": "0.1.0",
-  "description": "Host-agnostic product-development plugin for Claude Code and Codex with cross-agent peer review and a compounding learning store.",
+  "description": "Host-agnostic product-development plugin for Claude Code, Codex and the Antigravity CLI with cross-agent peer review and a compounding learning store.",
   "license": "MIT",
   "author": "Mano Kulasingam",
   "homepage": "https://github.com/manok4/ensemble",

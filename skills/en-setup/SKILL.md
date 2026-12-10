@@ -242,6 +242,14 @@ Next step:
   Or run /en-plan for the next feature.
 ```
 
+## What this skill never does
+
+- **No code review.** Defers to `/en-review`.
+- **No code generation.** Defers to `/en-build`.
+- **No peer cross-review.** Setup is mechanical.
+- **No git commit.** User stages and commits the changes themselves (or via `/en-ship`).
+- **No content invention.** Substitutions come from detected values or templates; if unknown → `<unset>` placeholder.
+
 ## Edge cases
 
 | Case | Handling |
@@ -251,11 +259,3 @@ Next step:
 | User declines `.ensemble/config.local.yaml` creation | Skip; only the example file exists. |
 | GH Action workflow already exists with different content | Don't overwrite. Surface a warning: "Existing `.github/workflows/<file>.yml` differs from template; leaving as-is. Compare manually if you want to update." A leftover `en-sweep.yml` from before D101 is reported as retired: delete it, the sweep runs from the dedicated machine now. |
 | Existing `AGENTS.md` / `CLAUDE.md` has Ensemble integration already | Detect via heading/link match; no-op. |
-
-## What this skill never does
-
-- **No code review.** Defers to `/en-review`.
-- **No code generation.** Defers to `/en-build`.
-- **No peer cross-review.** Setup is mechanical.
-- **No git commit.** User stages and commits the changes themselves (or via `/en-ship`).
-- **No content invention.** Substitutions come from detected values or templates; if unknown → `<unset>` placeholder.

@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-11-24
-total_entries: 31
+updated: 2026-12-09
+total_entries: 32
 ---
 
 # Plans — index
@@ -47,3 +47,4 @@ _(none)_
 - [`EN30-feature_ship-effort.md`](../plans/completed/EN30-feature_ship-effort.md) — **EN30** Run /en-ship at a configured effort per host (shipped 2026-11-11)
 - [`EN31-feature_en-qa-video-evidence.md`](../plans/completed/EN31-feature_en-qa-video-evidence.md) — **EN31** en-qa records a video per verified flow, viewable over the tailnet (shipped 2026-11-12)
 - [`EN32-feature_strategy-section.md`](../plans/completed/EN32-feature_strategy-section.md) — **EN32** Strategy section in the foundation, consumed across skills (shipped 2026-11-24)
+- [`EN33-feature_antigravity-host.md`](../plans/completed/EN33-feature_antigravity-host.md) — **EN33** Antigravity CLI as a third Ensemble host (shipped 2026-12-09)

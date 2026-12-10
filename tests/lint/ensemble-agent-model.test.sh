@@ -125,6 +125,12 @@ assert_exit_code 2 "$rc" "a missing --agent-file exits 2"
 grep -q "cannot read --agent-file" "$W/err" && pass "the missing-file error names the flag" || fail "the missing-file error names the flag" "$(cat "$W/err")"
 out=$("$R" --agent repo-research --host gemini --agent-file "$W/agents/repo-research.md" 2>/dev/null); rc=$?
 assert_exit_code 2 "$rc" "an unknown --host exits 2"
+# --- Antigravity (EN33 U1): accepted, always inherit, reads no key ---
+J '{"agent_model_claude_evidence":"opus","agent_effort_claude_evidence":"high","agent_model_codex_evidence":"gpt-x"}'
+assert_eq "evidence|||inherit" "$(res repo-research antigravity)" "Antigravity: tier kept, model and effort inherit, no Claude or Codex key read"
+assert_eq "ceiling|||inherit"  "$(res dimension-reviewer antigravity)" "Antigravity: the frontmatter alias is never emitted"
+assert_eq "evidence|||inherit" "$(res dimension-reviewer antigravity --tier evidence)" "Antigravity: --tier still sets the tier"
+clear_cfg
 J '{"agent_model_claude_evidence": opus}'
 assert_eq "evidence|sonnet||frontmatter" "$(res repo-research claude-code)" "malformed global JSON: resolution continues from the frontmatter"
 assert_eq "1" "$(grep -c "is not valid JSON" "$W/err")" "malformed global JSON warns exactly once per resolution"
@@ -132,10 +138,12 @@ clear_cfg
 res repo-research claude-code >/dev/null
 assert_eq "" "$(cat "$W/err")" "a clean resolution prints nothing to stderr"
 
-# --- check-health --models lists every agent on both hosts ---
+# --- check-health --models lists every agent on all three hosts ---
 lines=$("$REPO_ROOT/scripts/check-health" --models 2>/dev/null | tail -n +2)
 names=$(ls "$REPO_ROOT"/skills/*/agents/*.md | xargs -n1 basename | sed 's/\.md$//' | sort -u | wc -l | tr -d ' ')
-assert_eq "$((names * 2))" "$(printf '%s\n' "$lines" | grep -c .)" "check-health --models prints one line per agent per host"
+assert_eq "$((names * 3))" "$(printf '%s\n' "$lines" | grep -c .)" "check-health --models prints one line per agent per host"
+assert_eq "$names" "$(printf '%s\n' "$lines" | awk '$3 == "antigravity" && $4 == "inherit" && $5 == "inherit"' | grep -c .)" \
+  "check-health --models prints inherit for every agent on antigravity"
 printf '%s\n' "$lines" | awk '$2 == "?" || $2 == "" {bad=1} END {exit bad}' \
   && pass "every bundled agent resolves to a non-empty tier" \
   || fail "every bundled agent resolves to a non-empty tier" "$(printf '%s\n' "$lines" | awk '$2 == "?"')"

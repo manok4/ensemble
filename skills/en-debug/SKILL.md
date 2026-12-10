@@ -140,7 +140,7 @@ When there's no usable telemetry, run a systematic diagnosis loop adapted from c
 
    Present the root cause (causal chain + `file:line`), the proposed fix, the tests to add, and whether existing tests should have caught it. **Write that block in full before the question opens** — in this turn or the immediately preceding message. A blocking question tool renders only its own stem on a modal surface, so a question fired on "root cause confirmed" leaves the user choosing with none of the causal chain in front of them. **Naming the options is not presenting the findings**, and a promise to explain after the choice is too late — by then they have already chosen.
 
-   Then offer a **blocking choice** (use `AskUserQuestion` in Claude Code / `request_user_input` in Codex):
+   Then offer a **blocking choice** (use `AskUserQuestion` in Claude Code / `request_user_input` in Codex / `ask_question` in Antigravity):
    1. **Suggest `/en-fix`** → only on a `convergent` verdict; the handoff names the command to run.
    2. **Diagnosis only** → the handoff; end.
    3. **Rethink the design (`/en-brainstorm`)** → only when the root cause is a design problem (wrong responsibility/boundary, incomplete requirements, every fix is a workaround).

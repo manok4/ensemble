@@ -543,4 +543,135 @@ printf '%s' "$flagline" | grep -q 'mcpServers' \
   && fail "the trace leaks flag VALUES" "$flagline" \
   || pass "the trace carries flag names only, never their values"
 
+# --- 14. an agy peer (EN33 U2) -------------------------------------------------
+# agy has no tool-disable flag, so the read-only boundary is a session deny list
+# passed through --settings. Antigravity's precedence is Deny > Ask > Allow, so
+# the list beats any allow rule in the operator's settings.json (verified live
+# on agy 1.5.27, 2026-12-09). The list is the whole boundary, so unlike the
+# Claude set it survives ENSEMBLE_PEER_ISOLATION=off and a rejection of it fails
+# the peer closed instead of retrying without it.
+AGY_OUT="$T/agy_out"; AGY_RC="$T/agy_rc"
+cat > "$T/bin/agy" <<STUB
+#!/usr/bin/env bash
+echo call >> "$CALLS"
+: > "$ARGV"; for a in "\$@"; do printf '%s\n' "\$a" >> "$ARGV"; done
+cat > "$T/agy_stdin"
+if [ -s "$T/agy_err" ]; then cat "$T/agy_err" >&2; fi
+cat "$AGY_OUT"
+exit "\$(cat "$AGY_RC" 2>/dev/null || echo 0)"
+STUB
+chmod +x "$T/bin/agy"
+agy_says() { printf '%s' "$1" > "$AGY_OUT"; printf '%s' "${2:-0}" > "$AGY_RC"; : > "$T/agy_err"; }
+inv_agy() {  # [extra flags...] -> decision json; the agy peer's own format, no turn cap
+  : > "$CALLS"
+  bash --noprofile --norc -c '
+    set -eu
+    export PATH="$1:$PATH"; . "$2"; shift 2
+    ensemble_peer_invoke --peer-cmd agy --peer-format "--output-format json" \
+      --peer-turns "" --prompt-file "$1" --out-file "$2" "${@:3}" || true
+  ' _ "$T/bin" "$INVOKE" "$T/p" "$T/out" "$@" 2>/dev/null
+}
+deny_list() {  # the permissions.deny array from the --settings argument, one rule per line
+  python3 -I -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])["permissions"]["deny"]))' "$(arg_after --settings)" 2>/dev/null
+}
+SUCCESS_SO='{"conversation_id":"c1","status":"SUCCESS","response":"","structured_output":{"verdict":"approve","peer_mode":"single-agent-fallback","summary":"ok","findings":[]},"num_turns":1,"usage":{"input_tokens":10,"output_tokens":2}}'
+
+agy_says "$SUCCESS_SO"
+d=$(inv_agy --access read-tree --schema "$T/schema.json")
+ag_ok=1; ag_why=""
+for f in --disable-slash-commands --output-format --json-schema --settings; do has_arg "$f" || { ag_ok=0; ag_why="$ag_why missing:$f"; }; done
+for f in -p --print --dangerously-skip-permissions --mode --max-turns --tools; do has_arg "$f" && { ag_ok=0; ag_why="$ag_why leaked:$f"; }; done
+[ "$(arg_after --json-schema)" = "$T/schema.json" ] || { ag_ok=0; ag_why="$ag_why schema=$(arg_after --json-schema)"; }
+# agy takes the prompt on stdin: -p would read the next flag as the prompt.
+cmp -s "$T/agy_stdin" "$T/p" || { ag_ok=0; ag_why="$ag_why prompt-not-on-stdin"; }
+grep -qxF "$(head -n 1 "$T/p")" "$ARGV" && { ag_ok=0; ag_why="$ag_why prompt-in-argv"; }
+rules=$(deny_list)
+for r in 'command(*)' 'write_file(*)' 'read_url(*)' 'execute_url(*)' 'mcp(*)'; do
+  printf '%s\n' "$rules" | grep -qxF "$r" || { ag_ok=0; ag_why="$ag_why deny-missing:$r"; }
+done
+printf '%s\n' "$rules" | grep -qxF 'read_file(*)' && { ag_ok=0; ag_why="$ag_why read-tree-denies-read"; }
+[ "$ag_ok" -eq 1 ] && pass "agy read-tree: prompt on stdin, deny list without read_file, schema path, no -p, no permission bypass" \
+                   || fail "agy read-tree argv" "$ag_why"
+printf '%s' "$d" | grep -q '"peer": *"on"' && grep -qE '"verdict": *"approve"' "$T/out" && ! grep -q 'conversation_id' "$T/out" \
+  && pass "agy envelope: structured_output becomes the findings file" \
+  || fail "agy envelope: structured_output becomes the findings file" "decision=$d out=$(cat "$T/out")"
+
+agy_says "$SUCCESS_SO"
+inv_agy >/dev/null
+deny_list | grep -qxF 'read_file(*)' && pass "agy access none: the deny list adds read_file(*)" \
+                                      || fail "agy access none: the deny list adds read_file(*)" "$(deny_list | tr '\n' ' ')"
+
+agy_says "$SUCCESS_SO"
+ENSEMBLE_PEER_ISOLATION=off inv_agy --access read-tree >/dev/null
+has_arg --settings && deny_list | grep -qxF 'command(*)' \
+  && pass "ENSEMBLE_PEER_ISOLATION=off keeps the agy deny list" \
+  || fail "ENSEMBLE_PEER_ISOLATION=off keeps the agy deny list" "argv=$(tr '\n' ' ' < "$ARGV")"
+
+agy_says '{"conversation_id":"c2","status":"SUCCESS","response":"{\"verdict\":\"revise\",\"findings\":[]}\n","structured_output":null,"usage":{"input_tokens":7,"output_tokens":3}}'
+d=$(inv_agy --access read-tree)
+grep -q '"verdict":"revise"' "$T/out" && ! grep -q 'conversation_id' "$T/out" && printf '%s' "$d" | grep -q '"peer": *"on"' \
+  && pass "agy envelope without structured_output: the response text is the findings" \
+  || fail "agy envelope without structured_output" "decision=$d out=$(cat "$T/out")"
+
+agy_says '{"conversation_id":"c3","status":"ERROR","response":"","error":"quota exhausted","usage":{}}'
+d=$(inv_agy --access read-tree)
+calls=$(wc -l < "$CALLS" | tr -d ' ')
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:error"' && [ "$calls" = "1" ] \
+  && pass "agy status ERROR on exit 0: peer-failed:error, no retry" \
+  || fail "agy status ERROR on exit 0" "decision=$d calls=$calls"
+agy_says '{"conversation_id":"c3","status":"ERROR","response":"","error":"quota exhausted","usage":{}}' 1
+d=$(inv_agy --access read-tree)
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:error"' \
+  && pass "agy status ERROR on a non-zero exit: peer-failed:error" \
+  || fail "agy status ERROR on a non-zero exit" "decision=$d"
+
+agy_says '{"conversation_id":"c3","status":"","response":"","usage":{}}'
+d=$(inv_agy --access read-tree)
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:unknown"' \
+  && pass "agy with an empty status: peer-failed:unknown, never a bare peer-failed:" \
+  || fail "agy with an empty status" "decision=$d"
+
+agy_says '{"conversation_id":"c4","status":"SUCCESS","response":"","structured_output":null,"usage":{"input_tokens":5,"output_tokens":0}}'
+d=$(inv_agy --access read-tree)
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:empty"' \
+  && pass "agy SUCCESS with nothing in it (a tool auto-denied mid-run): peer-failed:empty" \
+  || fail "agy SUCCESS with an empty response" "decision=$d"
+
+agy_says '' 2; printf 'flags provided but not defined: -settings\n' > "$T/agy_err"
+d=$(inv_agy --access read-tree --peer-effort "--effort high")
+calls=$(wc -l < "$CALLS" | tr -d ' ')
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:isolation-unavailable"' && [ "$calls" = "1" ] \
+  && pass "agy rejecting --settings fails closed, never retried without the deny list" \
+  || fail "agy rejecting --settings fails closed" "decision=$d calls=$calls"
+
+# The same rejection in the wording the Claude and Codex pattern matches must not
+# reach the retry that drops the isolation set: for agy that set is the boundary.
+agy_says '' 2; printf "error: unknown option '--json-schema'\n" > "$T/agy_err"
+d=$(inv_agy --access read-tree --peer-effort "--effort high")
+calls=$(wc -l < "$CALLS" | tr -d ' ')
+printf '%s' "$d" | grep -q '"reason": *"peer-failed:isolation-unavailable"' && [ "$calls" = "1" ] \
+  && pass "agy rejecting an isolation flag in any wording fails closed, never retried without the deny list" \
+  || fail "agy rejecting an isolation flag in any wording fails closed" "decision=$d calls=$calls"
+
+J10="$T/job10"; agy_says "$SUCCESS_SO"
+env ANTIGRAVITY_AGENT=1 PATH="$T/bin:$PATH" bash --noprofile --norc -c '
+  set -eu; . "$1"
+  ensemble_peer_start --job-dir "$2" --peer-cmd "claude -p" --prompt-file "$3" --out-file "$2/peer.json" >/dev/null
+' _ "$INVOKE" "$J10" "$T/p" 2>/dev/null
+grep -q 'start:no-detach-on-this-host' "$J10/trace" 2>/dev/null \
+  && pass "an Antigravity host runs the peer in the foreground, like Codex" \
+  || fail "an Antigravity host runs the peer in the foreground" "trace=$(cat "$J10/trace" 2>/dev/null | tr '\n' ';')"
+
+FLAGS="$REPO_ROOT/skills/en-plan/scripts/ensemble-peer-flags"
+pf=$(bash "$FLAGS" --effort high --peer-cmd agy --model-alias sonnet --codex-model gpt-x 2>/dev/null)
+unset PEER_MODEL PEER_EFFORT; eval "$pf"
+[ "${PEER_EFFORT:-}" = "--effort high" ] && [ -z "${PEER_MODEL:-}" ] \
+  && pass "ensemble-peer-flags: an agy peer gets --effort and no model" \
+  || fail "ensemble-peer-flags: an agy peer gets --effort and no model" "$pf"
+pf=$(bash "$FLAGS" --effort inherit --peer-cmd agy 2>/dev/null)
+unset PEER_MODEL PEER_EFFORT; eval "$pf"
+[ -z "${PEER_EFFORT:-}" ] && [ -z "${PEER_MODEL:-}" ] \
+  && pass "ensemble-peer-flags: inherit leaves an agy peer bare" \
+  || fail "ensemble-peer-flags: inherit leaves an agy peer bare" "$pf"
+
 report

@@ -8,26 +8,26 @@ Single source of truth for cross-host portability across every Ensemble skill. L
 
 | Variable | Possible values | Used for |
 |---|---|---|
-| `HOST` | `claude-code` \| `codex` | Branching logic in skills |
+| `HOST` | `claude-code` \| `codex` \| `antigravity` | Branching logic in skills |
 | `PEER` | `codex` \| `claude` \| `<same-as-host>` | Display in messages and progress reports |
 | `PEER_MODE` | `cross-agent` \| `single-agent-fallback` \| `off` | Determines prompt augmentation; surfaced to user |
-| `PEER_CMD` | `codex exec` \| `claude -p` \| `<host's own CLI>` | Subprocess invocation for peer review |
+| `PEER_CMD` | `codex exec` \| `claude -p` \| `<host's own CLI>`, which is bare `agy` on Antigravity: its `-p` takes the prompt as its value, so the prompt goes on stdin | Subprocess invocation for peer review |
 | `PEER_FORMAT` | `--json` \| `--output-format json` | Structured output flag |
-| `PEER_TURNS` | `--max-turns 1` (claude peer) \| `` empty (codex peer) | Per-agent turn cap — `claude -p` supports `--max-turns`; `codex exec` removed it and is single-shot, so it needs none. Consumers write `$PEER_CMD $PEER_FORMAT $PEER_TURNS "$prompt"` (empty collapses for Codex). `ensemble-peer-invoke --access read-tree` overrides it with its own cap. |
+| `PEER_TURNS` | `--max-turns 1` (claude peer) \| `` empty (codex or agy peer) | Per-agent turn cap — `claude -p` supports `--max-turns`; `codex exec` removed it and is single-shot, so it needs none, and bare `agy` runs the same way. Consumers write `$PEER_CMD $PEER_FORMAT $PEER_TURNS < prompt-file`, the prompt on stdin, since agy rejects a positional one. `ensemble-peer-invoke --access read-tree` overrides it with its own cap. |
 | `PEER_AVAILABLE` | `true` \| `false` | Skip cross-review entirely if false |
-| `QUESTION_TOOL` | `AskUserQuestion` \| `request_user_input` | Blocking prompts |
+| `QUESTION_TOOL` | `AskUserQuestion` \| `request_user_input` \| `ask_question` | Blocking prompts |
 | `BLOCKING_QUESTION_AVAILABLE` | `true` \| `false` | Fall back to numbered prose options if false |
-| `TASK_TOOL` | `TaskCreate/TaskUpdate` \| `update_plan` | Per-task progress tracking |
+| `TASK_TOOL` | `TaskCreate/TaskUpdate` \| `update_plan` \| `update_steps` | Per-task progress tracking |
 
 ## Detection logic
 
 Three steps, in order:
 
-1. **Identify host** via env vars (`CLAUDE_CODE_VERSION` / `CLAUDE_AGENT_NAME` / `CLAUDECODE` / `CLAUDE_CODE_ENTRYPOINT` for Claude Code; `CODEX_HOME` / `CODEX_VERSION` for Codex). User override via `ENSEMBLE_HOST` env var. Inverse-CLI presence is the last-resort fallback.
+1. **Identify host** via env vars (`ANTIGRAVITY_AGENT` for Antigravity; `CLAUDE_CODE_VERSION` / `CLAUDE_AGENT_NAME` / `CLAUDECODE` / `CLAUDE_CODE_ENTRYPOINT` for Claude Code; `CODEX_HOME` / `CODEX_VERSION` for Codex). `ANTIGRAVITY_AGENT` is checked first because `agy` passes its parent's environment to child shells, so an `agy` started from a Claude Code terminal still carries `CLAUDECODE`. User override via `ENSEMBLE_HOST` env var. Inverse-CLI presence is the last-resort fallback.
 2. **Read user override** from `~/.ensemble/config.json` → `peer_mode_override`. Values: `auto` (default), `cross-agent-only`, `single-agent-only`, `off`.
 3. **Detect peer mode**:
    - `peer_mode_override = off` → `PEER_AVAILABLE=false`. Skip cross-review with a one-line note.
-   - Other CLI installed → `PEER_MODE=cross-agent`, `PEER_CMD` = the other CLI.
+   - Other CLI installed → `PEER_MODE=cross-agent`, `PEER_CMD` = the other CLI. On Antigravity the candidates are `claude`, then `codex` (D153); Claude Code and Codex keep each other (D23).
    - Other CLI missing AND `peer_mode_override = cross-agent-only` → fail with note. Don't fall back.
    - Other CLI missing AND `peer_mode_override` in {auto, single-agent-only} → `PEER_MODE=single-agent-fallback`, `PEER_CMD` = host's own CLI.
 
@@ -35,15 +35,17 @@ Three steps, in order:
 
 Skills do not hard-code Claude Code tool names. Where a built-in differs across hosts:
 
-| Function | Claude Code | Codex |
-|---|---|---|
-| Block-on user question | `AskUserQuestion` (deferred — preload via `ToolSearch`) | `request_user_input` |
-| Update task list | `TaskCreate` / `TaskUpdate` / `TaskList` | `update_plan` |
-| Spawn subagent | `Agent` tool with `subagent_type` | `spawn_agent` |
-| Run shell command | `Bash` | `shell` |
-| Read file | `Read` | `read_file` |
-| Edit file | `Edit` | `apply_patch` |
-| Search files | `Glob` / `Grep` | `find` / `grep` via `shell` |
+| Function | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Block-on user question | `AskUserQuestion` (deferred — preload via `ToolSearch`) | `request_user_input` | `ask_question` |
+| Update task list | `TaskCreate` / `TaskUpdate` / `TaskList` | `update_plan` | `update_steps` |
+| Spawn subagent | `Agent` tool with `subagent_type` | `spawn_agent` | `invoke_subagent` with `TypeName` |
+| Run shell command | `Bash` | `shell` | `run_command` |
+| Read file | `Read` | `read_file` | `read_file` |
+| Edit file | `Edit` | `apply_patch` | `edit_file` |
+| Search files | `Glob` / `Grep` | `find` / `grep` via `shell` | `run_command` |
+
+Antigravity's tools need no `ToolSearch` preload, and it honours `disable-model-invocation` as Claude Code does (agy 1.5.27). It loads only the first 24,000 bytes of a `SKILL.md` body, so a longer skill loses its closing sections there (TD51).
 
 When a skill needs to invoke one of these, it references the variable name, not the literal tool name.
 

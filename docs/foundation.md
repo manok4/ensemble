@@ -11,7 +11,7 @@ plan_id_prefix: EN
 
 # Ensemble — Foundation
 
-> A cohesive set of product-development skills and specialist agents that work across Claude Code and Codex, with cross-agent peer review and a compounding learning store. This document combines product requirements, technical design, and architecture into a single living foundation.
+> A cohesive set of product-development skills and specialist agents that work across Claude Code, Codex and the Antigravity CLI, with cross-agent peer review and a compounding learning store. This document combines product requirements, technical design, and architecture into a single living foundation.
 
 ---
 
@@ -79,7 +79,7 @@ Extra depth (research, review passes, model effort) is paid for when it measurab
 
 ### Scope
 
-- Not a host beyond Claude Code and Codex: no Cursor, Gemini or Copilot adapters.
+- Not a host beyond Claude Code, Codex and Antigravity CLI: no Cursor, Gemini CLI or Copilot adapters.
 - Not a merger of code: `/en-conductor` stops at a ready-for-review PR.
 - No telemetry (data leaving the machine), update check or cross-machine sync.
 - Not a reviewer zoo: one dimension reviewer, dispatched once per dimension.
@@ -103,8 +103,8 @@ A change should be resisted when it adds a step to the hot path without removing
 - **G5.** Code review is multi-persona, confidence-gated, and routes findings by autofix class.
 - **G6.** QA exercises real browser flows via Playwright MCP and produces atomic bug-fix commits with regression tests.
 - **G7.** Every meaningful learning is captured to a queryable store and reused by future skills automatically.
-- **G8.** Cross-agent peer review (Claude Code ↔ Codex) at high-leverage gates with cost controls and recursion guards.
-- **G9.** Skills work identically across Claude Code and Codex with host-aware adaptations.
+- **G8.** Cross-agent peer review (Claude Code ↔ Codex, and either one reviewing Antigravity CLI) at high-leverage gates with cost controls and recursion guards.
+- **G9.** Skills work identically across Claude Code, Codex and Antigravity CLI with host-aware adaptations.
 - **G10.** Token-efficient — lean SKILL.md, on-demand reference loading, conditional agent dispatch, depth-scaled questioning.
 - **G11.** A living `docs/architecture.md` that always reflects the current architectural reality of the project, maintained event-driven by `en-learn` and drift-driven by `en-sweep`.
 - **G12.** Recurring drift cleanup so technical debt gets paid down continuously, not in painful bursts.
@@ -165,7 +165,7 @@ Non-goals live in §1 Strategy, Scope.
 - **D20. ~~`learn ingest <source>` for proactive knowledge capture.~~ SUPERSEDED by EN14 (`ingest` removed; a summary of lookupable material is a second copy that goes stale).** Distinct from `capture` (which is reactive, post-fix). `ingest` reads any engineering-relevant source — a file path or a URL — and writes a structured summary to `docs/learnings/sources/<slug>-<date>.md`, then walks 10–15 related pages and updates them. Use cases: library evaluation articles, design references from elsewhere, customer-call summaries, best-practice posts. URL inputs use WebFetch; file inputs use Read.
 - **D21. Capture-from-synthesis reflex.** When `en-plan`, `en-review`, or `en-brainstorm` produces a durable synthesis (a comparison, a non-obvious connection, a pattern across multiple files, an extracted lesson), the skill ends with a soft "**Capture this as a learning?**" prompt rather than letting the synthesis disappear into chat. The user accepts → `en-learn capture --from-conversation` files it.
 - **D22. Skill-name prefix `en-`.** All skills use the `en-` prefix consistently across slash commands, directory names, and skill identifiers (`en-brainstorm`, `en-foundation`, `en-plan`, `en-build`, `en-review`, `en-qa`, `en-learn`, `en-ship`, `en-sweep`, `en-setup`). Avoids namespace collision with other plugins.
-- **D23. Cross-review peer is always the *other* agent.** Resolved by host-detect on every invocation. Claude Code → peer is Codex. Codex → peer is Claude. No model-defaults table to maintain; the host *is* the routing.
+- **D23. Cross-review peer is always the *other* agent.** Resolved by host-detect on every invocation. Claude Code → peer is Codex. Codex → peer is Claude. No model-defaults table to maintain; the host *is* the routing. Antigravity CLI sessions take `claude`, then `codex` (D153).
 - **D24. `en-foundation` emits a bootstrap `<PREFIX>01-feature_project-setup` plan only for new projects.** `<PREFIX>` is the `plan_id_prefix` resolved during foundation (default `FR`). Detection: `docs/foundation.md` does not yet exist *and* the repo has no source code (or initial-commit state). Existing projects skip the bootstrap plan entirely.
 - **D25. `en-build` batch size is dynamic.** Derived from the feature being implemented — tightly-coupled units batch together, independent units allow larger batches, complex/sensitive units (auth, payments, migrations) batch alone. No fixed default.
 - **D26. The learning-capture checkpoint is a SINGLE structured step at `/en-build`'s completion.** (Relocated from en-ship's preflight to en-build's completion by EN04; consolidated to en-build-only by the EN04 follow-up — `/en-qa` and `/en-ship` no longer prompt for learnings.) It fires at the **very end of `/en-build`'s post-build phase — after the branch-level simplify + Outside Voice review + evidence audit — so capture reflects the fully reviewed build.** Structured and non-droppable (not a soft prompt): it detects "X commits since last capture" and surfaces a yes/skip/details prompt, recording `learning_checkpoint: <captured (N learnings) | intentionally_skipped | up_to_date | ci_environment>` in the en-build report so the decision can never be silently dropped. Consequence: capture is a build-time concern — a change shipped without `/en-build` gets no learning checkpoint (accepted trade-off for one unambiguous capture point). Baseline detection uses the `| <head-sha>` field on `capture` entries in `docs/learnings/log.md` (precise) with legacy date-fallback for older entries.
@@ -304,6 +304,7 @@ Non-goals live in §1 Strategy, Scope.
 - **D150. A repo's strategy is §1 of its foundation, with stable ST-IDs, checked by the peer on every review.** Ensemble's principles and non-goals sat in four places in this document (§1, §2.2, §3.3, §17) and drifted unnoticed: §1 counted "11-skill, 11-agent" against 18 skills, and §2.2 said "no telemetry" beside D106 and D129's analytics ledger. Nothing checked a change against the product's principles: `en-review` checks plan coverage, and an `/en-fix` change has no plan. A study of the external `/vision` skill (`docs/reviews/strategy-section-review.md`) kept its document shape (an identity opener, principles, non-goals, an "aligns when / should be resisted when" pair) and its hypothetical stress-test, and named the result a strategy. The section is `## 1. Strategy`, counted only with the marker `<!-- strategy: author-approved YYYY-MM-DD -->`, holding a handful of principles declared `### ST<N>.` (the anatomy suggests 3 to 6; Ensemble's own, by its author's choice, has seven) and a Scope of concrete non-goals; §2.2 becomes a pointer to it. **ST, not S,** because a bare `S<N>` collides with "S3" in adopting repos. One reader, `ensemble-strategy-section`, owns finding the section, and the lint embeds the same recognition under a test that runs both. `/en-foundation --strategy` is the only writer: evidence from merged PRs, a one-at-a-time stress-test, explicit approval of the full text, a stop below 20 commits unless the author says to proceed, and append-only IDs. `en-review`'s peer prompt builder injects the section when the brief carries a `strategy` dimension, so `en-review`'s SKILL.md, 27 bytes under its cap, did not change. `/en-plan` names the ST-IDs a plan could break or change; the lint resolves plain-text ST citations (`cross-link.broken-st`, P1 with a section, P3 without; IDs in code spans and fences are examples) and flags two Strategy headings (`strategy.duplicate-section`). Repos already on Ensemble adopt it by detection, not migration: `/en-setup` State 3 shows a yellow row and `/en-sweep` files a `strategy-missing` entry, both pointing at `/en-foundation --strategy`; sweep files drift per ST-ID and `ensemble-doc-only-check` refuses any sweep edit to the section. A repo with no section behaves as before. Writing Ensemble's own section reconciled three older lines rather than reversing them: the "no telemetry" of D9 means data leaving the machine, which the local ledger never does; D101's unattended sweep merge is ST5's one named exception; and D118's Linear plan store is ST1's opt-in tracker. **Not changed:** `/en-fix` triage (it runs `en-review`, which carries the check), the host persona reviewers (the peer is the only checker, so with the peer off nothing checks the strategy), and the external skill, which is not installed (unpinned `npx`, a root file outside `docs/`, no IDs). **Cost:** about 70 more lines in every peer prompt in a repo with a strategy, bounded by the section's 40 to 70 line anatomy. Enforcement tier: `tests/strategy/strategy-section.test.sh` and `consumers-agree.test.sh`, the lint-rule cases, `tests/build-peer-prompt/build-peer-prompt.test.sh`, `tests/en-setup/strategy-advisory.test.sh`, the doc-only and `tests/en-sweep/strategy-debt.test.sh` cases, and wording pins on plan intake, strategy mode and sweep; the authoring and drift judgments are recorded manual procedures in `tests/evals/ledger.md`.
 - **D151. `/en-plan` re-tests the route after a one-unit breakdown, and a choice the agent can make is not an open decision (amends D138).** D138 tests the route once, before research, on the request alone. A plan in an adopting repo ended with one unit, three choices the agent settled itself and called easy to reverse, no question put to the user and the peer pass skipped, then went to Linear as a parent issue with a single sub-issue. The plan settled nothing `/en-fix` would not have. Now, when the breakdown yields one unit, the planning questions asked the user nothing and the user did not already choose to plan at the Route step's offer, `/en-plan` tests `references/plan-or-fix.md` again on what research and the breakdown found, and offers `/en-fix` under the Route step's refusals when no condition holds, writing each choice it settled into the command (`settled: <choice>: <answer>`) so the `/en-fix` run takes it rather than deciding again. Condition 1 now says a choice the agent can make, whose answer is cheap to reverse, is not an open decision, and `/en-fix` prints a line per such choice on both its bug and improvement paths, naming whether the request or the agent settled it, so the user still sees each one before the PR. The trigger is evidence, not size: one unit rules out condition 3 by definition, and asking nothing is the sign that condition 1 never held. A one-unit plan on a risk surface still gets its plan. **Considered and deferred:** publishing a one-unit plan to Linear as the parent alone, with no sub-issue. It would give the Linear format two shapes that `render`, `materialize`, `verify`, `intake`, the build state table and the amend path must all handle, and this change should leave few one-unit plans, mostly risk-surface ones, where one sub-issue costs little. Revisit if one-unit plans stay common. **Cost:** the re-check is the model's reading of its own question rounds, so a plan that asked one perfunctory question escapes it. Enforcement tier: `tests/lint/en-plan-warranted-gate.test.sh` pins the re-check after the breakdown and the condition-1 wording, and `tests/lint/en-fix.test.sh` pins the choices line.
 - **D152. `/en-plan`'s size auto-skips never drop the peer pass from a plan on a risk surface (amends §7.5).** `skip_peer_below_lines` and `skip_peer_on_lightweight` skipped the Outside Voice pass by size alone. The Route step keeps a small change on a risk surface as a plan precisely so it gets a written plan and a peer pass (D138, D151), and the auto-skips then took the peer pass away from exactly those plans. A one-unit Lightweight plan in an adopting repo, to drop six production tables, reached Linear with `peer_review_iterations: 0`. Now neither auto-skip applies when the plan touches a surface in condition 2 of `references/plan-or-fix.md` or has a unit at `risk: high` or `risk: destructive`, and the status flip promotes an auto-skipped plan only when it has no risk surface. `--no-peer`, `PEER_AVAILABLE=false` and the recursion guard still skip the pass, because each is a choice or a fact, not a size guess. **Cost:** one peer pass on each small risk-surface plan, which the route already expects to be rare. Enforcement tier: `tests/lint/en-plan-warranted-gate.test.sh` pins the carve-out in the peer step and in the status flip.
+- **D153. Antigravity CLI (`agy`) is a third host, at the operator's request (amends §1 Scope and D23; EN33).** Requested 2026-12-09. Facts verified that day against `agy` 1.5.27 decide its shape. **Detection:** `agy` sets `ANTIGRAVITY_AGENT=1` in every shell it spawns and passes the parent environment through, so an `agy` launched from a Claude Code terminal also carries `CLAUDECODE=1`. `ensemble-detect-host` therefore checks `ANTIGRAVITY_AGENT` first; the innermost host is the one running the script. `HOST_CMD` is bare `agy`: its `-p` takes the prompt as its own value, and `agy` with a prompt on stdin runs headless and prints one JSON object. **Peer:** an Antigravity session is reviewed by `claude`, then `codex`, then a fresh `agy`, the first on PATH. Claude Code and Codex keep D23 unchanged and never pick `agy`. **Read-only peer:** `agy` has no tool-disable flag, so its boundary is a session `permissions.deny` list passed through `--settings`. Antigravity applies Deny > Ask > Allow, so the list beats every allow rule an operator has, and `edit_file` is checked as `write_file`. The list survives `ENSEMBLE_PEER_ISOLATION=off`, and a CLI that rejects it fails the peer closed (`peer-failed:isolation-unavailable`). **Install and guardrail:** `./setup` owns one plugin directory, `~/.gemini/config/plugins/ensemble/`, which `agy` discovers as an enabled plugin; its `hooks.json` runs `/en-guardrail` on every `run_command`, named by absolute path. To allow, the hook prints nothing: Antigravity denies a call whose plugin hook prints `{}`, and treats an empty stdout as no hook. agy runs the hook from the plugin directory, so the guardrail judges relative paths from the payload's `cwd`. **Agents:** `agy` 1.5.27 gives a custom agent no search tool, so `Grep` and `Glob` render as `run_command`, and an agent that is read-only in Claude Code, such as `dimension-reviewer`, can run commands on Antigravity under its command permissions and the guardrail. Antigravity honours `disable-model-invocation`, so the manual-invoke skills stay manual there. **Not covered yet:** rendered agents run `model: inherit` (TD49), MCP database tools are outside the guardrail (TD50), `agy` is not a peer for the other two hosts (TD48), a `SKILL.md` body past 24,000 bytes is cut short there (TD51), an `agy` peer can still read outside the repo and call `search_web` (TD52), and `/en-loop`, `/en-sweep` and `/en-qa`'s driver are unchanged.
 ---
 
 ## 5. Skill Catalog
@@ -772,21 +773,21 @@ User-configurable in `~/.ensemble/config.json`: `peer_reject_behavior: "pause" |
 
 | Variable | Set by detect | Used for |
 |---|---|---|
-| `HOST` | `claude-code` or `codex` | Branching logic in skills |
+| `HOST` | `claude-code`, `codex` or `antigravity` | Branching logic in skills |
 | `PEER` | `codex`, `claude`, or `<same-as-host>` (fallback) | Display in messages |
 | `PEER_MODE` | `cross-agent` or `single-agent-fallback` | Determines prompt augmentation; surfaced in progress reports |
 | `PEER_CMD` | `codex exec`, `claude -p`, or `<host's own CLI>` (fallback) | Cross-review subprocess invocation |
 | `PEER_OUTPUT_FORMAT` | `--json` or `--output-format json` | Flag for structured output |
 | `PEER_AVAILABLE` | `true` or `false` | If `false`, skip cross-review entirely with note (effectively `peer_mode_override: "off"`) |
-| `QUESTION_TOOL` | `AskUserQuestion` or `request_user_input` | Blocking prompts |
+| `QUESTION_TOOL` | `AskUserQuestion`, `request_user_input` or `ask_question` | Blocking prompts |
 | `BLOCKING_QUESTION_AVAILABLE` | `true` or `false` | Fall back to numbered prose options if false |
-| `TASK_TOOL` | `TaskCreate/TaskUpdate` or `update_plan` | Per-task progress tracking |
+| `TASK_TOOL` | `TaskCreate/TaskUpdate`, `update_plan` or `update_steps` | Per-task progress tracking |
 
 **Detection logic:**
 
-1. Identify host via `CLAUDE_CODE_VERSION` / `CODEX_HOME` env vars (or inverse-CLI presence as fallback).
+1. Identify host via `ANTIGRAVITY_AGENT` first, then `CLAUDE_CODE_VERSION` / `CODEX_HOME` env vars (or inverse-CLI presence as fallback). `agy` passes its parent's environment to child shells, so the Antigravity variable is checked before the Claude Code ones (D153).
 2. Check whether the *other* CLI is on PATH and authenticated:
-   - If yes → `PEER_MODE=cross-agent`, `PEER_CMD` = the other CLI.
+   - If yes → `PEER_MODE=cross-agent`, `PEER_CMD` = the other CLI. On Antigravity that is `claude`, then `codex`.
    - If no → `PEER_MODE=single-agent-fallback`, `PEER_CMD` = the host's own CLI (e.g., `claude -p` from within a Claude Code session).
 3. Check `~/.ensemble/config.json` for `peer_mode_override`:
    - `"off"` → `PEER_AVAILABLE=false` (skip all cross-review with a one-line note).
@@ -797,14 +798,14 @@ User-configurable in `~/.ensemble/config.json`: `peer_reject_behavior: "pause" |
 
 Skills do not hard-code Claude Code tool names. Where a built-in differs across hosts:
 
-| Function | Claude Code | Codex |
-|---|---|---|
-| Block-on user question | `AskUserQuestion` (deferred — preload via `ToolSearch`) | `request_user_input` |
-| Update task list | `TaskCreate` / `TaskUpdate` / `TaskList` | `update_plan` |
-| Spawn subagent | `Agent` tool with `subagent_type` | `spawn_agent` |
-| Run shell command | `Bash` | `shell` |
-| Read file | `Read` | `read_file` |
-| Edit file | `Edit` | `apply_patch` |
+| Function | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Block-on user question | `AskUserQuestion` (deferred — preload via `ToolSearch`) | `request_user_input` | `ask_question` |
+| Update task list | `TaskCreate` / `TaskUpdate` / `TaskList` | `update_plan` | `update_steps` |
+| Spawn subagent | `Agent` tool with `subagent_type` | `spawn_agent` | `invoke_subagent` with `TypeName` |
+| Run shell command | `Bash` | `shell` | `run_command` |
+| Read file | `Read` | `read_file` | `read_file` |
+| Edit file | `Edit` | `apply_patch` | `edit_file` |
 
 The host-detect reference maps these consistently.
 
@@ -1499,7 +1500,8 @@ cd ~/.ensemble-source && ./setup
 
 The `./setup` script:
 
-- Auto-detects which CLIs are installed (`~/.claude/`, `~/.codex/`, neither, or both).
+- Auto-detects which hosts are installed (`~/.claude/`, `~/.codex/`, `~/.gemini/antigravity-cli/`, any mix, or none).
+- On Antigravity CLI, installs Ensemble as a plugin at `~/.gemini/config/plugins/ensemble/`: `plugin.json`, the skills, each agent rendered with Antigravity's tool names, and a `hooks.json` that runs `/en-guardrail` on `run_command` (D153).
 - Symlinks (or copies, on Windows) skills and agents into each detected host's skill directory.
 - Verifies dependencies: `git` (>= 2.30), `gh`, `jq`. Warns about missing optional deps (Playwright MCP server, Context7 MCP server).
 - **Surfaces single-agent fallback warning** if only one host CLI is detected (per D31 / §7.1). Doesn't block install.
@@ -1511,7 +1513,7 @@ Flags supported by `./setup`:
 
 | Flag | Effect |
 |---|---|
-| `--host claude\|codex\|both\|auto` | Override detection; `auto` is default |
+| `--host claude\|codex\|antigravity\|both\|all\|auto` | Override detection; `auto` is default. `both` is Claude Code and Codex; `all` adds Antigravity |
 | `--symlink` / `--copy` | Force symlink (default Unix) or copy (default Windows) |
 | `--verify-only` | Run dependency + install checks without making changes |
 | `--quiet` | Suppress non-error output |
@@ -1737,7 +1739,7 @@ RULES:
 
 ## Appendix B — Host Detection Snippet
 
-Single source loaded by every skill that needs cross-host portability. Lives at `references/host-detect.md`.
+Single source loaded by every skill that needs cross-host portability. Lives at `references/host-detect.md`. This sketch predates Antigravity CLI and `CLAUDECODE`; `ensemble-detect-host` is canonical (D153).
 
 ```bash
 # Host detection for Ensemble skills.
