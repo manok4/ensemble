@@ -160,6 +160,17 @@ if [ "$VERIFY_ONLY" = "true" ]; then
       *) log "  Antigravity guardrail: ⚠ the hook did not ask on rm -rf; re-run ./setup --host antigravity" ;;
     esac
   fi
+  # peer_for_claude naming agy with a Claude model in agy would have Claude
+  # review Claude (D154, ST2). Advisory: it never changes the exit status.
+  if command -v jq >/dev/null 2>&1 && [ -f "$HOME/.ensemble/config.json" ]; then
+    _pf_claude=$(jq -r '.peer_for_claude // empty | strings' "$HOME/.ensemble/config.json" 2>/dev/null || true)
+    _pm_agy=$(jq -r '.peer_model_antigravity // empty | strings' "$HOME/.ensemble/config.json" 2>/dev/null || true)
+    case " $_pf_claude " in *" agy "*)
+      case "$_pm_agy" in claude-*)
+        log "  Antigravity peer: ⚠ peer_for_claude names agy with a Claude model ($_pm_agy), so Claude would review Claude's work; pick a Gemini model in peer_model_antigravity" ;;
+      esac ;;
+    esac
+  fi
   log "--verify-only: stopping after checks. No files written."
   exit 0
 fi
@@ -623,6 +634,8 @@ config_defaults() {
   "peer_effort_claude": null,
   "peer_model_codex": null,
   "peer_effort_codex": null,
+  "peer_model_antigravity": null,
+  "peer_effort_antigravity": null,
   "agent_model_claude_retrieval": null,
   "agent_effort_claude_retrieval": null,
   "agent_model_claude_evidence": null,

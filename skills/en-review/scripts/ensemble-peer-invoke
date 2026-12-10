@@ -73,7 +73,12 @@ EOF
 # Decide which fragment a flag rejection is about.
 #   $1 = stderr text
 # prints: effort | model | "" (ambiguous)
+# agy's unknown-model message names both flags, `invalid model selection
+# (--model "x" --effort "")`, so it is matched before the --effort test.
 _epi_attribute() {
+  if printf '%s' "${1:-}" | grep -qiE 'invalid model selection'; then
+    echo model; return 0
+  fi
   if printf '%s' "${1:-}" | grep -qiE 'model_reasoning_effort|--effort'; then
     echo effort; return 0
   fi
@@ -577,10 +582,14 @@ ensemble_peer_invoke() {
     _epi_decision "off" "peer-failed:isolation-unavailable" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
     return 1
   fi
+  # agy refusing its configured model also writes an ERROR envelope; that one
+  # goes on to the retry below, which drops the model (D154).
   case "${_epi_err_subtype:-}" in agy-*)
+    if [ -n "$peer_model" ] && printf '%s' "$_err" | grep -qi 'invalid model selection'; then :; else
     _agy_r=$(_epi_agy_failure "$peer_cmd" "$out_file") || _agy_r="peer-failed:unknown"
     _epi_decision "off" "$_agy_r" "$peer_mode" "$effort" "$model_alias" "$(( $(date +%s) - _t0 ))"
-    return 1 ;;
+    return 1
+    fi ;;
   esac
 
   _class=$(ensemble_smoke_classify "$_err" "$_rc")

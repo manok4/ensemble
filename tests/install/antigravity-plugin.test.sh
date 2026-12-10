@@ -200,6 +200,20 @@ grep -qxF "plugin validate $R1" "$AGY_LOG" && pass "--verify-only runs agy plugi
 grep -q "Plugin ensemble: valid" "$WORK/out" && pass "--verify-only reports validate's last line" || fail "--verify-only reports validate's last line"
 grep -q "No files written" "$WORK/out" && pass "--verify-only writes nothing" || fail "--verify-only writes nothing"
 grep -q "Antigravity guardrail: ✓" "$WORK/out" && pass "--verify-only runs the installed hook and sees it ask" || fail "--verify-only runs the installed hook and sees it ask" "$(grep -i guardrail "$WORK/out")"
+
+# --- 8b. --verify-only warns when agy would have Claude review Claude (EN34 U2) ---
+# Advisory only: the exit status is the same whether or not it warns.
+mkdir -p "$H1/.ensemble"; vo_rcs=""; vo_warn=""
+for cfg in '{"peer_for_claude":"codex agy","peer_model_antigravity":"claude-sonnet-5-5-high"}' \
+           '{"peer_for_claude":"codex agy","peer_model_antigravity":"gemini-4-neon"}' \
+           '{"peer_model_antigravity":"claude-sonnet-5-5-high"}'; do
+  printf '%s\n' "$cfg" > "$H1/.ensemble/config.json"
+  run_setup "$H1" --host antigravity --verify-only; vo_rcs="$vo_rcs $?"
+  if grep -q "Antigravity peer: ⚠ peer_for_claude names agy with a Claude model (claude-sonnet-5-5-high)" "$WORK/out"; then vo_warn="$vo_warn y"; else vo_warn="$vo_warn n"; fi
+done
+assert_eq " y n n" "$vo_warn" "--verify-only warns only when peer_for_claude names agy and peer_model_antigravity is a Claude model"
+assert_eq " 0 0 0" "$vo_rcs" "--verify-only exits the same with or without the warning"
+rm -f "$H1/.ensemble/config.json"
 rm -f "$BIN/agy"
 # A hook that cannot run prints nothing, which agy reads as no objection.
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); h=d["ensemble-guardrail"]["PreToolUse"][0]["hooks"][0]; h["command"]=h["command"].replace("check-guardrail.sh","gone.sh"); json.dump(d,open(p,"w"))' "$R2/hooks.json"

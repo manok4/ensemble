@@ -90,12 +90,16 @@ default_branch_fallback: main
 
 # Cross-agent peer, per host (flat keys; read by /en-review, /en-plan and
 # /en-foundation through ensemble-config-get, this file first, then
-# ~/.ensemble/config.json). Only the pair for the peer's host applies: on a
-# Claude Code host the peer is Codex, on a Codex host the peer is Claude.
+# ~/.ensemble/config.json). Only the pair for the peer applies: by default a
+# Claude Code host's peer is Codex and a Codex host's is Claude, and
+# peer_for_<host> above can name another (D154).
 # peer_model_claude: sonnet              # alias (haiku | sonnet | opus | fable); unset = sonnet
 # peer_effort_claude:                    # low | medium | high | xhigh; unset = ladder in /en-review, inherit elsewhere
 # peer_model_codex:                      # your Codex model ID; unset inherits ~/.codex/config.toml
 # peer_effort_codex:                     # low | medium | high | xhigh; unset as above
+# peer_model_antigravity:                # an id from `agy models`; unset = agy's default. An id ending in
+#                                        # -low/-medium/-high/-xhigh sets the effort itself, so --effort is dropped
+# peer_effort_antigravity:               # low | medium | high | xhigh; unset as above
 # Migration (D104): peer_model_alias / review_peer_model_alias -> peer_model_claude;
 # peer_codex_model / review_peer_codex_model -> peer_model_codex;
 # peer_effort_override / review_peer_effort_override -> peer_effort_<host>;

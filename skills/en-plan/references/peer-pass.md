@@ -23,8 +23,9 @@ A pass that would exceed the cap is never run "to confirm".
 eval "$(bash "$SKILL_DIR/scripts/ensemble-detect-host")"
 alias=$(bash "$SKILL_DIR/scripts/ensemble-config-get" peer_model_claude --legacy peer_model_alias --legacy review_peer_model_alias)
 codex=$(bash "$SKILL_DIR/scripts/ensemble-config-get" peer_model_codex --legacy peer_codex_model --legacy review_peer_codex_model)
+agy=$(bash "$SKILL_DIR/scripts/ensemble-config-get" peer_model_antigravity)
 override=$(bash "$SKILL_DIR/scripts/ensemble-config-get" "peer_effort_$PEER" --allowed low,medium,high,xhigh --legacy peer_effort_override --legacy review_peer_effort_override)
-eval "$(bash "$SKILL_DIR/scripts/ensemble-peer-flags" --effort "${override:-inherit}" --peer-cmd "$PEER_CMD" --model-alias "$alias" --codex-model "$codex")"
+eval "$(bash "$SKILL_DIR/scripts/ensemble-peer-flags" --effort "${override:-inherit}" --peer-cmd "$PEER_CMD" --model-alias "$alias" --codex-model "$codex" --agy-model "$agy")"
 ```
 
 `PEER_AVAILABLE=false` means no peer: skip to the status flip and say so.
