@@ -333,19 +333,6 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Rule key:** sweep-runner-merge-unverified
 - **Logged:** 2026-11-24
 
-### TD49. Antigravity agents always run on the session model
-
-- **Source:** EN33 plan (out of scope)
-- **Severity:** P3
-- **Confidence:** 8/10
-- **Location:** skills/en-review/scripts/ensemble-agent-model (antigravity short-circuit); setup (render_antigravity_agent)
-- **Why it matters:** the tier policy in agent-dispatch.md binds nothing on Antigravity, so a retrieval agent runs on the same model as the ceiling tier and costs as much
-- **Suggested fix:** agent_model_antigravity_<tier> keys mapped onto the model values Antigravity agent frontmatter and invoke_subagent's Model accept (inherit, flash_lite, flash, pro), rendered by setup as it does for Codex
-- **Enforce at:** L2 static
-- **Proposed check:** tests/install/antigravity-plugin.test.sh: with agent_model_antigravity_retrieval set, the rendered repo-fact-lookup carries that model
-- **Rule key:** antigravity-agent-model
-- **Logged:** 2026-12-09
-
 ### TD50. The guardrail does not see Antigravity MCP database tools
 
 - **Source:** EN33 plan (out of scope)
@@ -1093,4 +1080,19 @@ inferring its caller from context.
 - **Enforce at:** L2 static
 - **Proposed check:** tests/host-detect/host-detect.test.sh: with the key set and only claude and agy on PATH, a Claude Code session resolves PEER=agy and PEER_MODE=cross-agent
 - **Rule key:** agy-peer-for-other-hosts
+- **Logged:** 2026-12-09
+
+### TD49. ~~Antigravity agents always run on the session model~~ RESOLVED 2026-12-10
+
+**Resolved 2026-12-10 by EN34.** `agent_model_antigravity_retrieval`, `_evidence` and `_ceiling` take one of the tiers agy accepts (`inherit`, `flash`, `flash_lite`, `pro`), and `./setup` renders the tier into each agent's `model:` (D154). `tests/install/antigravity-plugin.test.sh` and `tests/lint/ensemble-agent-model.test.sh` pin it; `agy plugin validate` 1.5.28 accepts the rendered plugin.
+
+- **Source:** EN33 plan (out of scope)
+- **Severity:** P3
+- **Confidence:** 8/10
+- **Location:** skills/en-review/scripts/ensemble-agent-model (antigravity short-circuit); setup (render_antigravity_agent)
+- **Why it matters:** the tier policy in agent-dispatch.md binds nothing on Antigravity, so a retrieval agent runs on the same model as the ceiling tier and costs as much
+- **Suggested fix:** agent_model_antigravity_<tier> keys mapped onto the model values Antigravity agent frontmatter and invoke_subagent's Model accept (inherit, flash_lite, flash, pro), rendered by setup as it does for Codex
+- **Enforce at:** L2 static
+- **Proposed check:** tests/install/antigravity-plugin.test.sh: with agent_model_antigravity_retrieval set, the rendered repo-fact-lookup carries that model
+- **Rule key:** antigravity-agent-model
 - **Logged:** 2026-12-09

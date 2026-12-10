@@ -27,8 +27,10 @@
 # layer, for callers that produce a machine-wide artifact (setup rendering
 # ~/.codex/agents/*.toml) and must not pick up whichever checkout they ran from.
 #
-# `--host antigravity` is accepted and always resolves to inherit, with the tier
-# reported: no key exists for it yet (D153, TD49).
+# `--host antigravity` reads agent_model_antigravity_<tier> only (D154): agy's
+# agent frontmatter takes a model TIER, one of inherit, flash, flash_lite or
+# pro, and its loader skips an agent with any other value. Unset, or a value
+# outside the four, resolves to inherit. No effort and no per-agent override.
 #
 # Values are validated PER HOST before they are selected, and an invalid value
 # falls through to the next source rather than reaching a dispatch:
@@ -164,11 +166,11 @@ valid_codex_id() {
 AGENT_MODEL=""; AGENT_EFFORT=""; AGENT_MODEL_SOURCE="inherit"
 
 if [ "$HOST_KEY" = antigravity ]; then
-  # Antigravity binds no per-agent model or effort (D153): setup renders every
-  # agent with `model: inherit`, and invoke_subagent's Model enum has no tier
-  # mapping yet (TD49). No key is read, and the file's Claude alias is never
-  # emitted, so the tier is reported and everything else inherits.
-  :
+  # setup renders the value into the agent file's `model:` (D154). The file's
+  # Claude alias is never emitted here: it names the tier, not an agy model.
+  v=""
+  [ -z "$TIER" ] || v=$(cfg "agent_model_antigravity_${TIER}" --allowed inherit,flash,flash_lite,pro)
+  if [ -n "$v" ]; then AGENT_MODEL="$v"; AGENT_MODEL_SOURCE="tier"; fi
 elif [ "$HOST_KEY" = claude ]; then
   v=$(cfg "agent_model_override_${AGENT}_claude" --allowed "$CLAUDE_ALIASES")
   if [ -n "$v" ]; then AGENT_MODEL="$v"; AGENT_MODEL_SOURCE="override"

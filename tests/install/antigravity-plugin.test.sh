@@ -220,4 +220,33 @@ python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); h=d["ensemble-
 run_setup "$H2" --host antigravity --verify-only
 grep -q "Antigravity guardrail: ⚠" "$WORK/out" && pass "--verify-only flags a hook whose script is missing" || fail "--verify-only flags a hook whose script is missing" "$(grep -i guardrail "$WORK/out")"
 
+
+# --- 9. agent_model_antigravity_<tier> sets each agent's model tier (EN34 U3) ---
+# The source frontmatter's alias names the tier: haiku retrieval, sonnet
+# evidence, opus ceiling. agy accepts inherit, flash, flash_lite and pro only.
+src_tier() {  # <agent name> -> the tier of the first carrier's copy
+  case "$(awk 'NR==1{next} /^---$/{exit} /^model:/{print $2}' "$(ls "$REPO_ROOT"/skills/*/agents/"$1".md | head -1)")" in
+    haiku) echo retrieval ;; sonnet) echo evidence ;; *) echo ceiling ;;
+  esac
+}
+H9="$WORK/h9"; mkdir -p "$H9/.ensemble"
+printf '{"agent_model_antigravity_evidence":"pro"}\n' > "$H9/.ensemble/config.json"
+run_setup "$H9" --host antigravity --symlink; rc=$?
+assert_exit_code 0 "$rc" "setup with an Antigravity tier key exits 0"
+R9="$(root_of "$H9")"; wrong=""; n_pro=0
+for a in "$R9"/agents/*.md; do
+  n=$(basename "$a" .md); want=inherit
+  [ "$(src_tier "$n")" = evidence ] && { want=pro; n_pro=$((n_pro + 1)); }
+  grep -qx "model: $want" "$a" || wrong="$wrong $n:$(awk '/^model:/{print $2; exit}' "$a")"
+done
+assert_eq "" "$(echo $wrong)" "evidence-tier agents render model: pro, the rest model: inherit"
+[ "$n_pro" -gt 0 ] && pass "at least one bundled agent is evidence tier ($n_pro)" || fail "at least one bundled agent is evidence tier" "none"
+grep -q "rendered agents/repo-research.md (tools:.*; model: pro" "$WORK/out" \
+  && pass "setup logs the rendered tier" || fail "setup logs the rendered tier" "$(grep 'agents/repo-research' "$WORK/out")"
+
+printf '{"agent_model_antigravity_retrieval":"gemini-4-neon-low","agent_model_claude_retrieval":"haiku","agent_model_claude_evidence":"opus"}\n' > "$H9/.ensemble/config.json"
+run_setup "$H9" --host antigravity --symlink
+bad=""; for a in "$R9"/agents/*.md; do grep -qx 'model: inherit' "$a" || bad="$bad $(basename "$a")"; done
+assert_eq "" "$(echo $bad)" "a model id in a tier key, and Claude keys, leave every agy agent at model: inherit"
+
 report

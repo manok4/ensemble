@@ -374,6 +374,21 @@ render_antigravity_agent() {  # <agent.md> <dst.md> -> 0 rendered, 1 refused (re
       case " $drop " in *" $t "*) ;; *) tools="$tools $t" ;; esac
     done
   fi
+  # The model is a tier agy accepts, from agent_model_antigravity_<tier> (D154);
+  # the resolver drops any other value, so setup never writes one agy skips.
+  local resolver="$SOURCE_DIR/skills/en-review/scripts/ensemble-agent-model" source_note="source ~/.ensemble/config.json"
+  local AGENT_MODEL="" AGENT_EFFORT="" AGENT_TIER="" AGENT_MODEL_SOURCE=""
+  if [ -x "$resolver" ]; then
+    if run_agent_resolver "$resolver" --agent "$name" --host antigravity --agent-file "$src" --global-only --home "$HOME"; then
+      eval "$RESOLVED_STDOUT"
+    else
+      echo "  ⚠ $(basename "$src"): resolver failed; rendering model: inherit" >&2
+      source_note="source: inherit (resolver failed)"
+    fi
+  else
+    echo "  ⚠ $resolver not found; Antigravity agents render model: inherit" >&2
+    source_note="source: inherit (resolver unavailable)"
+  fi
   tmp="$(mktemp "$(dirname "$dst")/.$name.md.XXXXXX" 2>/dev/null)" \
     || { echo "  ✗ $(basename "$src"): cannot create a temp file in $(dirname "$dst"); not rendered" >&2; return 1; }
   if ! {
@@ -383,13 +398,13 @@ render_antigravity_agent() {  # <agent.md> <dst.md> -> 0 rendered, 1 refused (re
     printf 'description: "%s"\n' "$(dq_escape "$desc")"
     printf 'tools:\n'
     for t in $tools; do printf '  - %s\n' "$t"; done
-    printf 'model: inherit\n---\n'
+    printf 'model: %s\n---\n' "${AGENT_MODEL:-inherit}"
     awk 'NR==1 { next } p { print; next } /^---$/ { p=1 }' "$src"
   } > "$tmp"; then
     rm -f "$tmp"; echo "  ✗ $(basename "$src"): write to $tmp failed; not rendered" >&2; return 1
   fi
   mv -f "$tmp" "$dst" || { rm -f "$tmp"; echo "  ✗ $(basename "$src"): cannot move into place at $dst; not rendered" >&2; return 1; }
-  log "  rendered agents/$name.md (tools:$tools; model: inherit)"
+  log "  rendered agents/$name.md (tools:$tools; model: ${AGENT_MODEL:-inherit}; $source_note)"
   return 0
 }
 
@@ -648,6 +663,9 @@ config_defaults() {
   "agent_effort_codex_evidence": null,
   "agent_model_codex_ceiling": null,
   "agent_effort_codex_ceiling": null,
+  "agent_model_antigravity_retrieval": null,
+  "agent_model_antigravity_evidence": null,
+  "agent_model_antigravity_ceiling": null,
   "ship_model_claude": null,
   "ship_model_codex": null,
   "ship_effort_claude": null,
