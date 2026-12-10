@@ -451,15 +451,22 @@ install_into() {
     else
       RENDER_FAILURES="$RENDER_FAILURES plugin.json"
     fi
-    # The guardrail (EN33 U4). A plugin's hooks.json must sit at its root, and
-    # Antigravity runs the hook with the plugin root as the working directory,
-    # so the relative path resolves through the installed skill entry in both
-    # symlink and copy mode. Only run_command is matched (TD50).
+    # The guardrail (EN33 U4). A plugin's hooks.json must sit at its root. The
+    # command names the script by absolute path through the installed skill
+    # entry, so it resolves in symlink and copy mode and never depends on the
+    # directory Antigravity runs the hook from. The path is single-quoted for
+    # sh -c and embedded in JSON as is, so a root holding a quote or backslash
+    # is refused rather than escaped. Only run_command is matched (TD50).
+    local hook_script="$target_root/skills/en-guardrail/bin/check-guardrail.sh"
     if [ -e "$target_root/hooks.json" ] || [ -L "$target_root/hooks.json" ]; then
       log "  ⚠ $target_root/hooks.json already exists (not from a prior Ensemble install); skipping. The guardrail is not active on Antigravity."
-    elif [ -d "$SOURCE_DIR/skills/en-guardrail" ]; then
-      printf '%s\n' '{"ensemble-guardrail":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"bash ./skills/en-guardrail/bin/check-guardrail.sh --host antigravity","timeout":10}]}]}}' \
-        > "$target_root/hooks.json"
+    elif [ ! -d "$SOURCE_DIR/skills/en-guardrail" ]; then
+      :
+    elif printf '%s' "$target_root" | grep -q "[\"'\\]"; then
+      log "  ⚠ $target_root contains a quote or backslash; the guardrail hook is not written."
+    else
+      printf '{"ensemble-guardrail":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"bash %s --host antigravity","timeout":10}]}]}}\n' \
+        "'$hook_script'" > "$target_root/hooks.json"
       echo "$target_root/hooks.json" >> "$manifest_tmp"
       log "  Guardrail hook written to $target_root/hooks.json (run_command)"
     fi

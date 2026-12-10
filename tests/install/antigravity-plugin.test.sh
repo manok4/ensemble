@@ -77,13 +77,15 @@ assert_eq '"Scans the project codebase' "$(awk 'NR==1{next} /^---$/{exit} /^desc
 body_src=$(awk 'NR==1{next} p{print; next} /^---$/{p=1}' "$SRC/skills/en-plan/agents/repo-research.md")
 body_out=$(awk 'NR==1{next} p{print; next} /^---$/{p=1}' "$R1/agents/repo-research.md")
 assert_eq "$body_src" "$body_out" "the agent body is copied unchanged"
-# The guardrail hook (U4): hooks.json parses, its command resolves from the
-# plugin root, and running it there on a destructive payload forces a prompt.
+# The guardrail hook (U4): hooks.json parses, its command names the installed
+# script by absolute path, and running it from an unrelated directory, as a
+# project's own skills/ would sit, still forces a prompt on a destructive payload.
 hook_cmd=$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["ensemble-guardrail"]["PreToolUse"][0]; print(h["matcher"]+"|"+h["hooks"][0]["command"])' "$R1/hooks.json" 2>&1)
-assert_eq "run_command|bash ./skills/en-guardrail/bin/check-guardrail.sh --host antigravity" "$hook_cmd" "hooks.json matches run_command with the guardrail command"
-[ -x "$R1/skills/en-guardrail/bin/check-guardrail.sh" ] && pass "the hook command resolves from the plugin root to an executable script" || fail "the hook command resolves from the plugin root to an executable script"
-hook_out=$(cd "$R1" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}}}' | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" bash -c "${hook_cmd#*|}")
-case "$hook_out" in *'"decision":"force_ask"'*) pass "the installed hook forces a prompt on rm -rf" ;; *) fail "the installed hook forces a prompt on rm -rf" "got: $hook_out" ;; esac
+assert_eq "run_command|bash '$R1/skills/en-guardrail/bin/check-guardrail.sh' --host antigravity" "$hook_cmd" "hooks.json matches run_command with the guardrail command by absolute path"
+[ -x "$R1/skills/en-guardrail/bin/check-guardrail.sh" ] && pass "the hook command resolves to an executable script" || fail "the hook command resolves to an executable script"
+mkdir -p "$WORK/project/skills/en-guardrail/bin"; printf '#!/bin/sh\n' > "$WORK/project/skills/en-guardrail/bin/check-guardrail.sh"
+hook_out=$(cd "$WORK/project" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}}}' | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" sh -c "${hook_cmd#*|}")
+case "$hook_out" in *'"decision":"force_ask"'*) pass "the installed hook forces a prompt on rm -rf from a project holding its own skills/ path" ;; *) fail "the installed hook forces a prompt on rm -rf from a project holding its own skills/ path" "got: $hook_out" ;; esac
 written=$( { echo "$R1/plugin.json"; echo "$R1/hooks.json"; ls -d "$R1"/skills/* "$R1"/agents/*; } | sort)
 assert_eq "$written" "$(sort "$H1/.ensemble/install-manifest-antigravity.txt")" "the manifest lists exactly the paths written"
 [ -e "$H1/.claude" ] || [ -e "$H1/.codex" ] && fail "--host antigravity touches no other host" "$(ls -a "$H1")" || pass "--host antigravity touches no other host"
@@ -96,7 +98,8 @@ R2="$(root_of "$H2")"
 assert_exit_code 0 "$rc" "setup --host antigravity --copy exits 0"
 { [ -d "$R2/skills/en-plan" ] && [ ! -L "$R2/skills/en-plan" ] && [ -f "$R2/skills/en-plan/SKILL.md" ]; } \
   && pass "--copy installs real skill directories" || fail "--copy installs real skill directories"
-hook_out=$(cd "$R2" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}}}' | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" bash ./skills/en-guardrail/bin/check-guardrail.sh --host antigravity)
+hook2=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ensemble-guardrail"]["PreToolUse"][0]["hooks"][0]["command"])' "$R2/hooks.json" 2>&1)
+hook_out=$(cd "$WORK" && printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf ~/projects"}}}' | ENSEMBLE_ANALYTICS_DIR="$WORK/analytics" sh -c "$hook2")
 case "$hook_out" in *'"decision":"force_ask"'*) pass "the hook command also resolves in copy mode" ;; *) fail "the hook command also resolves in copy mode" "got: $hook_out" ;; esac
 diff -r "$R1/agents" "$R2/agents" >/dev/null && pass "rendered agents are identical in copy and symlink mode" || fail "rendered agents are identical in copy and symlink mode" "$(diff -r "$R1/agents" "$R2/agents" | head -5)"
 
