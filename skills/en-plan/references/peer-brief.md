@@ -92,6 +92,8 @@ spellings resolve for one release). Only the pair for the peer's host applies:
 - `peer_model_claude` is the Claude peer's alias; unset means the translator's
   documented default alias (`sonnet`), not the CLI's own default. `peer_model_codex`
   is a Codex peer's `-m`; unset inherits `~/.codex/config.toml`.
+  `peer_model_antigravity` is an agy peer's `--model`; unset runs agy's default,
+  and an id ending in an effort level drops `--effort` (D154).
 
 `scripts/ensemble-peer-flags` translates the pair into `$PEER_MODEL` and
 `$PEER_EFFORT`; `scripts/ensemble-peer-invoke` degrades a rejected fragment

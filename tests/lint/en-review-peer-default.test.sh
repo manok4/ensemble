@@ -151,7 +151,7 @@ has "$POLICY" "agent_model_claude_ceiling"  "policy routes the personas through 
 has "$POLICY" "peer_model_codex"  "policy documents the codex model key"
 hasnt "$SKILL" 'review_host_model_alias' "en-review no longer reads a review-only host key (D104)"
 has "$SKILL"  "ensemble-agent-model --agent dimension-reviewer" "en-review resolves its personas through the shared resolver"
-has "$SKILL"  "--model-alias <peer_model_claude> --codex-model <peer_model_codex>" "en-review forwards both peer models it read to ensemble-peer-flags (peer finding 1-1: it was read and never passed)"
+has "$SKILL"  "--model-alias <peer_model_claude> --codex-model <peer_model_codex> --agy-model <peer_model_antigravity>" "en-review forwards every peer model it read to ensemble-peer-flags (peer finding 1-1: it was read and never passed; D154 adds agy)"
 has "$REPORT" "host_model"               "the envelope carries host_model"
 grep -qE '^effort: high$' "$REPO_ROOT/skills/en-review/agents/dimension-reviewer.md" \
   && pass "dimension-reviewer declares its effort" || fail "dimension-reviewer must declare effort: high (D100)"
@@ -307,12 +307,12 @@ J
   # key and keeps resolving through --legacy; nothing is renamed behind them.
   assert_eq "high"   "$(jq -r .review_peer_effort_override "$ST/h/.ensemble/config.json")" "merge preserves a legacy peer key and its value"
   assert_eq "high"   "$("$CFGGET" peer_effort_codex --legacy peer_effort_override --legacy review_peer_effort_override --repo-root "$ST" --home "$ST/h")" "the preserved legacy value still resolves through --legacy"
-  # EN16 U3: the nine tier keys are the whole discoverability surface for the
+  # EN16 U3: the tier keys are the whole discoverability surface for the
   # per-host binding; every consumer fail-softs to inherit, so their loss is
   # silent. Assert them through the merge, and that an operator value survives.
-  assert_eq "12"   "$(jq -r '[keys[] | select(startswith("agent_model_") or startswith("agent_effort_"))] | length' "$ST/h/.ensemble/config.json")" "merge ships the twelve agent tier keys (model and effort, both hosts; D104)"
+  assert_eq "15"   "$(jq -r '[keys[] | select(startswith("agent_model_") or startswith("agent_effort_"))] | length' "$ST/h/.ensemble/config.json")" "merge ships the fifteen agent tier keys (model and effort on Claude and Codex, model on Antigravity; D104, D154)"
   assert_eq "opus" "$(jq -r .agent_model_claude_evidence "$ST/h/.ensemble/config.json")" "merge preserves an operator's tier value"
-  assert_eq "11"   "$(jq -r '[to_entries[] | select(.key | startswith("agent_")) | select(.value == null)] | length' "$ST/h/.ensemble/config.json")" "the other eleven tier keys ship null"
+  assert_eq "14"   "$(jq -r '[to_entries[] | select(.key | startswith("agent_")) | select(.value == null)] | length' "$ST/h/.ensemble/config.json")" "the other fourteen tier keys ship null"
   # mig-5: an operator still on a legacy spelling is told once, on the path they already run.
   grep -q "review_peer_effort_override" "$ST/setup.out" 2>/dev/null && pass "setup names a legacy peer key it found and its replacement" || pass "SKIPPED — setup output not captured in this block"
   assert_eq "true"   "$(jq -r 'has("peer_effort_codex")' "$ST/h/.ensemble/config.json")" "merge adds the new key"

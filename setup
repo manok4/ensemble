@@ -105,7 +105,8 @@ log ""
 
 # Single-agent fallback notice. A Claude Code session's peer is codex and a
 # Codex session's is claude (D23); an Antigravity session takes claude, then
-# codex, and falls back to a fresh agy run (D153).
+# codex, and falls back to a fresh agy run (D153). peer_for_<host> in
+# config.json changes that order (D154); this notice describes the default.
 if $HAS_CLAUDE_CLI && $HAS_CODEX_CLI; then
   log "Both Claude Code and Codex CLIs detected. Full cross-agent peer review available."
   if $HAS_AGY_CLI; then log "Antigravity CLI detected too; its sessions take claude as the peer."; fi
@@ -157,6 +158,17 @@ if [ "$VERIFY_ONLY" = "true" ]; then
     case "$_hook_out" in
       *'"force_ask"'*) log "  Antigravity guardrail: ✓ the hook asks on rm -rf" ;;
       *) log "  Antigravity guardrail: ⚠ the hook did not ask on rm -rf; re-run ./setup --host antigravity" ;;
+    esac
+  fi
+  # peer_for_claude naming agy with a Claude model in agy would have Claude
+  # review Claude (D154, ST2). Advisory: it never changes the exit status.
+  if command -v jq >/dev/null 2>&1 && [ -f "$HOME/.ensemble/config.json" ]; then
+    _pf_claude=$(jq -r '.peer_for_claude // empty | strings' "$HOME/.ensemble/config.json" 2>/dev/null || true)
+    _pm_agy=$(jq -r '.peer_model_antigravity // empty | strings' "$HOME/.ensemble/config.json" 2>/dev/null || true)
+    case " $_pf_claude " in *" agy "*)
+      case "$_pm_agy" in claude-*)
+        log "  Antigravity peer: ⚠ peer_for_claude names agy with a Claude model ($_pm_agy), so Claude would review Claude's work; pick a Gemini model in peer_model_antigravity" ;;
+      esac ;;
     esac
   fi
   log "--verify-only: stopping after checks. No files written."
@@ -317,7 +329,8 @@ render_claude_agent() {  # <agent.md> <dst.md> -> 0 rendered (copy), 1 no effort
 # hang the agent rather than fail it (EN33). So each agent is rendered: the
 # Claude tool list mapped through antigravity_tool, a source with no `tools:`
 # line starting from the full set less its `disallowedTools`, and
-# `model: inherit`, since a per-agent model for Antigravity is TD49. The body is
+# a `model:` tier from agent_model_antigravity_<tier>, `inherit` when unset
+# (D154). The body is
 # copied unchanged. A tool with no mapping refuses the render by name rather
 # than guessing at an equivalent. Grep and Glob become run_command: agy 1.5.27
 # gives a custom agent no search tool (checked live 2026-12-09; grep_search and
@@ -362,6 +375,21 @@ render_antigravity_agent() {  # <agent.md> <dst.md> -> 0 rendered, 1 refused (re
       case " $drop " in *" $t "*) ;; *) tools="$tools $t" ;; esac
     done
   fi
+  # The model is a tier agy accepts, from agent_model_antigravity_<tier> (D154);
+  # the resolver drops any other value, so setup never writes one agy skips.
+  local resolver="$SOURCE_DIR/skills/en-review/scripts/ensemble-agent-model" source_note="source ~/.ensemble/config.json"
+  local AGENT_MODEL="" AGENT_EFFORT="" AGENT_TIER="" AGENT_MODEL_SOURCE=""
+  if [ -x "$resolver" ]; then
+    if run_agent_resolver "$resolver" --agent "$name" --host antigravity --agent-file "$src" --global-only --home "$HOME"; then
+      eval "$RESOLVED_STDOUT"
+    else
+      echo "  ⚠ $(basename "$src"): resolver failed; rendering model: inherit" >&2
+      source_note="source: inherit (resolver failed)"
+    fi
+  else
+    echo "  ⚠ $resolver not found; Antigravity agents render model: inherit" >&2
+    source_note="source: inherit (resolver unavailable)"
+  fi
   tmp="$(mktemp "$(dirname "$dst")/.$name.md.XXXXXX" 2>/dev/null)" \
     || { echo "  ✗ $(basename "$src"): cannot create a temp file in $(dirname "$dst"); not rendered" >&2; return 1; }
   if ! {
@@ -371,13 +399,13 @@ render_antigravity_agent() {  # <agent.md> <dst.md> -> 0 rendered, 1 refused (re
     printf 'description: "%s"\n' "$(dq_escape "$desc")"
     printf 'tools:\n'
     for t in $tools; do printf '  - %s\n' "$t"; done
-    printf 'model: inherit\n---\n'
+    printf 'model: %s\n---\n' "${AGENT_MODEL:-inherit}"
     awk 'NR==1 { next } p { print; next } /^---$/ { p=1 }' "$src"
   } > "$tmp"; then
     rm -f "$tmp"; echo "  ✗ $(basename "$src"): write to $tmp failed; not rendered" >&2; return 1
   fi
   mv -f "$tmp" "$dst" || { rm -f "$tmp"; echo "  ✗ $(basename "$src"): cannot move into place at $dst; not rendered" >&2; return 1; }
-  log "  rendered agents/$name.md (tools:$tools; model: inherit)"
+  log "  rendered agents/$name.md (tools:$tools; model: ${AGENT_MODEL:-inherit}; $source_note)"
   return 0
 }
 
@@ -609,6 +637,9 @@ config_defaults() {
   cat <<'EOF'
 {
   "peer_mode_override": "auto",
+  "peer_for_claude": null,
+  "peer_for_codex": null,
+  "peer_for_antigravity": null,
   "peer_reject_behavior": "pause",
   "peer_timeout_seconds": 600,
   "skip_peer_below_lines": 50,
@@ -619,6 +650,8 @@ config_defaults() {
   "peer_effort_claude": null,
   "peer_model_codex": null,
   "peer_effort_codex": null,
+  "peer_model_antigravity": null,
+  "peer_effort_antigravity": null,
   "agent_model_claude_retrieval": null,
   "agent_effort_claude_retrieval": null,
   "agent_model_claude_evidence": null,
@@ -631,6 +664,9 @@ config_defaults() {
   "agent_effort_codex_evidence": null,
   "agent_model_codex_ceiling": null,
   "agent_effort_codex_ceiling": null,
+  "agent_model_antigravity_retrieval": null,
+  "agent_model_antigravity_evidence": null,
+  "agent_model_antigravity_ceiling": null,
   "ship_model_claude": null,
   "ship_model_codex": null,
   "ship_effort_claude": null,

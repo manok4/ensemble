@@ -200,10 +200,56 @@ grep -qxF "plugin validate $R1" "$AGY_LOG" && pass "--verify-only runs agy plugi
 grep -q "Plugin ensemble: valid" "$WORK/out" && pass "--verify-only reports validate's last line" || fail "--verify-only reports validate's last line"
 grep -q "No files written" "$WORK/out" && pass "--verify-only writes nothing" || fail "--verify-only writes nothing"
 grep -q "Antigravity guardrail: ✓" "$WORK/out" && pass "--verify-only runs the installed hook and sees it ask" || fail "--verify-only runs the installed hook and sees it ask" "$(grep -i guardrail "$WORK/out")"
+
+# --- 8b. --verify-only warns when agy would have Claude review Claude (EN34 U2) ---
+# Advisory only: the exit status is the same whether or not it warns.
+mkdir -p "$H1/.ensemble"; vo_rcs=""; vo_warn=""
+for cfg in '{"peer_for_claude":"codex agy","peer_model_antigravity":"claude-sonnet-5-5-high"}' \
+           '{"peer_for_claude":"codex agy","peer_model_antigravity":"gemini-4-neon"}' \
+           '{"peer_model_antigravity":"claude-sonnet-5-5-high"}'; do
+  printf '%s\n' "$cfg" > "$H1/.ensemble/config.json"
+  run_setup "$H1" --host antigravity --verify-only; vo_rcs="$vo_rcs $?"
+  if grep -q "Antigravity peer: ⚠" "$WORK/out"; then vo_warn="$vo_warn y"; else vo_warn="$vo_warn n"; fi
+  [ "$vo_warn" != " y" ] || vo_line=$(grep "Antigravity peer: ⚠" "$WORK/out")
+done
+assert_contains "${vo_line:-}" "peer_for_claude names agy with a Claude model (claude-sonnet-5-5-high)" "--verify-only names the Claude model it warns about"
+assert_eq " y n n" "$vo_warn" "--verify-only warns only when peer_for_claude names agy and peer_model_antigravity is a Claude model"
+assert_eq " 0 0 0" "$vo_rcs" "--verify-only exits the same with or without the warning"
+rm -f "$H1/.ensemble/config.json"
 rm -f "$BIN/agy"
 # A hook that cannot run prints nothing, which agy reads as no objection.
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); h=d["ensemble-guardrail"]["PreToolUse"][0]["hooks"][0]; h["command"]=h["command"].replace("check-guardrail.sh","gone.sh"); json.dump(d,open(p,"w"))' "$R2/hooks.json"
 run_setup "$H2" --host antigravity --verify-only
 grep -q "Antigravity guardrail: ⚠" "$WORK/out" && pass "--verify-only flags a hook whose script is missing" || fail "--verify-only flags a hook whose script is missing" "$(grep -i guardrail "$WORK/out")"
+
+
+# --- 9. agent_model_antigravity_<tier> sets each agent's model tier (EN34 U3) ---
+# The source frontmatter's alias names the tier: haiku retrieval, sonnet
+# evidence, opus ceiling. agy accepts inherit, flash, flash_lite and pro only.
+src_tier() {  # <agent name> -> the tier of the first carrier's copy
+  case "$(awk 'NR==1{next} /^---$/{exit} /^model:/{print $2}' "$(ls "$REPO_ROOT"/skills/*/agents/"$1".md | head -1)")" in
+    haiku) echo retrieval ;; sonnet) echo evidence ;; *) echo ceiling ;;
+  esac
+}
+H9="$WORK/h9"; mkdir -p "$H9/.ensemble"
+printf '{"agent_model_antigravity_retrieval":"flash_lite","agent_model_antigravity_evidence":"pro","agent_model_antigravity_ceiling":"flash"}\n' > "$H9/.ensemble/config.json"
+run_setup "$H9" --host antigravity --symlink; rc=$?
+assert_exit_code 0 "$rc" "setup with the Antigravity tier keys exits 0"
+R9="$(root_of "$H9")"; wrong=""; seen=""
+for a in "$R9"/agents/*.md; do
+  n=$(basename "$a" .md); t=$(src_tier "$n")
+  case "$t" in retrieval) want=flash_lite ;; evidence) want=pro ;; *) want=flash ;; esac
+  case " $seen " in *" $t "*) ;; *) seen="$seen $t" ;; esac
+  grep -qx "model: $want" "$a" || wrong="$wrong $n:$(awk '/^model:/{print $2; exit}' "$a")"
+done
+assert_eq "" "$(echo $wrong)" "each agent renders the tier its source names: retrieval flash_lite, evidence pro, ceiling flash"
+assert_eq "3" "$(echo $seen | wc -w | tr -d ' ')" "the bundled agents span all three tiers, so each key is exercised"
+grep -q "rendered agents/repo-research.md (tools:.*; model: pro" "$WORK/out" \
+  && pass "setup logs the rendered tier" || fail "setup logs the rendered tier" "$(grep 'agents/repo-research' "$WORK/out")"
+
+printf '{"agent_model_antigravity_retrieval":"gemini-4-neon-low","agent_model_claude_retrieval":"haiku","agent_model_claude_evidence":"opus"}\n' > "$H9/.ensemble/config.json"
+run_setup "$H9" --host antigravity --symlink
+bad=""; for a in "$R9"/agents/*.md; do grep -qx 'model: inherit' "$a" || bad="$bad $(basename "$a")"; done
+assert_eq "" "$(echo $bad)" "a model id in a tier key, and Claude keys, leave every agy agent at model: inherit"
 
 report

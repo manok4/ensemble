@@ -125,11 +125,21 @@ assert_exit_code 2 "$rc" "a missing --agent-file exits 2"
 grep -q "cannot read --agent-file" "$W/err" && pass "the missing-file error names the flag" || fail "the missing-file error names the flag" "$(cat "$W/err")"
 out=$("$R" --agent repo-research --host gemini --agent-file "$W/agents/repo-research.md" 2>/dev/null); rc=$?
 assert_exit_code 2 "$rc" "an unknown --host exits 2"
-# --- Antigravity (EN33 U1): accepted, always inherit, reads no key ---
+# --- Antigravity (EN33 U1, EN34 U3): only agent_model_antigravity_<tier> ---
 J '{"agent_model_claude_evidence":"opus","agent_effort_claude_evidence":"high","agent_model_codex_evidence":"gpt-x"}'
 assert_eq "evidence|||inherit" "$(res repo-research antigravity)" "Antigravity: tier kept, model and effort inherit, no Claude or Codex key read"
 assert_eq "ceiling|||inherit"  "$(res dimension-reviewer antigravity)" "Antigravity: the frontmatter alias is never emitted"
 assert_eq "evidence|||inherit" "$(res dimension-reviewer antigravity --tier evidence)" "Antigravity: --tier still sets the tier"
+printf -- '---\nname: repo-fact-lookup\ndescription: "x"\nmodel: haiku\n---\n# body\n' > "$W/agents/repo-fact-lookup.md"
+J '{"agent_model_antigravity_retrieval":"flash_lite"}'
+assert_eq "retrieval|flash_lite||tier" "$(res repo-fact-lookup antigravity)" "Antigravity: the agent's tier key sets its model tier"
+J '{"agent_model_antigravity_ceiling":"pro"}'
+assert_eq "ceiling|pro||tier" "$(res repo-fact-lookup antigravity --tier ceiling)" "Antigravity: --tier picks the key for the requested tier"
+J '{"agent_model_antigravity_retrieval":"gemini-4-neon-low"}'
+assert_eq "retrieval|||inherit" "$(res repo-fact-lookup antigravity)" "Antigravity: a model id is not a tier agy accepts, so it inherits"
+J '{"agent_model_antigravity_evidence":"pro","agent_model_antigravity_retrieval":"flash"}'
+assert_eq "evidence|sonnet||frontmatter" "$(res repo-research claude-code)" "an Antigravity key never reaches a Claude Code resolution"
+assert_eq "evidence|||inherit" "$(res repo-research codex)" "an Antigravity key never reaches a Codex resolution"
 clear_cfg
 J '{"agent_model_claude_evidence": opus}'
 assert_eq "evidence|sonnet||frontmatter" "$(res repo-research claude-code)" "malformed global JSON: resolution continues from the frontmatter"
@@ -139,7 +149,10 @@ res repo-research claude-code >/dev/null
 assert_eq "" "$(cat "$W/err")" "a clean resolution prints nothing to stderr"
 
 # --- check-health --models lists every agent on all three hosts ---
-lines=$("$REPO_ROOT/scripts/check-health" --models 2>/dev/null | tail -n +2)
+# From a scratch directory and HOME, so an operator's own agent_model_* keys
+# (Antigravity's now bind too) cannot change what this asserts.
+clear_cfg
+lines=$(cd "$W" && HOME="$W/home" "$REPO_ROOT/scripts/check-health" --models 2>/dev/null | tail -n +2)
 names=$(ls "$REPO_ROOT"/skills/*/agents/*.md | xargs -n1 basename | sed 's/\.md$//' | sort -u | wc -l | tr -d ' ')
 assert_eq "$((names * 3))" "$(printf '%s\n' "$lines" | grep -c .)" "check-health --models prints one line per agent per host"
 assert_eq "$names" "$(printf '%s\n' "$lines" | awk '$3 == "antigravity" && $4 == "inherit" && $5 == "inherit"' | grep -c .)" \

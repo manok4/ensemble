@@ -551,17 +551,30 @@ printf '%s' "$flagline" | grep -q 'mcpServers' \
 # Claude set it survives ENSEMBLE_PEER_ISOLATION=off and a rejection of it fails
 # the peer closed instead of retrying without it.
 AGY_OUT="$T/agy_out"; AGY_RC="$T/agy_rc"
+# With agy_model_err (agy_effort_err) set, a call carrying --model (--effort)
+# fails the way agy 1.5.28 does
+# for an id it does not know (checked live 2026-12-10): exit 1, an ERROR
+# envelope on stdout and the same message on stderr. Every argv is also logged.
 cat > "$T/bin/agy" <<STUB
 #!/usr/bin/env bash
 echo call >> "$CALLS"
 : > "$ARGV"; for a in "\$@"; do printf '%s\n' "\$a" >> "$ARGV"; done
+{ echo -- --call--; cat "$ARGV"; } >> "$T/agy_argv_log"
 cat > "$T/agy_stdin"
+for flag in model effort; do
+  if [ -s "$T/agy_\${flag}_err" ] && grep -qxF -- "--\$flag" "$ARGV"; then
+    m=\$(cat "$T/agy_\${flag}_err")
+    printf '{"conversation_id":"","status":"ERROR","response":"","error":"%s"}\n' "\$m"
+    printf 'error: %s\n' "\$m" | sed 's/\\\\"/"/g' >&2
+    exit 1
+  fi
+done
 if [ -s "$T/agy_err" ]; then cat "$T/agy_err" >&2; fi
 cat "$AGY_OUT"
 exit "\$(cat "$AGY_RC" 2>/dev/null || echo 0)"
 STUB
 chmod +x "$T/bin/agy"
-agy_says() { printf '%s' "$1" > "$AGY_OUT"; printf '%s' "${2:-0}" > "$AGY_RC"; : > "$T/agy_err"; }
+agy_says() { printf '%s' "$1" > "$AGY_OUT"; printf '%s' "${2:-0}" > "$AGY_RC"; : > "$T/agy_err"; : > "$T/agy_model_err"; : > "$T/agy_effort_err"; : > "$T/agy_argv_log"; }
 inv_agy() {  # [extra flags...] -> decision json; the agy peer's own format, no turn cap
   : > "$CALLS"
   bash --noprofile --norc -c '
@@ -673,5 +686,76 @@ unset PEER_MODEL PEER_EFFORT; eval "$pf"
 [ -z "${PEER_EFFORT:-}" ] && [ -z "${PEER_MODEL:-}" ] \
   && pass "ensemble-peer-flags: inherit leaves an agy peer bare" \
   || fail "ensemble-peer-flags: inherit leaves an agy peer bare" "$pf"
+
+# --- 15. the agy peer's model and effort (EN34 U2) ------------------------------
+# An id that names an effort level conflicts with a separate --effort on agy, so
+# the suffix wins; an id that fails the grammar emits no model and so never
+# suppresses the effort.
+pf_agy() {  # <expected model> <expected effort> <label> -- flags...
+  local em="$1" ee="$2" label="$3"; shift 4
+  local out; out=$(bash "$FLAGS" "$@" 2>/dev/null)
+  unset PEER_MODEL PEER_EFFORT; eval "$out"
+  [ "${PEER_MODEL:-}" = "$em" ] && [ "${PEER_EFFORT:-}" = "$ee" ] \
+    && pass "ensemble-peer-flags: $label" || fail "ensemble-peer-flags: $label" "$out"
+}
+pf_agy "--model gemini-4-neon" "--effort high" "an agy model id passes through beside --effort" \
+  -- --effort high --peer-cmd agy --agy-model gemini-4-neon
+pf_agy "--model gemini-4-neon-high" "" "an effort-suffixed agy id suppresses --effort" \
+  -- --effort medium --peer-cmd agy --agy-model gemini-4-neon-high
+pf_agy "--model gemini-4-neon" "" "inherit keeps the agy model and drops the effort" \
+  -- --effort inherit --peer-cmd agy --agy-model gemini-4-neon
+pf_agy "" "--effort high" "an agy id with a space is dropped" \
+  -- --effort high --peer-cmd agy --agy-model 'x y'
+pf_agy "" "--effort high" "an empty agy id is dropped" \
+  -- --effort high --peer-cmd agy --agy-model ''
+pf_agy "" "--effort medium" "a rejected suffixed id does not suppress the effort" \
+  -- --effort medium --peer-cmd agy --agy-model 'x y-high'
+pf_agy "--model sonnet" "--effort high" "the agy model never reaches a claude peer" \
+  -- --effort high --peer-cmd "claude -p" --agy-model gemini-4-neon
+pf_agy "" '-c model_reasoning_effort="high"' "the agy model never reaches a codex peer" \
+  -- --effort high --peer-cmd "codex exec" --agy-model gemini-4-neon
+# agy reads `--model --version` as the --version flag, so a dash-led id is a flag.
+pf_agy "" "--effort high" "a dash-led agy id never reaches argv" \
+  -- --effort high --peer-cmd agy --agy-model --dangerously-skip-permissions
+
+# A model agy does not know: one retry without it, still confined.
+MODEL_REJECT='invalid model selection (--model \"bogus\" --effort \"\"): model bogus is not recognized'
+agy_says "$SUCCESS_SO"; printf '%s' "$MODEL_REJECT" > "$T/agy_model_err"
+d=$(inv_agy --access read-tree --peer-model "--model bogus" --peer-effort "--effort medium")
+calls=$(wc -l < "$CALLS" | tr -d ' ')
+first=$(awk '/^-- --call--$/{n++; next} n==1' "$T/agy_argv_log")
+second=$(awk '/^-- --call--$/{n++; next} n==2' "$T/agy_argv_log")
+r_ok=1; r_why=""
+printf '%s' "$d" | grep -q 'dropped-model-fragment' || { r_ok=0; r_why="$r_why reason"; }
+[ "$calls" = "2" ] || { r_ok=0; r_why="$r_why calls=$calls"; }
+printf '%s\n' "$first" | grep -qxF -- --model || { r_ok=0; r_why="$r_why first-no-model"; }
+printf '%s\n' "$second" | grep -qxF -- --model && { r_ok=0; r_why="$r_why retry-kept-model"; }
+printf '%s\n' "$second" | grep -qxF -- --effort || { r_ok=0; r_why="$r_why retry-lost-effort"; }
+for a in "$first" "$second"; do printf '%s\n' "$a" | grep -qxF -- --settings || { r_ok=0; r_why="$r_why no-deny-list"; }; done
+[ "$r_ok" -eq 1 ] && pass "agy rejecting its model: one retry without --model, deny list on both calls" \
+                  || fail "agy rejecting its model" "$r_why decision=$d"
+
+# A model agy knows, at an effort it lacks: the effort is dropped, the model kept.
+agy_says "$SUCCESS_SO"
+printf '%s' 'invalid model selection (--model \"gemini-4-carbon\" --effort \"xhigh\"): gemini-4-carbon has no \"xhigh\" effort (available: low, medium, high)' > "$T/agy_effort_err"
+d=$(inv_agy --access read-tree --peer-model "--model gemini-4-carbon" --peer-effort "--effort xhigh")
+second=$(awk '/^-- --call--$/{n++; next} n==2' "$T/agy_argv_log")
+printf '%s' "$d" | grep -q 'dropped-effort-fragment' && printf '%s\n' "$second" | grep -qxF -- gemini-4-carbon \
+  && ! printf '%s\n' "$second" | grep -qxF -- --effort && printf '%s\n' "$second" | grep -qxF -- --settings \
+  && pass "agy refusing the effort for a known model: the retry drops --effort and keeps the model" \
+  || fail "agy refusing the effort for a known model" "second=$(printf '%s' "$second" | tr '\n' ' ') d=$d"
+
+# The suffixed id carried no --effort, so the retry runs at agy's default.
+pf=$(bash "$FLAGS" --effort medium --peer-cmd agy --agy-model bogus-high 2>/dev/null)
+unset PEER_MODEL PEER_EFFORT; eval "$pf"
+agy_says "$SUCCESS_SO"; printf '%s' "$MODEL_REJECT" > "$T/agy_model_err"
+d=$(inv_agy --access read-tree --peer-model "$PEER_MODEL" --peer-effort "$PEER_EFFORT")
+first=$(awk '/^-- --call--$/{n++; next} n==1' "$T/agy_argv_log")
+second=$(awk '/^-- --call--$/{n++; next} n==2' "$T/agy_argv_log")
+printf '%s\n' "$first" | grep -qxF -- bogus-high && ! printf '%s\n' "$first" | grep -qxF -- --effort \
+  && ! printf '%s\n' "$second" | grep -qxE -- '--model|--effort' \
+  && printf '%s' "$d" | grep -q 'dropped-model-fragment' \
+  && pass "a rejected suffixed agy model: first call has no --effort, the retry has neither" \
+  || fail "a rejected suffixed agy model" "first=$(printf '%s' "$first" | tr '\n' ' ') second=$(printf '%s' "$second" | tr '\n' ' ') d=$d"
 
 report

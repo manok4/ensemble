@@ -10,6 +10,7 @@
 # Usage:
 #   ensemble-peer-flags --effort <low|medium|high|xhigh|inherit>
 #                       [--peer-cmd <cmd>] [--model-alias <alias>] [--codex-model <id>]
+#                       [--agy-model <id>]
 #
 # Emits two shell-escaped, eval-able lines using the same contract as
 # $SKILL_DIR/scripts/ensemble-detect-host:
@@ -19,6 +20,9 @@
 #
 #   codex peer:   PEER_MODEL=''
 #                 PEER_EFFORT='-c model_reasoning_effort="medium"'
+#
+#   agy peer:     PEER_MODEL='--model gemini-4-neon'   (only with --agy-model)
+#                 PEER_EFFORT='--effort medium'        ('' when the id ends in an effort)
 #
 # `inherit` (EN16 U2) emits an EMPTY effort fragment and still emits the model
 # fragment: a skill that reviews a document (/en-plan, /en-foundation) has no
@@ -31,7 +35,8 @@
 # operator's ~/.codex/config.toml model and Ensemble overrides only the
 # reasoning effort. --codex-model passes an OPERATOR-supplied ID through as
 # -m (D100); it comes from their config file. No concrete model ID may ever
-# live in Ensemble's own files.
+# live in Ensemble's own files. --agy-model is the same pass-through for an
+# agy peer (D154), from peer_model_antigravity.
 
 set -u
 
@@ -39,13 +44,14 @@ EFFORT=""
 PEER_CMD_IN=""
 MODEL_ALIAS=""
 CODEX_MODEL=""
+AGY_MODEL=""
 
 # The default Claude tier alias. An ALIAS (not a dated model ID) so it
 # auto-resolves to the latest model of that tier and never goes stale.
 DEFAULT_CLAUDE_ALIAS="sonnet"
 
 usage() {
-  echo "usage: ensemble-peer-flags --effort <low|medium|high|xhigh|inherit> [--peer-cmd <cmd>] [--model-alias <alias>] [--codex-model <id>]" >&2
+  echo "usage: ensemble-peer-flags --effort <low|medium|high|xhigh|inherit> [--peer-cmd <cmd>] [--model-alias <alias>] [--codex-model <id>] [--agy-model <id>]" >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -54,6 +60,7 @@ while [ $# -gt 0 ]; do
     --peer-cmd)    [ $# -ge 2 ] || { usage; exit 2; }; PEER_CMD_IN="$2"; shift 2 ;;
     --model-alias) [ $# -ge 2 ] || { usage; exit 2; }; MODEL_ALIAS="$2"; shift 2 ;;
     --codex-model) [ $# -ge 2 ] || { usage; exit 2; }; CODEX_MODEL="$2"; shift 2 ;;
+    --agy-model)   [ $# -ge 2 ] || { usage; exit 2; }; AGY_MODEL="$2"; shift 2 ;;
     -h|--help)     usage; exit 0 ;;
     *)             usage; exit 2 ;;
   esac
@@ -118,10 +125,30 @@ case "$PEER_CMD_IN" in
     if [ "$EFFORT" = inherit ]; then PEER_EFFORT=""; else PEER_EFFORT="-c model_reasoning_effort=\"$EFFORT\""; fi
     ;;
   agy|agy\ *|*/agy|*/agy\ *)
-    # Antigravity (D153): no model key yet (TD49), so the session's model; the
-    # effort tier is agy's own --effort, which takes these four values.
+    # Antigravity (D153, D154): --model only when the operator supplied one,
+    # same grammar as above plus agy's 64-character bound, and never a leading
+    # dash: agy reads `--model --version` as the --version flag (1.5.28,
+    # checked 2026-12-10), so a dash-led id would reach argv beside the deny
+    # list as a flag of its own. The tier is agy's
+    # own --effort, but an id that already names an effort level
+    # (gemini-4-neon-low) conflicts with a different --effort and agy exits 1,
+    # so the id wins and --effort is left off. Only an EMITTED model can
+    # suppress it: an id that fails the grammar leaves the effort in place.
     PEER_MODEL=""
-    if [ "$EFFORT" = inherit ]; then PEER_EFFORT=""; else PEER_EFFORT="--effort $EFFORT"; fi
+    case "$AGY_MODEL" in
+      ''|-*|*[!A-Za-z0-9._-]*) ;;
+      *) [ "${#AGY_MODEL}" -le 64 ] && PEER_MODEL="--model $AGY_MODEL" ;;
+    esac
+    if [ "$EFFORT" = inherit ]; then
+      PEER_EFFORT=""
+    elif [ -n "$PEER_MODEL" ]; then
+      case "$AGY_MODEL" in
+        *-low|*-medium|*-high|*-xhigh) PEER_EFFORT="" ;;
+        *)                             PEER_EFFORT="--effort $EFFORT" ;;
+      esac
+    else
+      PEER_EFFORT="--effort $EFFORT"
+    fi
     ;;
   *)
     # Unrecognized or absent peer CLI: emit nothing and succeed, so a future

@@ -15,6 +15,17 @@
 #   off                  - disable cross-review across all skills
 # peer_mode_override: auto
 
+# Which CLI reviews each host's work (D154). One or more of claude, codex and
+# agy, separated by spaces; the first one installed is the peer. Unset keeps
+# the default: codex for Claude Code, claude for Codex, claude then codex for
+# Antigravity. A host cannot name its own CLI; use single-agent-only above.
+# Naming agy accepts TD52: an agy peer can read outside the repo and call
+# search_web. Its model and effort are peer_model_antigravity and
+# peer_effort_antigravity below.
+# peer_for_claude: codex
+# peer_for_codex: claude
+# peer_for_antigravity: claude codex
+
 # Hard timeout per peer-review subprocess (the read-tree access mode defaults to 1200).
 # peer_timeout_seconds: 600
 
@@ -79,12 +90,16 @@ default_branch_fallback: main
 
 # Cross-agent peer, per host (flat keys; read by /en-review, /en-plan and
 # /en-foundation through ensemble-config-get, this file first, then
-# ~/.ensemble/config.json). Only the pair for the peer's host applies: on a
-# Claude Code host the peer is Codex, on a Codex host the peer is Claude.
+# ~/.ensemble/config.json). Only the pair for the peer applies: by default a
+# Claude Code host's peer is Codex and a Codex host's is Claude, and
+# peer_for_<host> above can name another (D154).
 # peer_model_claude: sonnet              # alias (haiku | sonnet | opus | fable); unset = sonnet
 # peer_effort_claude:                    # low | medium | high | xhigh; unset = ladder in /en-review, inherit elsewhere
 # peer_model_codex:                      # your Codex model ID; unset inherits ~/.codex/config.toml
 # peer_effort_codex:                     # low | medium | high | xhigh; unset as above
+# peer_model_antigravity:                # an id from `agy models`; unset = agy's default. An id ending in
+#                                        # -low/-medium/-high/-xhigh sets the effort itself, so --effort is dropped
+# peer_effort_antigravity:               # low | medium | high | xhigh; unset as above
 # Migration (D104): peer_model_alias / review_peer_model_alias -> peer_model_claude;
 # peer_codex_model / review_peer_codex_model -> peer_model_codex;
 # peer_effort_override / review_peer_effort_override -> peer_effort_<host>;
@@ -123,12 +138,16 @@ default_branch_fallback: main
 # agent_effort_codex_evidence:
 # agent_model_codex_ceiling:
 # agent_effort_codex_ceiling:
+# agent_model_antigravity_retrieval:     # inherit | flash | flash_lite | pro (agy takes a tier,
+# agent_model_antigravity_evidence:      # not a model id, and skips an agent with any other
+# agent_model_antigravity_ceiling:       # value); unset = inherit. No effort key (D154)
 # Per-agent overrides, <agent> is the file's name (e.g. web-research):
 # agent_model_override_<agent>_claude:   agent_effort_override_<agent>_claude:
 # agent_model_override_<agent>_codex:    agent_effort_override_<agent>_codex:
-# Binding: Claude models bind per dispatch; Claude effort and everything Codex
-# bind at install time. setup renders ~/.claude/agents/<name>.md (a copy with
-# effort: injected, only when an effort key applies) and ~/.codex/agents/<name>.toml
+# Binding: Claude models bind per dispatch; Claude effort, everything Codex and
+# the Antigravity tier bind at install time. setup renders ~/.claude/agents/<name>.md
+# (a copy with effort: injected, only when an effort key applies),
+# ~/.codex/agents/<name>.toml and the Antigravity plugin's agents/<name>.md
 # from ~/.ensemble/config.json only (never this file); re-run ./setup after a
 # change. A Claude agent with no effort: runs at the session's level on the
 # session's model, and at its model's default on any other (D145).

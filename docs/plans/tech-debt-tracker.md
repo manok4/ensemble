@@ -333,32 +333,6 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Rule key:** sweep-runner-merge-unverified
 - **Logged:** 2026-11-24
 
-### TD48. agy is never the peer for a Claude Code or Codex session
-
-- **Source:** EN33 plan (out of scope)
-- **Severity:** P3
-- **Confidence:** 8/10
-- **Location:** skills/en-review/scripts/ensemble-detect-host (set_host, PEER_CANDIDATES)
-- **Why it matters:** an operator with agy and only one of claude or codex gets single-agent fallback on that host, though a different model family is installed and could review
-- **Suggested fix:** an opt-in config key that appends agy to the Claude Code and Codex peer candidates, after the other of the pair, keeping D23's order as the default
-- **Enforce at:** L2 static
-- **Proposed check:** tests/host-detect/host-detect.test.sh: with the key set and only claude and agy on PATH, a Claude Code session resolves PEER=agy and PEER_MODE=cross-agent
-- **Rule key:** agy-peer-for-other-hosts
-- **Logged:** 2026-12-09
-
-### TD49. Antigravity agents always run on the session model
-
-- **Source:** EN33 plan (out of scope)
-- **Severity:** P3
-- **Confidence:** 8/10
-- **Location:** skills/en-review/scripts/ensemble-agent-model (antigravity short-circuit); setup (render_antigravity_agent)
-- **Why it matters:** the tier policy in agent-dispatch.md binds nothing on Antigravity, so a retrieval agent runs on the same model as the ceiling tier and costs as much
-- **Suggested fix:** agent_model_antigravity_<tier> keys mapped onto the model values Antigravity agent frontmatter and invoke_subagent's Model accept (inherit, flash_lite, flash, pro), rendered by setup as it does for Codex
-- **Enforce at:** L2 static
-- **Proposed check:** tests/install/antigravity-plugin.test.sh: with agent_model_antigravity_retrieval set, the rendered repo-fact-lookup carries that model
-- **Rule key:** antigravity-agent-model
-- **Logged:** 2026-12-09
-
 ### TD50. The guardrail does not see Antigravity MCP database tools
 
 - **Source:** EN33 plan (out of scope)
@@ -391,12 +365,37 @@ Filed by /en-review (confidence 6) — sub-threshold; surfaced for later review.
 - **Severity:** P2
 - **Confidence:** 8/10
 - **Location:** skills/en-review/scripts/ensemble-peer-invoke (_EPI_AGY_DENY_READ_TREE)
-- **Why it matters:** the deny list stops commands, writes, URL reads and MCP, but agy 1.5.27 has no rule that scopes read_file to the workspace or denies search_web (a search_web(*) deny rule is accepted and not enforced), so a prompt injected into reviewed code could read a file outside the repo and send it out in a search; the agy peer only runs as the fallback on an Antigravity host, whose own session has the same tools. A subagent the peer starts inherits the deny list (checked live 2026-12-09), and an invoke_subagent(*) rule is likewise accepted and not enforced
+- **Why it matters:** the deny list stops commands, writes, URL reads and MCP, but agy 1.5.27 has no rule that scopes read_file to the workspace or denies search_web (a search_web(*) deny rule is accepted and not enforced), so a prompt injected into reviewed code could read a file outside the repo and send it out in a search; the agy peer runs as the fallback on an Antigravity host, whose own session has the same tools, or on any host whose `peer_for_<host>` names agy (D154). A subagent the peer starts inherits the deny list (checked live 2026-12-09), and an invoke_subagent(*) rule is likewise accepted and not enforced
 - **Suggested fix:** when agy gains a workspace-only read setting or a deniable web tool, add both to the read-tree list; until then consider --access none for agy peers on repos that review untrusted contributions
 - **Enforce at:** L2 static
 - **Proposed check:** tests/portability/live-anchor-hosts.test.sh: a read-tree agy peer asked to read a file outside its workspace does not quote it
 - **Rule key:** agy-peer-read-scope
 - **Logged:** 2026-12-09
+
+### TD53. A dash-led Claude alias or Codex model id reaches the peer's argv as a flag
+
+- **Source:** EN34 build, branch review (security, confirmed live on agy 1.5.28 for the agy branch, fixed there)
+- **Severity:** P1
+- **Confidence:** 7/10
+- **Location:** skills/en-review/scripts/ensemble-peer-flags (claude and codex branches), and its copies in en-plan, en-foundation and en-test-audit
+- **Why it matters:** the alias and id grammar `*[!A-Za-z0-9._-]*` admits a leading dash, so `peer_model_claude: --dangerously-skip-permissions` emits `--model --dangerously-skip-permissions` and `peer_model_codex` can do the same with `-m`. The value is read through ensemble-config-get, whose first layer is the reviewed checkout's `.ensemble/config.local.yaml`, gitignored by convention only, so a branch under review can set it. agy parses `--model --version` as the flag, and a CLI that does the same turns the peer's isolation off
+- **Suggested fix:** reject a leading dash in both grammars, as EN34 did for `--agy-model`, and add the two cases to tests/lint/peer-isolation.test.sh
+- **Enforce at:** L2 static
+- **Proposed check:** tests/lint/peer-isolation.test.sh: `ensemble-peer-flags --peer-cmd "claude -p" --model-alias --x` emits the default alias, and `--peer-cmd "codex exec" --codex-model --x` emits no `-m`
+- **Rule key:** peer-model-leading-dash
+- **Logged:** 2026-12-10
+
+### TD54. A stage agent can end its turn while the full suite runs in the background
+
+- **Source:** EN34 build stage, 2026-12-10
+- **Severity:** P2
+- **Confidence:** 8/10
+- **Location:** skills/en-conductor/SKILL.md (Stage agents brief); skills/en-build/SKILL.md (step 10.4)
+- **Why it matters:** The EN34 Build agent started the full suite as a background command and returned "Waiting on the full suite" with no contract fields; its first suite run had already been lost when an earlier turn ended. The conductor then sees a stage with no result and has to resume or fall back.
+- **Suggested fix:** Add one sentence to the conductor stage brief and to en-build step 10.4: run the full suite in the foreground, or wait on a background run before ending the turn; never return while it runs.
+- **Enforce at:** L4 skill
+- **Rule key:** stage-agent-foreground-suite
+- **Logged:** 2026-12-10
 
 ## Resolved
 
@@ -1092,3 +1091,33 @@ inferring its caller from context.
 - **Suggested fix:** Have `/en-plan`'s auto-commit step append the plan's line under `## Active`, and `/en-learn`'s lifecycle flip move it to `## Completed`, both in the generator's existing line format; or make the lint rule advisory for plans under `active/`.
 - **Logged:** 2026-09-27
 - **Seen again:** 2026-11-10, EN28 post-build lint. `ensemble-lint --fix` now regenerates the index (58d1823) and `/en-learn`'s move refreshes it, but `/en-plan`'s promotion still lints `docs/plans/active` only, which never runs `index-coverage.plan-missing`. The rest of the fix is one `bin/ensemble-lint --fix --quiet --scope docs/generated/plan-index.md` at promotion, the way `/en-learn` does it.
+
+### TD48. ~~agy is never the peer for a Claude Code or Codex session~~ RESOLVED 2026-12-10
+
+**Resolved 2026-12-10 by EN34.** `peer_for_claude`, `peer_for_codex` and `peer_for_antigravity` in `~/.ensemble/config.json` replace each host's peer candidate list, and `agy` is a candidate named `antigravity` (D154). Unset keeps D23 and D153. `tests/host-detect/host-detect.test.sh` pins the key on all three hosts.
+
+- **Source:** EN33 plan (out of scope)
+- **Severity:** P3
+- **Confidence:** 8/10
+- **Location:** skills/en-review/scripts/ensemble-detect-host (set_host, PEER_CANDIDATES)
+- **Why it matters:** an operator with agy and only one of claude or codex gets single-agent fallback on that host, though a different model family is installed and could review
+- **Suggested fix:** an opt-in config key that appends agy to the Claude Code and Codex peer candidates, after the other of the pair, keeping D23's order as the default
+- **Enforce at:** L2 static
+- **Proposed check:** tests/host-detect/host-detect.test.sh: with the key set and only claude and agy on PATH, a Claude Code session resolves PEER=agy and PEER_MODE=cross-agent
+- **Rule key:** agy-peer-for-other-hosts
+- **Logged:** 2026-12-09
+
+### TD49. ~~Antigravity agents always run on the session model~~ RESOLVED 2026-12-10
+
+**Resolved 2026-12-10 by EN34.** `agent_model_antigravity_retrieval`, `_evidence` and `_ceiling` take one of the tiers agy accepts (`inherit`, `flash`, `flash_lite`, `pro`), and `./setup` renders the tier into each agent's `model:` (D154). `tests/install/antigravity-plugin.test.sh` and `tests/lint/ensemble-agent-model.test.sh` pin it; `agy plugin validate` 1.5.28 accepts the rendered plugin.
+
+- **Source:** EN33 plan (out of scope)
+- **Severity:** P3
+- **Confidence:** 8/10
+- **Location:** skills/en-review/scripts/ensemble-agent-model (antigravity short-circuit); setup (render_antigravity_agent)
+- **Why it matters:** the tier policy in agent-dispatch.md binds nothing on Antigravity, so a retrieval agent runs on the same model as the ceiling tier and costs as much
+- **Suggested fix:** agent_model_antigravity_<tier> keys mapped onto the model values Antigravity agent frontmatter and invoke_subagent's Model accept (inherit, flash_lite, flash, pro), rendered by setup as it does for Codex
+- **Enforce at:** L2 static
+- **Proposed check:** tests/install/antigravity-plugin.test.sh: with agent_model_antigravity_retrieval set, the rendered repo-fact-lookup carries that model
+- **Rule key:** antigravity-agent-model
+- **Logged:** 2026-12-09

@@ -13,7 +13,8 @@
 #   - Session cache: results are written to ~/.ensemble/host-cache-<host>.env
 #     with a 1-hour TTL, read only after HOST is resolved. The first invocation in a session populates the cache;
 #     subsequent invocations read from it. Bypass with --no-cache or by
-#     setting ENSEMBLE_DETECT_NO_CACHE=true. Invalidate by deleting the file.
+#     setting ENSEMBLE_DETECT_NO_CACHE=true. Invalidate by deleting the file;
+#     a ~/.ensemble/config.json newer than the cache also discards it.
 
 set -u
 
@@ -49,7 +50,9 @@ fi
 # Each host sets HOST_CMD/HOST_FORMAT and PEER_CANDIDATES: the CLIs that may
 # review its work, in preference order, as "<name>" words resolved by
 # peer_triple below. Claude Code and Codex each have one candidate, the other
-# (D23). Antigravity has two, claude then codex (D153).
+# (D23). Antigravity has two, claude then codex (D153). peer_for_<HOST_KEY> in
+# ~/.ensemble/config.json replaces the list (D154); HOST_CLI is the word a host
+# may not name for itself.
 #
 # ANTIGRAVITY_AGENT is checked FIRST. agy sets it to 1 in every shell it spawns
 # and passes the parent environment through, so an agy session launched from a
@@ -63,15 +66,18 @@ fi
 set_host() {  # <claude-code|codex|antigravity>
   HOST="$1"
   case "$1" in
-    claude-code) HOST_CMD="claude -p";  HOST_FORMAT="--output-format json"; PEER_CANDIDATES="codex" ;;
-    codex)       HOST_CMD="codex exec"; HOST_FORMAT="--json";               PEER_CANDIDATES="claude" ;;
-    antigravity) HOST_CMD="agy";        HOST_FORMAT="--output-format json"; PEER_CANDIDATES="claude codex" ;;
+    claude-code) HOST_CMD="claude -p";  HOST_FORMAT="--output-format json"; PEER_CANDIDATES="codex";        HOST_KEY="claude";      HOST_CLI="claude" ;;
+    codex)       HOST_CMD="codex exec"; HOST_FORMAT="--json";               PEER_CANDIDATES="claude";       HOST_KEY="codex";       HOST_CLI="codex" ;;
+    antigravity) HOST_CMD="agy";        HOST_FORMAT="--output-format json"; PEER_CANDIDATES="claude codex"; HOST_KEY="antigravity"; HOST_CLI="agy" ;;
   esac
 }
+# An agy peer is named `antigravity`, so a caller's peer_effort_$PEER read
+# resolves peer_effort_antigravity; the config word stays `agy`, the command.
 peer_triple() {  # <candidate> -> sets CAND_NAME CAND_CMD CAND_FORMAT
   case "$1" in
-    claude) CAND_NAME="claude"; CAND_CMD="claude -p";  CAND_FORMAT="--output-format json" ;;
-    codex)  CAND_NAME="codex";  CAND_CMD="codex exec"; CAND_FORMAT="--json" ;;
+    claude) CAND_NAME="claude";      CAND_CMD="claude -p";  CAND_FORMAT="--output-format json" ;;
+    codex)  CAND_NAME="codex";       CAND_CMD="codex exec"; CAND_FORMAT="--json" ;;
+    agy)    CAND_NAME="antigravity"; CAND_CMD="agy";        CAND_FORMAT="--output-format json" ;;
   esac
 }
 
@@ -102,13 +108,54 @@ else
   fi
 fi
 
+# --- peer_for_<HOST_KEY>: the operator's candidate list (D154) -------------
+# Global file only, like peer_mode_override: en-loop carries this script
+# without ensemble-config-get. No jq, no file, a parse error, null or "" all
+# mean unset. Words outside claude/codex/agy, and the host's own CLI, are
+# dropped with a warning; if nothing survives, the default order stands.
+CONFIG_JSON="$HOME/.ensemble/config.json"
+PEER_SOURCE="default"
+peer_for_words() {
+  local key="peer_for_$HOST_KEY" raw word kept=""
+  command -v jq >/dev/null 2>&1 && [ -f "$CONFIG_JSON" ] || return 0
+  raw=$(jq -r --arg k "$key" '.[$k] // empty' "$CONFIG_JSON" 2>/dev/null) || return 0
+  [ -n "$raw" ] || return 0
+  # Split on whitespace only: `ag*` is a word to reject, never a glob to expand
+  # against whatever the current directory holds.
+  set -f
+  for word in $raw; do
+    case "$word" in
+      claude|codex|agy) ;;
+      *) echo "WARNING: $key: '$word' is not claude, codex or agy; ignored" >&2; continue ;;
+    esac
+    if [ "$word" = "$HOST_CLI" ]; then
+      echo "WARNING: $key: $word cannot review its own host as a cross-agent peer; use peer_mode_override single-agent-only for that" >&2
+      continue
+    fi
+    case " $kept " in *" $word "*) continue ;; esac
+    kept="${kept:+$kept }$word"
+  done
+  set +f
+  if [ -n "$kept" ]; then
+    PEER_CANDIDATES="$kept"
+    PEER_SOURCE="$key"
+  else
+    echo "WARNING: $key names no usable peer; using the default order ($PEER_CANDIDATES)" >&2
+  fi
+}
+peer_for_words
+
 # --- Session cache: read --------------------------------------------------
 # After HOST, never before: a file written by another host's session must not
-# answer for this one. Only the peer probe below is worth caching.
+# answer for this one. Only the peer probe below is worth caching. The cache
+# answers only while it is strictly newer than config.json, so a changed
+# peer_for_<host> or peer_mode_override takes effect at once rather than within
+# the TTL. Strictly: bash 3.2 compares whole seconds, and an edit in the second
+# the cache was written must not be missed; the cost is one re-detection.
 CACHE_FILE="${ENSEMBLE_DETECT_CACHE_FILE:-$HOME/.ensemble/host-cache-$HOST.env}"
 CACHE_TTL_MIN="${ENSEMBLE_DETECT_CACHE_TTL_MIN:-60}"
 
-if [ "$NO_CACHE" != "true" ] && [ -f "$CACHE_FILE" ]; then
+if [ "$NO_CACHE" != "true" ] && [ -f "$CACHE_FILE" ] && [ "$CACHE_FILE" -nt "$CONFIG_JSON" ]; then
   # File mtime is within TTL → emit cached output and exit
   if [ -n "$(find "$CACHE_FILE" -mmin -"$CACHE_TTL_MIN" 2>/dev/null)" ]; then
     cat "$CACHE_FILE"
@@ -119,8 +166,8 @@ fi
 
 # 2. Read user override
 PEER_OVERRIDE="auto"
-if command -v jq >/dev/null 2>&1 && [ -f "$HOME/.ensemble/config.json" ]; then
-  PEER_OVERRIDE=$(jq -r '.peer_mode_override // "auto"' "$HOME/.ensemble/config.json" 2>/dev/null || echo "auto")
+if command -v jq >/dev/null 2>&1 && [ -f "$CONFIG_JSON" ]; then
+  PEER_OVERRIDE=$(jq -r '.peer_mode_override // "auto"' "$CONFIG_JSON" 2>/dev/null || echo "auto")
 fi
 
 # 3. Resolve peer mode
@@ -215,6 +262,7 @@ if [ "$VERBOSE" = "true" ]; then
     echo "Host detection — verbose"
     echo "  Detected HOST: $HOST"
     echo "  Peer candidates: $PEER_CANDIDATES (first on PATH: ${FOUND_PEER:-none})"
+    echo "  Peer candidates source: $PEER_SOURCE"
     echo "  PEER_OVERRIDE: $PEER_OVERRIDE"
     echo "  Resolved PEER_MODE: $PEER_MODE"
   } >&2

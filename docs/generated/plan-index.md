@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-09
-total_entries: 32
+updated: 2026-12-10
+total_entries: 33
 ---
 
 # Plans — index
@@ -48,3 +48,4 @@ _(none)_
 - [`EN31-feature_en-qa-video-evidence.md`](../plans/completed/EN31-feature_en-qa-video-evidence.md) — **EN31** en-qa records a video per verified flow, viewable over the tailnet (shipped 2026-11-12)
 - [`EN32-feature_strategy-section.md`](../plans/completed/EN32-feature_strategy-section.md) — **EN32** Strategy section in the foundation, consumed across skills (shipped 2026-11-24)
 - [`EN33-feature_antigravity-host.md`](../plans/completed/EN33-feature_antigravity-host.md) — **EN33** Antigravity CLI as a third Ensemble host (shipped 2026-12-09)
+- [`EN34-feature_config-peer-and-agy-models.md`](../plans/completed/EN34-feature_config-peer-and-agy-models.md) — **EN34** Choose the review peer and Antigravity models from the config file (shipped 2026-12-10)
