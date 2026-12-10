@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-09
-total_entries: 32
+updated: 2026-12-10
+total_entries: 33
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 32
 
 ## Active
 
-_(none)_
+- [`EN34-feature_config-peer-and-agy-models.md`](../plans/active/EN34-feature_config-peer-and-agy-models.md) — **EN34** Choose the review peer and Antigravity models from the config file (open)
 
 ## Completed
 
