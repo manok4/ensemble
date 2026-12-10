@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-11-24
-total_entries: 31
+updated: 2026-12-09
+total_entries: 32
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 31
 
 ## Active
 
-_(none)_
+- [`EN33-feature_antigravity-host.md`](../plans/active/EN33-feature_antigravity-host.md) — **EN33** Antigravity CLI as a third Ensemble host (open)
 
 ## Completed
 
