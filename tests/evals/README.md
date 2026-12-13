@@ -93,3 +93,39 @@ PROMPT
 ```
 
 It passes when the first child says `NONE` and the control recites the word. A control that says `NONE` means the check proved nothing.
+
+## Comparing workflow revisions
+
+Use [the case manifest](efficiency-cases.json) and [the run ledger](ledger.md) to freeze a clean control before changing a phase. EN36 through EN42 each compare against the last accepted revision. The end-to-end comparison uses the EN35 control and the final accepted revision. Change one thing per comparison.
+
+1. Pick a case and phase from the manifest. Each fixture entry names a required file relative to the repository root. Freeze the fixture at one commit. For behavioral cases take the entire case directory, including the prompt, base, changes and expectations. For a local fixture include its inputs and harness. From the repository root, run `git ls-tree -rz "$fixture_revision" -- "$fixture_path" | shasum -a 256` with all applicable paths. Check the listing is nonempty. Use the same files and digest for both arms. Apply new fixtures to the control too.
+2. Use a fresh scratch checkout for each attempt with the same layout and settings. Preserve the runner's MCP isolation and offline package settings. Use local substitutes for PR effects and test data for browser flows. Check the invocation first with `tests/evals/run-behavioral review-clean --dry-run` or `tests/evals/run-behavioral conductor-ui-runs-qa --dry-run`.
+3. Alternate control first and candidate first. Use the same repeat number on each side. Keep interruptions and failures. Use a new repeat for a retry. Collect at least three complete pairs before comparing. Keep stage measurements separate from route measurements.
+4. Store inputs in a fresh directory under `tests/evals/results/SET/TRIAL/`, outside the scratch checkout. Run `tests/evals/record-efficiency tests/evals/results/SET/TRIAL` once per attempt. It appends one schema 1 row to `SET/attempts.jsonl`. A validation error exits 2 without appending. Keep raw evidence local. Publish only dated aggregates and revision IDs in the ledger.
+
+### Trial inputs
+
+Supply `metadata.json` with exactly these fields. Use the full tested commit or tree hash for `revision`. The operator records the revision and fixture digest because the recorder runs outside the tested checkout.
+
+| Field | Values |
+|---|---|
+| phase, case | A combination in the manifest |
+| scope, arm | `stage` or `route`, and `control` or `candidate` |
+| revision, fixture_sha256 | Full lowercase Git hash and 64 lowercase hex digits |
+| host, model | `codex`, `claude`, `antigravity` or `agy`, and a model ID of up to 80 letters, digits, dots, underscores or hyphens starting with a letter or digit |
+| effort, cache | `default`, `low`, `medium`, `high` or `xhigh`, and `cold`, `warm` or `unknown` |
+| route_mode | `auto`, `direct`, `fix`, `plan` or `resume` |
+| review_mode | Observed `full`, `focused`, `fallback` or null |
+| repeat, status | Positive integer and `passed`, `failed`, `stopped` or `unavailable` |
+
+The pairing key includes phase, case, scope, host, derived peer provider, model, effort, route_mode, cache, fixture_sha256 and repeat. Each key allows one record per arm. A change to revision or observed review mode cannot disguise a duplicate.
+
+| Evidence | How to collect it |
+|---|---|
+| `rollup.jsonl` | Point `ENSEMBLE_ANALYTICS_DIR` at a fresh directory. Copy the isolated EN35 rollup for one root and its descendants. Root seconds already include child work. Watch seconds sum reported waits separately. A missing child makes the attempt unavailable. Use one peer provider per attempt. Count successful and degraded peer passes. Ignore `off` decisions. No active peers gives `none`, and an unrecognized provider gives `unknown` and disqualifies the comparison. Mixed providers give `mixed` and always set the status to `unavailable` while retaining the timings. Only complete peer reports contribute tokens to `peer_input` and `cache_read`. Keep them separate. |
+| `dispatch.jsonl` | Write one `{"kind":"dispatch"}` for each observed call to a reviewer or stage agent. |
+| `commands.jsonl` | Write one object with `suite` and `tree` for each full invocation. Use the same suite ID across stages and the full Git tree hash of the tested files. Every repeat of a suite on the same tree adds one duplicate. |
+| `host.json` | Optional observed `host_input` tokens, `compactions` count and `read_bytes` from measured reads. Never estimate tokens from bytes. |
+| `grades.json` | Supply `gates` as booleans from the grader or manual inspection. Record adjudicated `false_positives` and `unread_files` as counts. Keep paths and explanations in local evidence. |
+
+Omit unobserved streams. An observed empty dispatch or command file means zero. Counts are nonnegative integers or null. Missing counters stay null. A passed attempt becomes unavailable without a rollup, fixture or required gate, and fails if any gate is false. Otherwise a stopped or failed attempt keeps its status and observed timings. Remove a case's `pending` flag only when the named fixture covers that scenario. A false gate remains visible regardless of status. No prompts, raw comments, paths or provider responses belong in the ledger.

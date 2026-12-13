@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN43
 title: Decide which workflow changes earn their cost
-status: draft
+status: in_progress
 location: active
 created: 2026-12-13
 shipped:
@@ -15,7 +15,7 @@ resolves: []
 peer_review_verdict: revise
 peer_review_iterations: 2
 peer_review_last_run: 2026-12-13
-peer_review_plan_hash:
+peer_review_plan_hash: 30dc8dd5fbe52ecff01afdc475ccf4fec2e41add998614de31485d67ee7ac0ec
 peer_review_resolutions:
   - finding_id: 1-1
     iteration: 1

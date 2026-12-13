@@ -71,3 +71,14 @@ One row per real run that set a baseline or changed a decision. Rates, not singl
 | 2026-11-24 | `/en-sweep` step 8c (manual, headless Opus, 2 scratch repos, step scoped to §G) | n/a | 3 | n/a | n/a | EN32 U8. ST1 claims 3 commands, `bin/` has 4: the first sweep filed one `strategy-drift-st1` entry naming the line and `cmd4`; the second called `ensemble-td-append`, got exit 4 and filed nothing; `docs/foundation.md` unchanged both times. A repo whose ST1 says 4 filed nothing. The step was run alone: a full sweep opens PRs. |
 | 2026-12-04 | conductor-split | (fix) | 2 | n/a | n/a | Baseline. Pass: the conductor routed fix, `/en-fix` returned `en-fix: split` at triage with no edit, and the report named each concern as its own `/en-conductor` command. Review found the first judge would also pass a conductor that split the request itself, so a second judge now requires the `en-fix: split` line; rerun against both: pass. 41s, 42s. |
 | 2026-12-04 | conductor-decision-redispatch | (fix) | 3 | n/a | n/a | First two designs failed the judge, each for the case's fault. With the ambiguity in the request (two people wanting different error messages), the conductor settled it at routing and `/en-fix` never returned `needs-decision`. With a test pinning text that support's macros match, the conductor read an external contract and took the plan route, which is correct. The redispatch path needs a question routing cannot see: the final design asks for uppercase units while a test rejects them "so a capital M is never read as months". Pass: `/en-fix` returned `needs-decision`, the conductor decided it unasked, named the alternative, redispatched with `--decision`, and ended `en-fix: ready`; the test went red on revert and green on the fix. 143s, 329s, 166s. |
+
+## Workflow efficiency controls
+
+On 2026-12-13, EN43 U1 froze the merged EN35 control for EN36 and the end-to-end comparison at `5f2278d4eb373f3eba8483d83a5b3f7cebc6f7a9`, tree `e39ac2fca0a99abcca879fbe1ceecb68b3d528e4`. Both fixtures use that revision. The [protocol](README.md#comparing-workflow-revisions) defines the SHA256 input.
+
+| Fixture under tests/evals/behavioral | SHA256 | Dry run |
+|---|---|---|
+| conductor-ui-runs-qa | `c2e9dc1b5832a3d650efb43014f0de5e1385f8b452eb136ebfaef38f5c588089` | Resolved the UI plan with shipping disabled |
+| review-clean | `02040d1714b4918192fc8d94013c98044cefcd49af93ee9a006be2848cdff122` | Resolved the clean review in peer mode |
+
+Two cases resolved. Zero model calls and zero measured pairs. The dry runs check fixture selection only. QA savings remain unknown until EN36 counts full suite invocations on the same fixtures in both arms.

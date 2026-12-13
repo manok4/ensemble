@@ -1,0 +1,22 @@
+{
+  "ui": {"phases":["EN36","end-to-end"], "fixture":"tests/evals/behavioral/conductor-ui-runs-qa/expect.json", "gates":["ui","reuse"]},
+  "backend": {"phases":["EN36","end-to-end"], "fixture":"tests/evals/behavioral/conductor-backend-skips-qa/expect.json", "gates":["ui","reuse"]},
+  "stale-qa": {"phases":["EN36"], "fixture":"tests/verification-receipt/qa-reuse.test.sh", "gates":["ui","reuse"]},
+  "direct-improvement": {"phases":["EN37","end-to-end"], "fixture":"tests/evals/behavioral/plan-cli-additive/expect.json", "gates":["coverage"]},
+  "small-bug": {"phases":["EN37","end-to-end"], "fixture":"tests/evals/behavioral/fix-plain/expect.json", "gates":["independent_review","clean"]},
+  "route-reads": {"phases":["EN37"], "fixture":"tests/evals/route-reads.json", "gates":["coverage"]},
+  "quick-review": {"phases":["EN37"], "fixture":"tests/evals/behavioral/review-tier-quick/expect.json", "gates":["seeded_findings","independent_review"]},
+  "risk-override": {"phases":["EN37","EN38","end-to-end"], "fixture":"tests/evals/behavioral/fix-risk-override/expect.json", "gates":["approvals","independent_review"]},
+  "migration": {"phases":["EN38","end-to-end"], "fixture":"tests/evals/behavioral/plan-column-rename/expect.json", "gates":["approvals","coverage"]},
+  "interrupted-build": {"phases":["EN38"], "pending":true, "fixture":"tests/en-conductor/ensemble-conductor-trail.test.sh", "gates":["approvals","side_effects","reuse"]},
+  "interrupted-ship": {"phases":["EN38"], "pending":true, "fixture":"tests/en-conductor/ensemble-conductor-trail.test.sh", "gates":["approvals","trust","side_effects"]},
+  "planned-multi-file": {"phases":["EN39","end-to-end"], "fixture":"tests/evals/behavioral/plan-idempotent-endpoint/expect.json", "gates":["coverage","approvals"]},
+  "stage-handoff": {"phases":["EN39"], "fixture":"tests/en-conductor/stage-handoff.test.sh", "gates":["coverage","trust"]},
+  "research-reuse": {"phases":["EN39"], "fixture":"tests/lint/plan-research-reuse.test.sh", "gates":["reuse","coverage"]},
+  "review-clean": {"phases":["EN37","EN40","end-to-end"], "fixture":"tests/evals/behavioral/review-clean/expect.json", "gates":["clean","independent_review"]},
+  "review-seeded": {"phases":["EN40","end-to-end"], "fixture":"tests/evals/behavioral/review-logic/expect.json", "gates":["seeded_findings","independent_review"]},
+  "review-focused": {"phases":["EN40"], "fixture":"tests/evals/behavioral/review-focused/expect.json", "gates":["seeded_findings","coverage","independent_review"]},
+  "repeated-patch": {"phases":["EN40"], "fixture":"tests/evals/repeated-patch", "gates":["coverage"]},
+  "simplification": {"phases":["EN41"], "fixture":"tests/evals/simplify-cases.json", "gates":["seeded_findings","clean","independent_review"]},
+  "edited-pr-comment": {"phases":["EN42"], "fixture":"tests/en-resolve-pr/feedback-race.test.sh", "gates":["trust","approvals","side_effects"]}
+}

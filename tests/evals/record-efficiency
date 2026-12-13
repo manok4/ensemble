@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Append one offline EN43 observation. Never persist raw evidence."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+PAIR = "phase case scope host provider model effort route_mode cache fixture_sha256 repeat".split()
+KEY = PAIR + ["arm"]
+META = (set(KEY) - {"provider"}) | {"revision", "review_mode", "status"}
+HOST = {"host_input", "compactions", "read_bytes"}
+GRADES = {"false_positives", "unread_files"}
+GATES = set("seeded_findings approvals trust ui independent_review coverage reuse side_effects clean".split())
+PROVIDERS = ("claude", "codex", "antigravity", "agy")
+HASH = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
+
+
+def require(ok, message="invalid evidence"):
+    if not ok:
+        raise ValueError(message)
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate JSON field")
+    return obj
+
+
+def decode(text):
+    obj = json.loads(text, object_pairs_hook=unique)
+    require(isinstance(obj, dict), "expected a JSON object")
+    return obj
+
+
+def read(path):
+    return decode(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def rows(path):
+    if not path.exists():
+        return None
+    with path.open(encoding="utf-8") as stream:
+        return [decode(line) for line in stream]
+
+
+def count(value):
+    require(value is None or (type(value) is int and value >= 0), "invalid counter")
+    return value
+
+
+def metadata(trial):
+    data = read(trial / "metadata.json")
+    require(set(data) == META, "invalid metadata fields")
+    cases = read(HERE / "efficiency-cases.json")
+    case = cases.get(data["case"])
+    require(case and data["phase"] in case["phases"], "unknown case or phase")
+    require(data["arm"] in ("control", "candidate"))
+    require(data["scope"] in ("stage", "route"))
+    require(data["status"] in ("passed", "failed", "stopped", "unavailable"))
+    require(data["host"] in PROVIDERS)
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}", data["model"]))
+    require(data["effort"] in ("low", "medium", "high", "xhigh", "default"))
+    require(data["route_mode"] in ("fix", "plan", "direct", "resume", "auto"))
+    require(data["review_mode"] in ("full", "focused", "fallback", None))
+    require(data["cache"] in ("cold", "warm", "unknown"))
+    require(re.fullmatch(HASH, data["revision"]), "expected full revision")
+    require(re.fullmatch(r"[0-9a-f]{64}", data["fixture_sha256"]))
+    require(count(data["repeat"]), "repeat starts at one")
+    return data, case
+
+
+def workflow(runs):
+    """Resolve the EN35 (skill, run_id) graph independently of finish order."""
+    by_id = {}
+    for run in runs:
+        require(run["schema"] == 1 and run["skill"] and run["run_id"])
+        key = (run["skill"], run["run_id"])
+        require(key not in by_id, "duplicate run")
+        by_id[key] = run
+    roots = [r for r in runs if r.get("parent_run_id") is None]
+    require(len(roots) == 1, "expected one root")
+    children = {key: [] for key in by_id}
+    for run in runs:
+        if run is roots[0]:
+            continue
+        parent = (run["parent_skill"], run["parent_run_id"])
+        require(parent in by_id, "unlinked run")
+        children[parent].append(run)
+    pending = [roots[0]]
+    seen = 0
+    complete = True
+    while pending:
+        run = pending.pop()
+        seen += 1
+        linked = children[run["skill"], run["run_id"]]
+        pending.extend(linked)
+        counts = run.get("counts", {})
+        if counts.get("child", len(linked)) != len(linked):
+            complete = False
+    require(seen == len(runs), "disconnected run")
+    return count(roots[0].get("duration_s")), complete
+
+
+def measure(runs, counters):
+    counters.update(root_seconds=None, watch_seconds=None, peer_input=None, cache_read=None)
+    if not runs:
+        return "none", False
+    counters["root_seconds"], linked = workflow(runs)
+    peers, waits = [], []
+    peer_ok = watch_ok = linked
+    for run in runs:
+        detail = run.get("detail", {})
+        counts = run.get("counts", {})
+        events, times = detail.get("peer"), detail.get("watch_seconds")
+        if events is None or counts.get("peer", len(events)) != len(events):
+            peer_ok = False
+        if times is None or counts.get("watch", len(times)) != len(times):
+            watch_ok = False
+        for event in events or []:
+            if event.get("decision") != "off":
+                peers.append(event)
+        waits.extend(count(t) for t in times or [])
+    if watch_ok and None not in waits:
+        counters["watch_seconds"] = sum(waits)
+    providers = {event.get("peer") for event in peers}
+    if not providers.issubset(PROVIDERS):
+        return "unknown", False
+    if len(providers) > 1:
+        return "mixed", False
+    inputs = [count(p.get("tokens_in")) for p in peers]
+    reads = [count(p.get("cached_input_tokens")) for p in peers]
+    if peers and peer_ok and None not in inputs + reads:
+        counters.update(peer_input=sum(inputs), cache_read=sum(reads))
+    return next(iter(providers), "none"), linked
+
+
+def record(trial):
+    row, case = metadata(trial)
+    host, grades = read(trial / "host.json"), read(trial / "grades.json")
+    require(host.keys() <= HOST and grades.keys() <= GRADES | {"gates"}, "invalid evidence keys")
+    gates = grades.get("gates", {})
+    require(gates.keys() <= GATES and all(type(v) is bool for v in gates.values()))
+    counters = {key: count(host.get(key)) for key in HOST}
+    counters.update({key: count(grades.get(key)) for key in GRADES})
+    provider, complete = measure(rows(trial / "rollup.jsonl"), counters)
+    dispatch = rows(trial / "dispatch.jsonl")
+    commands = rows(trial / "commands.jsonl")
+    counters.update(calls=None, duplicate_suites=None)
+    if dispatch is not None:
+        require(all(d == {"kind": "dispatch"} for d in dispatch), "invalid dispatch")
+        counters["calls"] = len(dispatch)
+    if commands is not None:
+        seen = set()
+        for cmd in commands:
+            require(cmd.keys() == {"suite", "tree"} and re.fullmatch(HASH, cmd["tree"]))
+            require(re.fullmatch(r"[A-Za-z0-9_.:-]+", cmd["suite"]))
+            seen.add((cmd["suite"], cmd["tree"]))
+        counters["duplicate_suites"] = len(commands) - len(seen)
+
+    available = (complete and not case.get("pending") and (ROOT / case["fixture"]).is_file()
+                 and gates.keys() >= set(case["gates"]))
+    if provider == "mixed":
+        row["status"] = "unavailable"
+    if row["status"] == "passed":
+        if not all(gates.values()):
+            row["status"] = "failed"
+        elif not available:
+            row["status"] = "unavailable"
+    return dict(row, schema=1, provider=provider, gates=gates, counters=counters)
+
+
+def append(path, row):
+    # Two arms may finish at once. Check uniqueness under the same lock as the append.
+    fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a+", encoding="utf-8") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        stream.seek(0)
+        for line in stream:
+            require(line.endswith("\n"), "incomplete ledger")
+            old = decode(line)
+            require(any(old[k] != row[k] for k in KEY), "duplicate attempt")
+        stream.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        require(len(sys.argv) == 2, "usage: record-efficiency TRIAL_DIR")
+        directory = Path(sys.argv[1]).resolve(strict=True)
+        require(HERE / "results" in directory.parent.parents, "expected results/SET/TRIAL")
+        append(directory.parent / "attempts.jsonl", record(directory))
+    except (ValueError, OSError, TypeError, KeyError, AttributeError) as error:
+        # Parser errors can include raw inputs. Print only our validation messages.
+        print("record-efficiency:", str(error) if type(error) is ValueError else "invalid trial or ledger",
+              file=sys.stderr)
+        sys.exit(2)
