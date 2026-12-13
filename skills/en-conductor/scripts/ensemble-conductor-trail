@@ -124,6 +124,9 @@ cmd_log() {
     case "$3" in ok|skipped|failed) ;; *) die 2 "a stage row's what is ok, skipped or failed: $3" ;; esac
   fi
   require_open
+  if [ "$1:$3" = decision:started ]; then
+    [ "$TRAIL" = "$DIR/$4.tsv" ] || die 3 "run-mismatch"
+  fi
   row "$TRAIL" "$1" "$2" "$3" "$4"
   case "$1:$2:$3" in stage:*|decision:*:redispatch|decision:*:fallback|decision:route:plan) close_stale_runs ;; esac
 }
@@ -155,7 +158,7 @@ record_metrics() { # <state> <stage>: fire-and-forget, like every metrics call
     $2 == "start" { route = $3 }
     $2 == "resume" { split("", stages); decisions = 0; questions = 0; redispatches = 0; fix = "" }
     $2 == "decision" && $3 == "route" && $6 == "plan" { route = "plan" }
-    $2 == "decision" && ($3 != "route" || $6 == "plan") { decisions++ }
+    $2 == "decision" && $6 != "started" && ($3 != "route" || $6 == "plan") { decisions++ }
     $2 == "decision" && $3 == "fix" && $6 == "redispatch" { redispatches++ }
     $2 == "question" { questions++ }
     $2 == "stage" { stages[$3] = $6 }
@@ -278,6 +281,8 @@ def git(*args, absent=False):
 
 def default_base(remotes):
     # Prefer a declared remote HEAD. A local checkout may have no tracking refs.
+    if len(remotes) > 1 and "origin" not in remotes:
+        sys.exit("ensemble-conductor-trail: ambiguous default remote")
     remote = "origin" if "origin" in remotes else next(iter(remotes), None)
     if remote:
         ref = git("symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD", absent=True)
@@ -291,7 +296,7 @@ def default_base(remotes):
     sys.exit("ensemble-conductor-trail: cannot determine default branch")
 
 
-def guard(anchor, stage, saved, recovering):
+def guard(anchor, stage, saved, recovering, start_head):
     branch = git("symbolic-ref", "--short", "-q", "HEAD", absent=True)
     head = git("rev-parse", "--verify", "HEAD^{commit}")
     dirty = git("status", "--porcelain", "--untracked-files=no")
@@ -300,7 +305,10 @@ def guard(anchor, stage, saved, recovering):
         saved.add("local_only")
     result["options"] = [flag for flag in flags if flag in saved]
     require(branch, "detached")
-    require(not dirty, "dirty")
+    # A successful standalone document stage can leave its own output unstaged.
+    # Its fresh terminal report dispatches nothing. All resumes still require clean Git.
+    document_done = stage is None and result["route"] in ("brainstorm", "foundation")
+    require(not dirty or (document_done and not recovering), "dirty")
     if anchor:
         done, old_branch, old_head = anchor
         require(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", old_head), "invalid-head")
@@ -310,18 +318,22 @@ def guard(anchor, stage, saved, recovering):
         else:
             require((branch, head) == (old_branch, old_head), "changed-head")
     if stage == "fix" and recovering:
+        require(head == start_head, "committed-fix")
         base = default_base(remotes)
         require(git("merge-base", "--is-ancestor", head, base, absent=True) is not None,
                 "committed-fix")
 
 
-def decide():
-    rows = read_rows()
+def fold(rows):
+    # Only a matching result or explicit continuation closes a dispatch marker.
+    # Older trails have no markers, so completed stage rows also stand alone.
     first = next(rows, None)
     require(first and first[0] == "start" and first[1] in routes, "invalid-start")
     route = result["route"] = first[1]
     remaining = list(routes[route])
-    raw = anchor = blocked = None
+    raw = anchor = blocked = retry = None
+    fallbacks = set()
+    fix_retries = 0
     rerouted = stopped = resumed = legacy_local = False
     for event, stage, branch, head, what, why in rows:
         if event == "resume":
@@ -348,7 +360,21 @@ def decide():
             require(remaining == ["fix"])
             route = result["route"] = "plan"
             remaining = list(routes[route])
-            rerouted, blocked = True, None
+            rerouted, blocked, retry = True, None, None
+            continue
+        if event == "decision" and what in ("fallback", "redispatch"):
+            require(remaining and stage == remaining[0] and blocked != "failed")
+            result["stage"] = stage
+            require(why.strip() not in ("", "-"), "missing-evidence")
+            if what == "fallback":
+                require(stage not in fallbacks, "fallback-limit")
+                fallbacks.add(stage)
+            else:
+                require(stage in ("build", "fix"))
+                if stage == "fix":
+                    fix_retries += 1
+                    require(fix_retries <= 2, "redispatch-limit")
+            blocked, retry = None, what
             continue
         if event == "question" or (event == "decision" and what != "started"):
             require(stage in checks or stage in routes or stage == "route", "invalid-stage")
@@ -361,7 +387,7 @@ def decide():
         require(remaining and stage == remaining[0])
         if event == "decision":
             require(why == path.stem, "run-mismatch")
-            blocked = "interrupted"
+            blocked, retry = "interrupted", None
             continue
         require(event == "stage" and what in ("ok", "skipped", "failed"), "invalid-row")
         if what == "failed":
@@ -373,7 +399,7 @@ def decide():
         if stage == "plan":
             result["plan_source"] = why
         anchor = stage, branch, head
-        blocked = None
+        blocked = retry = None
         remaining.pop(0)
 
     require(raw is not None, "missing-options")
@@ -382,10 +408,17 @@ def decide():
         saved.add("local_only")
     stage = remaining[0] if remaining else None
     result["stage"] = stage
-    guard(anchor, stage, saved, resume or resumed)
-    require(resume or not stopped, "stopped")
+    return saved, anchor, first[3], resumed, "stopped" if stopped else blocked, retry
+
+
+def decide():
+    saved, anchor, start_head, resumed, blocked, retry = fold(read_rows())
+    stage = result["stage"]
+    guard(anchor, stage, saved, resume or resumed, start_head)
     require(resume or not blocked, blocked)
     local = "local_only" in saved or "--no-ship" in saved
+    if stage == "ship" and (blocked or retry) and local:
+        raise ValueError("unconfirmed-ship")
     if stage in ("learn", "ship") and local:
         result.update(action="finish", stage=None, reason="shipping-disabled")
     elif stage is None:
@@ -394,7 +427,7 @@ def decide():
         required = [checks.get(stage, "stage_result")]
         if stage in ("ship", "fix") and not local and "remote_present" not in saved:
             required.append("confirm_remote")
-        result.update(action="check", requires=required, reason=blocked or "pending")
+        result.update(action="check", requires=required, reason=retry or blocked or "pending")
 
 
 try:

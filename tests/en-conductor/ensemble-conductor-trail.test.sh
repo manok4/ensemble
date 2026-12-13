@@ -48,6 +48,8 @@ AN="$SCRATCH/analytics"
   bash "$T" log decision route local_only 'true' >/dev/null
   bash "$T" log question fix 'q?' 'a' >/dev/null
   bash "$T" log decision route plan 'risk surface' >/dev/null
+  path=$(bash "$T" latest)
+  bash "$T" log decision plan started "$(basename "$path" .tsv)"
   bash "$T" log decision plan peer 'accepted' >/dev/null
   bash "$T" log stage plan ok 'plan.md' >/dev/null
   bash "$T" log stage qa skipped 'needs_browser false' >/dev/null
@@ -62,7 +64,7 @@ assert_eq "ship"    "$(c .stage)"        "the stage it ended at is recorded"
 assert_eq "ok"      "$(c .stages.plan)"  "each stage's result is recorded"
 assert_eq "ok"      "$(c .stages.qa)"    "a stage's last row wins"
 assert_eq "1"       "$(c .questions)"    "questions are counted"
-assert_eq "2"       "$(c .decisions)"    "real decisions are counted, route bookkeeping is not"
+assert_eq "2"       "$(c .decisions)"    "real decisions exclude route and dispatch bookkeeping"
 case "$ROLL" in
   *do-not-store*) fail "the rollup must not hold the request or the reason" "$ROLL" ;;
   *) pass "the rollup holds neither the request nor the reason" ;;
@@ -559,5 +561,14 @@ EOF_GIT
 chmod +x "$SCRATCH/no-status/git"
 assert_eq 1 "$(rc_of env PATH="$SCRATCH/no-status:$PATH" bash "$T" next --json --resume)" 'an unreadable Git fact exits 1'
 cmp -s "$SCRATCH/pre-failure" "$run" && pass 'Git failure leaves trail intact' || fail 'Git failure changed trail'
+
+before_ship remote_present
+trail log decision ship started "$id"
+git remote remove origin
+decision '.action=="stop" and .reason=="unconfirmed-ship"' 'remote loss cannot certify a possible push' --resume
+begin fix local_only
+trail log decision fix started "$id"
+commit_change local
+decision '.action=="stop" and .reason=="committed-fix"' 'a commit on local main also blocks Fix recovery' --resume
 
 report
