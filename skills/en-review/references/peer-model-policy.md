@@ -28,12 +28,12 @@ An **ordered first-match cascade**. `high` is evaluated first, so a change that 
 
 | Order | Layer | How |
 |---|---|---|
-| 1 | `--effort <low\|medium\|high\|xhigh>` flag | Parsed by `/en-review` |
+| 1 | `--effort <low\|medium\|high\|xhigh>` flag | Passed through by `/en-review` |
 | 2 | `<repo>/.ensemble/config.local.yaml` | Via `$SKILL_DIR/scripts/ensemble-config-get` |
 | 3 | `~/.ensemble/config.json` | Via `$SKILL_DIR/scripts/ensemble-config-get` |
 | 4 | The ladder in (a) | Default |
 
-First hit wins. Layers 2 and 3 are read through `$SKILL_DIR/scripts/ensemble-config-get`, which owns the repo-then-global cascade so there is one implementation of layering rather than one per consumer.
+First hit wins. After the final risk check, `ensemble-review-peer-options` selects the active peer with `ensemble-detect-host`, reads its settings through `ensemble-config-get` and passes the result to `ensemble-peer-flags`. Only the selected peer's keys apply. A Claude fallback uses the Claude keys. Invocation still owns any degradation reason.
 
 **`$SKILL_DIR/scripts/ensemble-peer-flags` never reads config.** It is a pure translator: tier and alias in, CLI syntax out. Precedence therefore exists in exactly one place and is testable there.
 

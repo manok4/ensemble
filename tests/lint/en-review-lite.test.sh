@@ -12,6 +12,13 @@ EN_REVIEW="$REPO_ROOT/skills/en-review/SKILL.md"
 # which arrived through a peer-brief citation rather than anything en-build ran.
 PERSONA="$REPO_ROOT/skills/en-review/references/persona-dispatch.md"
 
+resolve=$(sed -n '/^7b\./,/^7c\./p' "$EN_REVIEW")
+assert_contains "$resolve" '`high` first' "evaluate risk before quick"
+assert_contains "$resolve" '--inferred "$inferred_effort"' "pass the effort level independently of review depth"
+assert_contains "$resolve" '--effort' "forward an explicit effort after classification"
+assert_contains "$resolve" 'RESOLVED_EFFORT' "record the effective tier"
+assert_eq 1 "$(grep -c 'ensemble-review-peer-options' "$EN_REVIEW")" "only one peer options call"
+
 # --- flag documented ---
 if grep -qF -- "--lite" "$EN_REVIEW"; then
   pass "--lite documented in en-review"

@@ -151,7 +151,10 @@ has "$POLICY" "agent_model_claude_ceiling"  "policy routes the personas through 
 has "$POLICY" "peer_model_codex"  "policy documents the codex model key"
 hasnt "$SKILL" 'review_host_model_alias' "en-review no longer reads a review-only host key (D104)"
 has "$SKILL"  "ensemble-agent-model --agent dimension-reviewer" "en-review resolves its personas through the shared resolver"
-has "$SKILL"  "--model-alias <peer_model_claude> --codex-model <peer_model_codex> --agy-model <peer_model_antigravity>" "en-review forwards every peer model it read to ensemble-peer-flags (peer finding 1-1: it was read and never passed; D154 adds agy)"
+OPTIONS="$REPO_ROOT/skills/en-review/scripts/ensemble-review-peer-options"
+for model in '--model-alias' '--codex-model' '--agy-model'; do
+  has "$OPTIONS" "$model" "forward $model to ensemble-peer-flags"
+done
 has "$REPORT" "host_model"               "the envelope carries host_model"
 grep -qE '^effort: high$' "$REPO_ROOT/skills/en-review/agents/dimension-reviewer.md" \
   && pass "dimension-reviewer declares its effort" || fail "dimension-reviewer must declare effort: high (D100)"
@@ -524,9 +527,11 @@ has "$SKILL" "report-only-mode" "report-only carve-out has a recorded reason"
 has "$SKILL" "single-agent-fallback" "single-agent-fallback carve-out documented"
 has "$SKILL" "recursion-guard" "recursion guard still resolves a reason"
 has "$SKILL" "ensemble-peer-invoke" "step 9 delegates invocation to the helper"
-has "$SKILL" "ensemble-config-get" "step 2b delegates config layering"
-has "$SKILL" "ensemble-peer-flags" "step 9 delegates CLI syntax"
-has "$SKILL" "SOLE resolver" "en-review declares itself the sole resolver"
+has "$OPTIONS" "ensemble-config-get" "the resolver delegates config layering"
+has "$OPTIONS" "ensemble-peer-flags" "the resolver delegates CLI syntax"
+has "$SKILL" 'ensemble-review-peer-options" --inferred' "step 7b delegates resolution"
+hasnt "$SKILL" 'ensemble-peer-flags' "the entry never resolves a second time"
+
 
 # The D38 CI posture: report-only must never default a peer on. Self-test the
 # guard against a synthetic regression and the real (correct) wording.
