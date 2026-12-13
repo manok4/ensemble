@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""ensemble-metrics: three named reports over the per-repo analytics rollup.
-
-Three questions, three reports, and no generic query tool. A query language
-would need a schema anyone could hold in their head; these three are the
-questions the data was collected to answer, and each one encodes how to read
-its own numbers.
+"""ensemble-metrics: named reports over the per-repo analytics rollup.
 
   --peer-value   does the peer find things the host does not?
   --time         what does a run of each skill cost?
   --selection    did test selection actually narrow anything?
+
+  --efficiency   skill duration and per-provider peer usage
+  --workflow     root duration, child coverage and linked peer usage
+  --review-value applied findings by source, severity, mode and tier
+  --verification receipt hits, misses, checks and selection coverage
+
+The four baseline reports exclude tagged test runs. Unknown counters are
+excluded from distributions. Peer usage does not include host session tokens.
 
 Reads ~/.ensemble/analytics/<repo>.jsonl AND <repo>.jsonl.1 together, because
 rotation moves history into .1 and a report that read one file would silently
@@ -21,6 +24,8 @@ question it is for. The per-run rows and the histogram are the answer; there is
 no --peer-value-summary and there should not be.
 """
 
+from collections import Counter, defaultdict
+from datetime import datetime
 import json
 import math
 import os
@@ -172,11 +177,270 @@ def report_selection(rows):
             "runs": sum(t["runs"] for t in out)}
 
 
+def count(value):
+    return type(value) is int and value >= 0
+
+
+def distribution(values):
+    sample = sorted(v for v in values if count(v))
+    return {"n": len(sample), "median": median(sample), "p90": quantile(sample, 0.9),
+            "total": sum(sample) if sample else None}
+
+
+def detail(row):
+    return row["detail"] if isinstance(row.get("detail"), dict) else {}
+
+
+def events(row, key):
+    values = detail(row).get(key)
+    return values if isinstance(values, list) else []
+
+
+def report_efficiency(rows):
+    by_skill = defaultdict(list)
+    by_peer = defaultdict(list)
+    for r in rows:
+        skill = r.get("skill") or "unknown"
+        by_skill[skill].append(r)
+        for p in events(r, "peer"):
+            if isinstance(p, dict):
+                by_peer[skill, p.get("peer") or "unknown"].append(p)
+    skills = []
+    for skill, group in sorted(by_skill.items()):
+        builds = [p for r in group for p in events(r, "prompts") if isinstance(p, dict)]
+        skills.append({
+            "skill": skill, "runs": len(group),
+            "duration_s": distribution(r.get("duration_s") for r in group),
+            "dispatches": distribution(r["counts"].get("dispatch", 0) for r in group
+                                       if isinstance(r.get("counts"), dict)),
+            "prompt_builds": len(builds),
+            **{k: distribution(p.get(k) for p in builds)
+               for k in ("brief_bytes", "plan_bytes", "patch_bytes", "omitted_files")},
+            **{k: distribution(s for r in group for s in events(r, k))
+               for k in ("verify_seconds", "suite_seconds", "watch_seconds")},
+        })
+    peers = []
+    for (skill, peer), group in sorted(by_peer.items()):
+        peers.append({"skill": skill, "peer": peer, "events": len(group),
+                      **{k: distribution(p.get(k) for p in group)
+                         for k in ("tokens_in", "cached_input_tokens", "tokens_out",
+                                   "elapsed_s", "turns", "tool_calls", "prompt_bytes")}})
+    return {"report": "efficiency", "runs": len(rows), "skills": skills, "peers": peers}
+
+
+def interval(row):
+    try:
+        start, end = (datetime.strptime(row[k], "%Y-%m-%dT%H:%M:%SZ")
+                      for k in ("started_at", "ended_at"))
+    except (ValueError, TypeError, KeyError):
+        return None
+    return (start, end) if end >= start else None
+
+
+def child_coverage(parent, children):
+    window = interval(parent)
+    timed = [span for span in children if span is not None]
+    if not window or (children and not timed):
+        return None
+    cursor, end = window
+    seconds = 0
+    for left, right in sorted(timed):
+        # Clip to the parent, then count only the part beyond previous children.
+        seconds += max(0, int((min(right, end) - max(cursor, left)).total_seconds()))
+        cursor = max(cursor, right)
+    return seconds
+
+
+def report_workflow(rows):
+    by_id, children = defaultdict(list), defaultdict(list)
+    for i, row in enumerate(rows):
+        by_id[row["run_id"]].append(i)
+    missing = ambiguous = untimed = 0
+    for i, row in enumerate(rows):
+        parent = row.get("parent_run_id")
+        if not parent:
+            continue
+        candidates = by_id.get(parent, [])
+        if row.get("parent_skill"):
+            candidates = [j for j in candidates if rows[j].get("skill") == row["parent_skill"]]
+        if not candidates:
+            missing += 1
+        elif len(candidates) != 1 or candidates[0] == i:
+            ambiguous += 1
+        else:
+            children[candidates[0]].append(i)
+            untimed += interval(row) is None
+
+    workflows = []
+    routes = defaultdict(list)
+    for i, root in enumerate(rows):
+        if root.get("parent_run_id"):
+            continue
+        # Parent wall time includes child work. Sum only observed peer usage,
+        # grouped by provider, over all uniquely linked descendants.
+        pending = [i]
+        usage = defaultdict(list)
+        while pending:
+            j = pending.pop()
+            pending.extend(children[j])
+            for p in events(rows[j], "peer"):
+                if isinstance(p, dict):
+                    usage[p.get("peer") or "unknown"].append(p)
+        info = detail(root).get("conductor") or {}
+        route = info.get("route") or root.get("skill") or "unknown"
+        routes[route].append(root.get("duration_s"))
+        spans = [interval(rows[j]) for j in children[i]]
+        expected = (root.get("counts") or {}).get("child")
+        workflows.append({
+            "run_id": root["run_id"], "skill": root.get("skill"), "route": route,
+            "state": info.get("state"), "duration_s": root.get("duration_s"),
+            "children": len(spans), "expected_children": expected, "untimed_children": spans.count(None),
+            "child_seconds": child_coverage(root, spans) if spans or not expected else None,
+            "peer_usage": {name: {key: distribution(p.get(key) for p in passes)
+                                  for key in ("tokens_in", "cached_input_tokens", "tokens_out")}
+                           for name, passes in usage.items()},
+        })
+    return {"report": "workflow", "runs": len(workflows), "workflows": workflows,
+            "routes": {k: distribution(v) for k, v in routes.items()},
+            "missing_parents": missing, "ambiguous_parents": ambiguous,
+            "untimed_children": untimed}
+
+
+def report_review_value(rows):
+    reviews = [r for r in rows if r.get("skill") == "en-review"]
+    sources = ("peer_only", "host_only", "corroborated", "conflicting")
+    severities = ("P0", "P1", "P2", "P3")
+    totals = defaultdict(Counter)
+    groups = {}
+    scored = 0
+    for r in reviews:
+        outcome = r.get("outcome") or {}
+        mode = outcome.get("review_mode")
+        counts = outcome.get("applied_by_source")
+        if mode not in ("host", "peer", "cross") or not isinstance(counts, dict):
+            continue
+        if any(source not in sources or not isinstance(values, dict) or
+               any(k not in severities or not count(v) for k, v in values.items())
+               for source, values in counts.items()):
+            continue
+        applied = outcome.get("applied")
+        if not count(applied) or sum(sum(v.values()) for v in counts.values()) != applied:
+            continue
+        scored += 1
+        tier = outcome.get("review_tier") or "unknown"
+        group = groups.setdefault((mode, tier), {"mode": mode, "tier": tier, "reviews": 0,
+                                                "applied_by_source": defaultdict(Counter)})
+        group["reviews"] += 1
+        for source, values in counts.items():
+            totals[source].update(values)
+            group["applied_by_source"][source].update(values)
+    return {"report": "review-value", "runs": len(reviews), "scored": scored,
+            "unscored": len(reviews) - scored, "applied_by_source": totals,
+            "incomplete": distribution((r.get("outcome") or {}).get("incomplete") for r in reviews),
+            "groups": list(groups.values())}
+
+
+def report_verification(rows):
+    hits = misses = writes = unknown = measured = 0
+    reasons = Counter()
+    selections = 0
+    by_skill = defaultdict(Counter)
+    for r in rows:
+        receipts = events(r, "receipts")
+        recorded = (r.get("counts") or {}).get("receipt", 0)
+        unknown += max(0, recorded - len(receipts))
+        for event in receipts:
+            pair = (event.get("op"), event.get("result"))
+            if pair == ("write", "ok"):
+                writes += 1
+            elif pair == ("verify", "hit"):
+                hits += 1
+            elif pair == ("verify", "miss"):
+                misses += 1
+                reasons[event.get("reason") or "unknown"] += 1
+            else:
+                unknown += 1
+                continue
+            by_skill[r.get("skill") or "unknown"][pair[1]] += 1
+        # Earlier records carried only the last selection.
+        choices = events(r, "selections") or [detail(r).get("select")]
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            selections += 1
+            n, total = choice.get("count"), choice.get("total")
+            if count(n) and count(total) and 0 < total and n <= total:
+                measured += 1
+    return {"report": "verification", "runs": len(rows), "hits": hits, "misses": misses,
+            "writes": writes, "unknown_receipts": unknown, "miss_reasons": reasons,
+            "by_skill": by_skill, "selections": selections, "measured_selections": measured,
+            **{key: distribution(s for r in rows for s in events(r, key))
+               for key in ("suite_seconds", "verify_seconds")}}
+
+
+BASELINE = {"efficiency": report_efficiency, "workflow": report_workflow,
+            "review-value": report_review_value, "verification": report_verification}
+
+
+def summary(stats):
+    if not stats["n"]:
+        return "unknown"
+    return "{median} median, {p90} p90 (n={n})".format(**stats)
+
+
+def render_baseline(doc):
+    lines = []
+    if doc["report"] == "efficiency":
+        for skill in doc["skills"]:
+            lines.append("{skill} ({runs} runs)".format(**skill) + " seconds " + summary(skill["duration_s"]))
+            for key in ("verify_seconds", "suite_seconds", "watch_seconds", "dispatches",
+                        "brief_bytes", "plan_bytes", "patch_bytes", "omitted_files"):
+                if skill[key]["n"]:
+                    lines.append("  " + key + " " + summary(skill[key]))
+        for peer in doc["peers"]:
+            lines.append("{skill} / {peer} ({events} peer events)".format(**peer))
+            for key in ("tokens_in", "cached_input_tokens", "tokens_out", "elapsed_s",
+                        "turns", "tool_calls", "prompt_bytes"):
+                lines.append("  " + key + " " + summary(peer[key]))
+    elif doc["report"] == "workflow":
+        for route, stats in sorted(doc["routes"].items()):
+            lines.append(route + " seconds " + summary(stats))
+        for run in doc["workflows"][-CAP_ROWS:]:
+            if run["children"] or run["expected_children"]:
+                coverage = run["child_seconds"]
+                lines.append("  %s %s: %s linked child seconds / %s total" % (
+                    run["run_id"], run["skill"], coverage if coverage is not None else "unknown",
+                    run["duration_s"] if run["duration_s"] is not None else "unknown"))
+        lines.append("Unlinked children: {missing_parents} missing, {ambiguous_parents} ambiguous. "
+                     "{untimed_children} linked without usable timestamps.".format(**doc))
+    elif doc["report"] == "review-value":
+        lines.append("en-review: {scored} scored, {unscored} without attribution.".format(**doc))
+        for group in doc["groups"]:
+            lines.append("  {mode} / {tier} ({reviews} reviews) ".format(**group)
+                         + json.dumps(group["applied_by_source"], sort_keys=True))
+        lines.append("Incomplete reviewer results: " + summary(doc["incomplete"]))
+    else:
+        lines.append("Receipt events: {hits} hits, {misses} misses, {writes} writes, "
+                     "{unknown_receipts} unknown.".format(**doc))
+        for skill, counts in sorted(doc["by_skill"].items()):
+            lines.append("  " + skill + " " + json.dumps(counts, sort_keys=True))
+        lines.append("Miss reasons: " + json.dumps(doc["miss_reasons"], sort_keys=True))
+        lines.append("Selections with usable totals: {measured_selections}/{selections}.".format(**doc))
+        for key in ("suite_seconds", "verify_seconds"):
+            lines.append(key + " " + summary(doc[key]))
+    if doc["excluded_tests"]:
+        lines.append("Excluded {excluded_tests} tagged test runs.".format(**doc))
+    return lines
+
+
 # --- rendering ---------------------------------------------------------------
 
 def render(doc, skipped):
     L = []
-    if doc["report"] == "peer-value":
+    if doc["report"] in BASELINE:
+        L.extend(render_baseline(doc))
+        note = small_sample(doc["runs"])
+    elif doc["report"] == "peer-value":
         L.append("Peer value, %d run(s) with an outcome" % doc["runs_scored"])
         if doc["runs_without_outcome"]:
             L.append("  %d run(s) recorded no outcome and are excluded, not counted as zero."
@@ -245,7 +509,7 @@ def main(argv):
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--peer-value", "--time", "--selection"):
+        if a in ("--peer-value", "--time", "--selection") or (a.startswith("--") and a[2:] in BASELINE):
             which = a[2:]
         elif a == "--repo":
             i += 1
@@ -264,20 +528,25 @@ def main(argv):
             return 0
         else:
             die("unknown flag %s\n"
-                "usage: ensemble-metrics [--peer-value|--time|--selection] "
+                "usage: ensemble-metrics [--peer-value|--time|--selection|--efficiency|--workflow|--review-value|--verification] "
                 "[--repo <name>] [--analytics-dir <path>] [--json]" % a)
         i += 1
     if which is None:
-        die("pick one report: --peer-value, --time or --selection")
+        die("pick one report (see --help)")
     if repo is None:
         repo = default_repo()
 
     rows, skipped = load(adir, repo)
     # The same key set whether or not there is data, so a parser never has to
     # special-case emptiness. An empty store is a report over zero runs.
-    doc = {"peer-value": report_peer_value,
+    total = len(rows)
+    if which in BASELINE:
+        rows = [r for r in rows if r.get("test_run") is not True]
+    doc = {**BASELINE, "peer-value": report_peer_value,
            "time": report_time,
            "selection": report_selection}[which](rows)
+    if which in BASELINE:
+        doc["excluded_tests"] = total - len(rows)
     doc["repo"] = repo
     doc["skipped_lines"] = skipped
     if not rows:

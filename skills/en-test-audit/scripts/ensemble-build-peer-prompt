@@ -153,6 +153,8 @@ else
   ARTIFACT_BODY=$(cat "$ARTIFACT_FILE")
 fi
 
+OMITTED_FILES=0
+PATCH_BYTES=""
 # Cap a large diff (see the header). Whole file diffs or none, never a cut hunk.
 if [ "$MAX_DIFF_BYTES" -gt 0 ] && [ "${#ARTIFACT_BODY}" -gt "$MAX_DIFF_BYTES" ] \
    && printf '%s\n' "$ARTIFACT_BODY" | grep -q '^diff --git '; then
@@ -200,13 +202,20 @@ for b in (p for p in parts if p.startswith("diff --git ")):
                  sum(1 for l in lines if l.startswith("+") and not l.startswith("+++")),
                  sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))))
 out = head + "".join(kept)
+patch_bytes = len(out.encode("utf-8"))
 if left:
     out += ("\nNOT INLINED: this diff is over %d bytes, so the hunks for the files below\n"
             "are left out. They are in the working tree under review: read the ones your\n"
             "access allows, and name any you did not review in coverage.not_reviewed.\n") % budget
     out += "".join("  %s (+%d -%d)\n" % f for f in left)
+print(len(left))
+print(patch_bytes)
 sys.stdout.write(out)
 ' "$MAX_DIFF_BYTES") || { echo "peer prompt: could not cap the diff" >&2; exit 2; }
+  OMITTED_FILES=${ARTIFACT_BODY%%$'\n'*}
+  ARTIFACT_BODY=${ARTIFACT_BODY#*$'\n'}
+  PATCH_BYTES=${ARTIFACT_BODY%%$'\n'*}
+  ARTIFACT_BODY=${ARTIFACT_BODY#*$'\n'}
 fi
 
 # Conditional: single-agent fallback note
@@ -266,6 +275,18 @@ fi
 # to units (en-build dispatches per-unit off u_id), code anchors to file:line.
   LOCATION_HINT='Use "<file>:<line>" for code, the section name for docs, or "global".'
   U_ID_FIELD=""
+
+# Count builds separately from invocations. No artifact content enters the ledger.
+record_prompt() {
+  local LC_ALL=C metrics purpose=review
+  metrics="$(dirname "$0")/ensemble-run-metrics"
+  [ -x "$metrics" ] || return 0
+  case "$BRIEF_FILE" in */peer-brief-lite.md|peer-brief-lite.md) purpose=lite ;; esac
+  bash "$metrics" emit --kind prompt --json "$(printf \
+    '{"purpose":"%s","brief_bytes":%s,"plan_bytes":%s,"patch_bytes":%s,"omitted_files":%s}' \
+    "$purpose" "${#PLAN_REVIEW_DIMENSIONS}" "${#PLAN_BODY}" "${PATCH_BYTES:-${#ARTIFACT_BODY}}" "$OMITTED_FILES")"
+}
+record_prompt >/dev/null 2>&1 || true
 
 # Emit the prompt
 cat <<PROMPT_EOF

@@ -237,13 +237,15 @@ _epi_decision() {  # $1=peer $2=reason $3=peer_mode $4=effort $5=model_alias [$6
   # nothing and exits 0, which is why no caller had to change.
   if [ -x "$_epi_dir/ensemble-run-metrics" ]; then
     bash "$_epi_dir/ensemble-run-metrics" emit --kind peer --json "$(printf \
-      '{"peer":"%s","decision":"%s","reason":"%s","peer_mode":"%s","effort":"%s","model_alias":%s,"model_actual":%s,"elapsed_s":%s,"cost_usd":%s,"tokens_in":%s,"tokens_out":%s}' \
+      '{"peer":"%s","decision":"%s","reason":"%s","peer_mode":"%s","effort":"%s","model_alias":%s,"model_actual":%s,"elapsed_s":%s,"cost_usd":%s,"tokens_in":%s,"tokens_out":%s,"cached_input_tokens":%s,"turns":%s,"tool_calls":%s,"prompt_bytes":%s}' \
       "$(_epi_json_escape "${_epi_peer_name:-unknown}")" "$(_epi_json_escape "$1")" \
       "$(_epi_json_escape "$2")" "$(_epi_json_escape "${3:-off}")" \
       "$(_epi_json_escape "${4:-medium}")" "$_alias" "$_actual" "$_el" \
       "$(_epi_num_or_null "${_epi_cost_usd:-}")" \
       "$(_epi_num_or_null "${_epi_tokens_in:-}")" \
-      "$(_epi_num_or_null "${_epi_tokens_out:-}")")" >/dev/null || true
+      "$(_epi_num_or_null "$_epi_tokens_out")" \
+      "$(_epi_num_or_null "$_epi_cached")" "$(_epi_num_or_null "$_epi_turns")" \
+      "$(_epi_num_or_null "$_epi_tools")" "$(_epi_num_or_null "${_epi_prompt_bytes:-}")")" >/dev/null || true
   fi
   # The recording block is this function's last command, so an absent helper
   # made `if` false and _epi_decision returned 1 while printing a valid decision
@@ -284,21 +286,22 @@ _epi_normalize_out() {
 # line carries usage. That branch is READ-ONLY, because ensemble_extract_json
 # downstream still needs the stream intact. Codex reports no cost and no served
 # model, so those stay null: null means "the CLI did not say", never zero.
-_epi_model_actual=""
-_epi_cost_usd=""
-_epi_tokens_in=""
-_epi_tokens_out=""
-_epi_err_subtype=""
+_epi_reset_usage() {
+  _epi_model_actual=""; _epi_cost_usd=""; _epi_tokens_in=""; _epi_tokens_out=""
+  _epi_err_subtype=""; _epi_cached=""; _epi_turns=""; _epi_tools=""
+}
+_epi_reset_usage
 _epi_unwrap_envelope() {  # $1=out_file [$2=readonly]
   local _f="$1" _res
+  _epi_reset_usage
   command -v python3 >/dev/null 2>&1 || return 0
   _res=$(python3 - "$_f" "${2:-}" <<'PY' 2>/dev/null
 import json, sys
 
 READONLY = len(sys.argv) > 2 and sys.argv[2] == "readonly"
 
-def emit(model, cost, tin, tout, subtype=""):
-    # Four lines, in this order, empty where unknown. The caller reads them
+def emit(model, cost, tin, tout, subtype="", cached=None, turns=None, tools=None):
+    # One field per line, in this order, empty where unknown. The caller reads them
     # with `read` rather than jq: this helper has no jq dependency and is not
     # going to acquire one for a receipt.
     #
@@ -323,6 +326,8 @@ def emit(model, cost, tin, tout, subtype=""):
     print(whole(tin) if tin is not None else "")
     print(whole(tout) if tout is not None else "")
     print(subtype or "")
+    for value in (cached, turns, tools):
+        print(value if type(value) is int and value >= 0 else "")
 
 p = sys.argv[1]
 raw = open(p, encoding="utf-8", errors="replace").read()
@@ -355,6 +360,11 @@ if isinstance(d, dict) and d.get("type") == "result":
         tin = sum((x or {}).get("inputTokens") or 0 for x in mu.values())
         tout = sum(_out(x) for x in mu.values())
     u = d.get("usage") or {}
+    cached = u.get("cache_read_input_tokens")
+    if mu:
+        reads = [(entry or {}).get("cacheReadInputTokens") for entry in mu.values()]
+        if all(type(n) is int and n >= 0 for n in reads):
+            cached = sum(reads)
     if not tin:
         tin = u.get("input_tokens")
     if not tout:
@@ -369,7 +379,7 @@ if isinstance(d, dict) and d.get("type") == "result":
         so = d.get("structured_output")
         body = json.dumps(so) if isinstance(so, dict) else (d.get("result") or "")
         open(p, "w", encoding="utf-8").write(body)
-    emit(actual, d.get("total_cost_usd"), tin, tout, sub)
+    emit(actual, d.get("total_cost_usd"), tin, tout, sub, cached, d.get("num_turns"))
     sys.exit(0)
 
 # agy: one object {conversation_id, status, response, structured_output, usage,
@@ -392,7 +402,8 @@ if isinstance(d, dict) and "conversation_id" in d and "status" in d and "type" n
     sys.exit(0)
 
 # Codex: a stream. Read the last turn.completed and touch nothing.
-tin = tout = None
+tin = tout = cached = None
+turns = tools = 0
 for line in raw.splitlines():
     line = line.strip()
     if not line.startswith("{"):
@@ -401,11 +412,18 @@ for line in raw.splitlines():
         ev = json.loads(line)
     except Exception:
         continue
-    if isinstance(ev, dict) and ev.get("type") == "turn.completed":
-        u = ev.get("usage") or {}
+    if not isinstance(ev, dict):
+        continue
+    if ev.get("type") == "item.completed" and isinstance(ev.get("item"), dict):
+        if ev["item"].get("type") in ("command_execution", "mcp_tool_call", "web_search"):
+            tools += 1
+    if ev.get("type") == "turn.completed":
+        turns += 1
+        u = ev["usage"] if isinstance(ev.get("usage"), dict) else {}
+        cached = u.get("cached_input_tokens")
         tin, tout = u.get("input_tokens"), u.get("output_tokens")
-if tin is not None or tout is not None:
-    emit("", None, tin, tout, "")
+if turns:
+    emit("", None, tin, tout, "", cached, turns, tools)
 PY
 ) || true
   # `read` in the current shell, not a pipeline: a pipeline would run the loop
@@ -413,14 +431,15 @@ PY
   # Cleared first: `read` past end-of-input leaves the variable ALONE in some
   # shells, so a pass whose CLI reported nothing would inherit the previous
   # pass's receipt and look like it had one.
-  _epi_model_actual=""; _epi_cost_usd=""; _epi_tokens_in=""; _epi_tokens_out=""
-  _epi_err_subtype=""
   {
     IFS= read -r _epi_model_actual || true
     IFS= read -r _epi_cost_usd     || true
     IFS= read -r _epi_tokens_in    || true
     IFS= read -r _epi_tokens_out   || true
     IFS= read -r _epi_err_subtype  || true
+    IFS= read -r _epi_cached       || true
+    IFS= read -r _epi_turns        || true
+    IFS= read -r _epi_tools        || true
   } <<EOF
 ${_res:-}
 EOF
@@ -529,7 +548,11 @@ ensemble_peer_invoke() {
   if [ "$access" = "read-tree" ] && _epi_is_claude "$peer_cmd" && _epi_isolation_applies "$peer_cmd"; then
     peer_turns=""
   fi
-  _epi_model_actual=""; _epi_cost_usd=""; _epi_tokens_in=""; _epi_tokens_out=""; _epi_err_subtype=""
+  _epi_reset_usage
+  local _epi_prompt_bytes=""
+  if [ -f "$prompt_file" ]; then
+    _epi_prompt_bytes=$(wc -c < "$prompt_file" | tr -d ' ') || _epi_prompt_bytes=""
+  fi
 
   # A stuck peer must not block a default-on review forever (EN11-CR-002).
   # `timeout` exits 124 when it fires, which maps to the published
@@ -807,6 +830,7 @@ _epi_job_finalize() {  # <dir> <reason> [peer_mode] [effort] [model_alias]
   [ -n "$ef" ] || ef="medium"
   _epi_peer_name=$(cat "$d/peer" 2>/dev/null || true)
   _t0=$(cat "$d/started" 2>/dev/null || date +%s)
+  _epi_reset_usage
   _epi_decision "off" "$reason" "$pm" "$ef" "$ma" "$(( $(date +%s) - _t0 ))" > "$d/decision.json"
   printf '1\n' > "$d/exit"
 }

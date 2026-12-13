@@ -220,7 +220,9 @@ _ALLOW='{
   "dispatch": ["agent","host","model","model_source","started","ended"],
   "peer":     ["iteration",
                "peer","decision","reason","peer_mode","effort","model_alias","model_actual","elapsed_s",
-               "cost_usd","tokens_in","tokens_out"],
+               "cost_usd","tokens_in","tokens_out","cached_input_tokens","turns","tool_calls","prompt_bytes"],
+  "prompt":   ["purpose","brief_bytes","plan_bytes","patch_bytes","omitted_files"],
+  "watch":    ["seconds"],
   "lint":     ["scope","seconds"],
   "findings": ["iteration","P0","P1","P2","P3"],
   "unit":     ["unit","event","commit","verify_exit","selection_tier"],
@@ -230,11 +232,12 @@ _ALLOW='{
   "note":     ["message","detail"],
   "child":    ["run_id","skill","ledger"],
   "select":   ["tier","reason","count","total"],
-  "verify":   ["unit","tier","ran","failed","rc","checks"],
+  "verify":   ["unit","tier","ran","failed","rc","checks","seconds"],
   "receipt":  ["op","result","reason","age_s","checks"],
   "conductor": ["route","state","stage","stages","decisions","questions","fix_outcome","redispatches"],
   "outcome":  ["verdict","findings_total","peer_only","corroborated","host_only",
-               "applied","deferred","disagreed","escalated"]
+               "applied","deferred","disagreed","escalated",
+               "review_mode","review_tier","incomplete","applied_by_source"]
 }'
 
 _known_kind() { printf '%s' "$_ALLOW" | jq -e --arg k "$1" 'has($k)' >/dev/null 2>&1; }
@@ -250,18 +253,32 @@ _compose_line() {  # <kind> <payload>
   line=$(jq -nc --arg k "$kind" --arg t "$(_now)" --argjson p "$payload" --argjson a "$_ALLOW" '
       ($a[$k] // []) as $keys
       | ($p | with_entries(select(.key as $x | ($keys | index($x)) != null))) as $kept
-      # The allowlist decides KEYS. `outcome` is the one kind a model composes,
-      # and it is carried verbatim into the durable store, so its values are
-      # constrained too: `verdict` is a three-value enum and everything else in
-      # it is a count. Without this a free-text verdict put whatever the model
-      # wrote permanently outside the repo.
-      | (if $k == "outcome"
-         then ($kept
-               | (if has("verdict") and (["approve","revise","reject"] | index($kept.verdict)) == null
-                  then .verdict = "unknown" else . end)
-               | with_entries(if .key == "verdict" then . else
-                   (if (.value | type) == "number" then . else .value = null end) end))
-         else $kept end) as $kept
+      # Constrain new values at ingestion. A count of zero differs from
+      # unavailable data. Reject the entire attribution on a partial total.
+      | def count_value: if type == "number" and . >= 0 and . == floor then . else null end;
+        def choice($options): . as $v | if any($options[]; . == $v) then $v else null end;
+        def attribution:
+          if type == "object" and
+             all(keys[]; . == "peer_only" or . == "host_only" or . == "corroborated" or . == "conflicting") and
+             all(.[]; type == "object" and all(keys[]; . == "P0" or . == "P1" or . == "P2" or . == "P3")) and
+             all(.[][]; count_value != null) and ([.[][]] | add // 0) == $kept.applied
+          then . else null end;
+        ($kept | with_entries(
+          .key as $key | .value |= (
+            if $k == "outcome" then
+              if $key == "verdict" then choice(["approve","revise","reject"]) // "unknown"
+              elif $key == "review_mode" then choice(["cross","host","peer"])
+              elif $key == "review_tier" then choice(["quick","standard","full"])
+              elif $key == "applied_by_source" then attribution
+              else count_value end
+            elif $k == "select" and $key == "tier" then
+              choice(["full-suite","graph","impact-map","sibling","empty","none-declared"]) // "unknown"
+            elif $k == "select" and ($key == "count" or $key == "total") then count_value
+            elif $k == "prompt" and $key == "purpose" then choice(["review","lite"])
+            elif $k == "prompt" or $k == "watch" or ($k == "verify" and $key == "seconds")
+              or ($k == "peer" and (["cached_input_tokens","turns","tool_calls","prompt_bytes"] | index($key)) != null)
+            then count_value
+            else . end))) as $kept
       | (($p | keys | length) - ($kept | keys | length)) as $n
       # The NAMES, not just how many. The count says something was lost and
       # never what, and the names only ever went to stderr, which no caller
@@ -350,12 +367,23 @@ _rollup() {  # <ledger>
           | ($doc | map(select(.kind == "conductor")) | last) as $cond
           | ($doc | map(select(.kind == "peer"))
              | map({peer, decision, reason, effort, model_actual,
-                    elapsed_s, cost_usd, tokens_in, tokens_out})) as $peers
+                    elapsed_s, cost_usd, tokens_in, tokens_out, cached_input_tokens,
+                    turns, tool_calls, prompt_bytes})) as $peers
+          | def events($k): $ev | map(select(.kind == $k));
+            def enum($options): . as $v | if any($options[]; . == $v) then $v else "unknown" end;
+            (events("receipt") | map({
+              op: (.op | enum(["write","verify"])),
+              result: (.result | enum(["hit","miss","ok"])),
+              reason: (.reason | enum(["wrote","ok","no-receipt","fingerprint-mismatch",
+                "base-moved","dependency-changed","wrong-repo","expired","check-not-recorded",
+                "malformed","red-test-missing","red-test-stale","red-test-changed"]))
+            })) as $receipts
           | ($doc | map(.dropped // 0) | add // 0) as $dropped
           | ($doc | map(.dropped_keys // []) | add // [] | unique) as $dropped_keys
           | {schema: 1,
              skill: $s.skill, run_id: $s.run_id, plan_id: $s.plan_id, repo: $repo,
-             parent_run_id: $s.parent_run_id,
+             parent_run_id: $s.parent_run_id, parent_skill: $s.parent_skill,
+             ensemble_version: $s.ensemble_version, test_run: $s.test_run,
              started_at: $s.at, ended_at: $now,
              duration_s: ((($now | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime)
                            - ($s.at | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime))
@@ -365,6 +393,12 @@ _rollup() {  # <ledger>
              detail: {select: (if $sel == null then null
                                else {tier: $sel.tier, count: $sel.count, total: $sel.total} end),
                       peer: $peers,
+                      prompts: (events("prompt") | map({purpose,brief_bytes,plan_bytes,patch_bytes,omitted_files})),
+                      receipts: $receipts,
+                      selections: (events("select") | map({tier,count,total})),
+                      watch_seconds: (events("watch") | map(.seconds)),
+                      verify_seconds: (events("verify") | map(.seconds)),
+                      suite_seconds: (events("suite") | map(.seconds | if type == "number" and . >= 0 then round else null end)),
                       conductor: (if $cond == null then null else ($cond | del(.kind, .at, .dropped, .dropped_keys)) end)},
              dropped: $dropped, dropped_keys: $dropped_keys}
         end' "$f" 2>/dev/null) || return 2
@@ -477,9 +511,11 @@ if [ "$cmd" = "start" ]; then
   # was destroyed, and a run whose entry was lost writes its events into a
   # different run's ledger.
   # The run this one nests inside, read before this one exists.
-  parent_ledger="" parent_id=""
+  parent_ledger="" parent_id="" parent_skill=""
   if parent_ledger=$(_log_open_run "$active"); then
-    parent_id=$(sed -n 's/.*"run_id":"\([^"]*\)".*/\1/p' "$parent_ledger" 2>/dev/null | head -1)
+    # Both fields belong to the start row. Never scan a long parent ledger.
+    read -r parent_id parent_skill < <(head -n 1 "$parent_ledger" |
+      jq -r '[.run_id,.skill] | @tsv' 2>/dev/null) || parent_id=""
   else
     parent_ledger=""
   fi
@@ -491,8 +527,17 @@ if [ "$cmd" = "start" ]; then
     note "metrics file already exists: $file; metrics disabled for this run"
     exit 0
   fi
-  if ! jq -nc --arg s "$skill" --arg p "$plan" --arg r "$run_id" --arg pr "$parent_id" --arg t "$(_now)" \
+  # A standalone skill may have no manifest. Never use the target repo version.
+  version=""
+  if root=$(cd -P "$(dirname "$0")" && cd ../../.. && pwd -P) && [ -f "$root/package.json" ]; then
+    version=$(jq -r 'select(.name == "ensemble") | .version | strings |
+      select(test("^[0-9]+[.][0-9]+[.][0-9]+([-+][a-zA-Z0-9.+-]+)?$"))' "$root/package.json" 2>/dev/null) || version=""
+  fi
+  if ! jq -nc --arg version "$version" --arg ps "$parent_skill" --arg tests "${ENSEMBLE_TEST_RUNNER:-}" \
+        --arg s "$skill" --arg p "$plan" --arg r "$run_id" --arg pr "$parent_id" --arg t "$(_now)" \
         '{kind:"start", skill:$s, plan_id:(if $p == "" then null else $p end), run_id:$r,
+          parent_skill:(if $ps == "" then null else $ps end),
+          ensemble_version:(if $version == "" then null else $version end), test_run:($tests == "1"),
           parent_run_id:(if $pr == "" then null else $pr end), at:$t}' > "$file" 2>/dev/null; then
     note "cannot write $file; metrics disabled"; rm -f "$file"
     exit 0

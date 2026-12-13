@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/lint/ensemble-metrics-report.test.sh
 #
-# Three named reports, not a query tool. Each encodes how to read its own
+# The three original reports. Each encodes how to read its own
 # numbers, which is the whole reason they are named rather than generic.
 #
 # Guarded here:
@@ -189,6 +189,21 @@ for r in --time --selection --peer-value; do
   : > "$R"
   assert_eq "$full_keys" "$(printf '%s' "$empty_keys" | sed 's/note,//; s/,note//')" \
     "$r --json has the same keys empty as populated"
+done
+
+# Additional schema 1 fields must leave all original reports unchanged.
+line older en-review 10 "$(O 2 1 0 1)" "$(S graph 1 10)" > "$R"
+line newer en-review 20 "$(O 3 1 1 1)" "$(S graph 2 10)" >> "$R"
+cp "$R" "$R.original"
+for r in --time --selection --peer-value; do
+  cp "$R.original" "$R"
+  before=$(m "$r" --json)
+  jq -c 'if .run_id == "newer" then
+    .test_run = true | .outcome.review_mode = "cross" |
+    .detail.selections = [{"count":9,"total":10},.detail.select] |
+    .detail.prompts = [{"purpose":"lite","brief_bytes":500}]
+    else . end' "$R.original" > "$R"
+  assert_eq "$before" "$(m "$r" --json)" "$r preserves legacy results on mixed versions"
 done
 
 report

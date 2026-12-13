@@ -356,7 +356,7 @@ VL=$(vled start --skill en-build)
 
 vagents <<'A'
 - **Test:** `true`
-- **Lint:** `true`
+- **Lint:** `sleep 1`
 - **Typecheck:** `true`
 A
 ver --unit U1 --working >/dev/null 2>&1; rc=$?
@@ -369,6 +369,7 @@ assert_eq "0"  "$(printf '%s' "$e" | jq -r '.failed')" "and no failures"
 assert_eq "3"  "$(printf '%s' "$e" | jq -r '.checks|length')" "with one entry per check run"
 assert_eq "true" "$(printf '%s' "$e" | jq -r '[.checks[].seconds] | all(. >= 0)')" \
   "each carrying the timing run_check already measured"
+assert_eq "true" "$(printf '%s' "$e" | jq -r '.seconds >= 1')" "verification duration includes elapsed lint time"
 
 # A failing check: the status must survive the emit.
 vagents <<'A'
@@ -391,6 +392,8 @@ ver --unit U3 --working --no-lint --no-typecheck --no-tests >/dev/null 2>&1; rc=
 assert_exit_code 4 $rc "nothing verifiable still exits 4"
 assert_eq "4" "$(vlast | jq -r '.rc')" "and is recorded as rc 4"
 assert_eq "0" "$(vlast | jq -r '.ran')" "with nothing run"
+
+assert_eq "number" "$(vlast | jq -r '.seconds | type')" "verification records elapsed seconds even with no checks"
 
 # The tier this unit recorded is the tier the selection recorded in the same run.
 vagents <<'A'

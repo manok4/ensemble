@@ -17,6 +17,9 @@ TEST_NAME="detached peer invoke under zsh"
 
 INVOKE="$REPO_ROOT/skills/en-plan/scripts/ensemble-peer-invoke"
 WORK="$(mktemp -d)"
+# This exercises detached jobs even when the invoking host defaults to foreground.
+export ENSEMBLE_PEER_DETACH=always
+export ENSEMBLE_RUN_LEDGER="$WORK/no-run.jsonl" ENSEMBLE_ANALYTICS_DIR="$WORK/analytics"
 trap 'rm -rf "$WORK"' EXIT INT TERM HUP
 printf 'review this\n' > "$WORK/prompt.md"
 
