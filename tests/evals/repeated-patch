@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Estimate repeated skill hunks offline. Never rewrite a reviewer's input."""
+import argparse
+from collections import defaultdict
+from functools import lru_cache
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+
+def require(ok, message="invalid patch index"):
+    if not ok:
+        raise ValueError(message)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def blocks(index, patch):
+    require(index["patch_sha256"] == hashlib.sha256(patch).hexdigest())
+    seen = set()
+    pos = 0
+    for row in index["files"]:
+        name, old = row["path"], row["old_path"]
+        end = row["end"]
+        require(pos == row["start"] and pos < end <= len(patch))
+        require(name not in seen and name and name == Path(name).as_posix())
+        require(not Path(name).is_absolute() and ".." not in Path(name).parts)
+        seen.add(name)
+        block = patch[pos:end]
+        require(block.startswith(f"diff --git a/{old or name} b/{name}\n".encode()))
+        require(b"\ndiff --git " not in block and (end == len(patch) or block.endswith(b"\n")))
+        pos = end
+        if old is None and name.startswith("skills/"):
+            yield name, block
+    require(pos == len(patch))
+
+
+@lru_cache(None)
+def old_blob(prefix):
+    objects = git("rev-parse", "--disambiguate=" + prefix).splitlines()
+    if len(objects) == 1 and git("cat-file", "-t", objects[0]) == b"blob\n":
+        return objects[0].decode()
+
+
+def identity(name, block):
+    # Only ordinary edits carry exactly this header. Mode changes, additions,
+    # symlinks and deletions cannot certify interchangeable copies.
+    lines = block.split(b"\n", 4)
+    if len(lines) != 5 or not lines[4].startswith(b"@@ "):
+        return
+    match = re.fullmatch(rb"index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64}) (100644|100755)", lines[1])
+    if not match:
+        return
+    before, after, mode = (v.decode() for v in match.groups())
+    path = Path(name)
+    require(path.resolve() == Path.cwd() / path, "unsafe live path")
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode), "missing regular file")
+    if bool(info.st_mode & stat.S_IXUSR) != (mode == "100755"):
+        return
+    new = git("hash-object", "--no-filters", "--", name).decode().strip()
+    require(new.startswith(after), "stale post-image")
+    old = old_blob(before)
+    if old:
+        return old, new, mode, lines[4]
+
+
+def estimate(index, patch):
+    tracked = set(git("ls-files", "-z", "--", "skills/").split(b"\0"))
+    copies = defaultdict(dict)
+    for name, block in blocks(index, patch):
+        key = identity(name, block)
+        if key and name.encode() in tracked:
+            copies[key][name] = block
+
+    size = len(patch)
+    groups = []
+    for (old, new, mode, _), files in copies.items():
+        if len(files) < 2:
+            continue
+        paths = sorted(files)
+        representative = paths[0]
+        # Keep one complete block and one JSON line per original path.
+        mapping = b"".join((json.dumps(dict(path=p, representative=representative,
+                          before=old, after=new), ensure_ascii=False, separators=(",", ":"))
+                          + "\n").encode() for p in paths)
+        saved = sum(map(len, files.values())) - len(files[representative]) - len(mapping)
+        if saved > 0:
+            size -= saved
+            groups.append(dict(paths=paths, representative=representative, before=old,
+                               after=new, mode=mode, saved_bytes=saved))
+    return dict(original_bytes=len(patch), candidate_bytes=size, groups=groups)
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--index", required=True, type=Path)
+parser.add_argument("--patch", required=True, type=Path)
+args = parser.parse_args()
+try:
+    index = json.loads(args.index.read_bytes())
+    patch = args.patch.read_bytes()
+    os.chdir(git("rev-parse", "--show-toplevel").decode().rstrip("\n"))
+    print(json.dumps(estimate(index, patch)))
+except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as exc:
+    sys.exit(f"repeated-patch: {exc}")

@@ -156,3 +156,12 @@ For two additional Claude Code recovery probes, use the cart fixture and the rea
 **Testing pilot.** In a full Claude Code host review of `e9e187b..8dcf218`, testing read two patch results totaling 91,649 UTF-8 bytes including line numbers. They included unrelated roadmap and generated index changes. The raw patch was 86,902 bytes. On the same checkout, the evaluation helper selected eight test blocks (37,862 bytes) and indexed all 16 paths (2,118 bytes). Testing still has to read the remaining production changes. The starting size cannot establish savings. Keep this off by default until EN43 measures total input, coverage and recall.
 
 A separate smoke run of the pilot used a different plan exclusion after a move (101,422 patch bytes). The testing agent returned all 16 paths, no unread paths and five findings. The host copied a text reference in place of the findings array. Validation now rejects that substitution. Tool results for testing totaled 103,664 bytes in the control and 118,110 in the pilot, counting each text result once by tool ID. The scopes differ, so this pair is unsuitable for estimating savings.
+
+**Offline repeated patch estimate.** Ran `ensemble-review-index` and `tests/evals/repeated-patch` in clean checkouts at the listed heads. The candidate keeps one full block per qualifying group and one JSON line per path with the representative and both blob IDs. The original stays available for caller checks. This estimate assumes unfiltered files. A clean filter or line ending conversion that changes the live blob ID invalidates the estimate.
+
+| Git range | Original bytes | Candidate bytes | Groups | Paths in groups |
+|---|---:|---:|---:|---:|
+| `ce97c3a^..ce97c3a` (metrics) | 261,933 | 74,835 | 4 | 30 |
+| `e9e187b..8dcf218` (Conductor) | 86,902 | 86,902 | 0 | 0 |
+
+The estimate saved 187,098 bytes on one patch with many copied helpers. Neither review path compresses live inputs. The offline estimate says nothing about specialist tokens or review quality.
