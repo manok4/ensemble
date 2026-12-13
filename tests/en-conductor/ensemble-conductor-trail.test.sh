@@ -48,6 +48,8 @@ AN="$SCRATCH/analytics"
   bash "$T" log decision route local_only 'true' >/dev/null
   bash "$T" log question fix 'q?' 'a' >/dev/null
   bash "$T" log decision route plan 'risk surface' >/dev/null
+  path=$(bash "$T" latest)
+  bash "$T" log decision plan started "$(basename "$path" .tsv)"
   bash "$T" log decision plan peer 'accepted' >/dev/null
   bash "$T" log stage plan ok 'plan.md' >/dev/null
   bash "$T" log stage qa skipped 'needs_browser false' >/dev/null
@@ -62,7 +64,7 @@ assert_eq "ship"    "$(c .stage)"        "the stage it ended at is recorded"
 assert_eq "ok"      "$(c .stages.plan)"  "each stage's result is recorded"
 assert_eq "ok"      "$(c .stages.qa)"    "a stage's last row wins"
 assert_eq "1"       "$(c .questions)"    "questions are counted"
-assert_eq "2"       "$(c .decisions)"    "real decisions are counted, route bookkeeping is not"
+assert_eq "2"       "$(c .decisions)"    "real decisions exclude route and dispatch bookkeeping"
 case "$ROLL" in
   *do-not-store*) fail "the rollup must not hold the request or the reason" "$ROLL" ;;
   *) pass "the rollup holds neither the request nor the reason" ;;
@@ -395,5 +397,178 @@ git worktree add -q "$SCRATCH/linked" -b linked
 ( cd "$SCRATCH/linked" && start_run "in the worktree" >/dev/null )
 assert_eq "$(cd "$SCRATCH/linked" && rc_of bash "$T" latest)" "0" "a linked worktree sees its own run"
 assert_eq "$(rc_of bash "$T" latest)" "3" "the main checkout does not see the worktree's run"
+
+# next is a read. Use real trails so the writer and reader share the same format.
+R=$(fresh_repo decisions); cd "$R" || exit 1
+git branch -M main
+git remote add origin "$SCRATCH/unreachable"
+git update-ref refs/remotes/origin/main HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+trail() { bash "$T" "$@"; }
+begin() {
+  run=$(trail start --request 'request' --route "$1" --done-when 'done' 2>/dev/null) || exit 1
+  id=${run##*/}; id=${id%.tsv}
+  if [ "$#" = 2 ]; then trail log decision route options "$2"; fi
+}
+decision() {
+  local query=$1 label=$2 result
+  shift 2
+  if result=$(trail next --json "$@") && printf '%s' "$result" | jq -e "$query" >/dev/null; then
+    pass "$label"
+  else
+    fail "$label" "$result"
+  fi
+}
+assert_eq 3 "$(rc_of trail next --json)" "no live run"
+for args in 'next' 'next --resume' 'next --json extra' 'next --json --resume --resume'; do
+  assert_eq 2 "$(rc_of trail $args)" "reject $args"
+done
+begin plan
+decision '.action=="stop" and .requires==[]' 'missing options cannot become permission'
+for flags in 'none --no-watch' 'remote_present local_only' '--auto-merge' 'unknown' '--plan' '--no-watch remote_present'; do
+  begin plan "$flags"
+  decision '.action=="stop"' "reject invalid options: $flags"
+done
+begin plan 'remote_present --no-watch --no-ship --no-watch'
+decision '.options==["--no-ship","--no-watch"] and .requires==["plan_source_check"] and .plan_source==null' 'normalize restrictions'
+source_path='docs/plans/one $(touch injected) two.md'
+trail log stage plan skipped "$source_path"
+decision '.stage=="build" and .action=="check" and .requires==["build_audit"]' 'supplied plan bypasses Plan'
+assert_eq "$source_path" "$(trail next --json | jq -r .plan_source)" 'plan path is opaque data'
+[ ! -e injected ] && pass 'no shell execution' || fail 'executed plan path'
+trail log stage build ok 'audit and trailer'
+cp "$run" "$SCRATCH/snapshot"
+decision '.action=="check" and .stage=="qa" and .requires==["browser_qa"]' 'Plan and Build lead to QA'
+decision ".run_id==\"$id\" and .route==\"plan\"" 'stable identity'
+cmp -s "$run" "$SCRATCH/snapshot" && pass 'two reads leave trail byte-identical' || fail 'read mutated trail'
+trail log stage qa failed 'cart'
+decision '.action=="stop" and .requires==[]' 'failure ends this attempt'
+decision '.action=="check" and .stage=="qa"' 'explicit retry checks failed QA' --resume
+trail log stage qa ok 'fixed'
+decision '.action!="stop"' 'later success clears the failure'
+for route in brainstorm foundation; do
+  begin "$route" local_only
+  decision ".stage==\"$route\" and .requires==[\"stage_result\"]" "single $route"
+  trail log stage "$route" ok done
+  decision '.action=="finish" and .stage==null and .requires==[]' "finish $route"
+done
+begin fix remote_present
+decision '.stage=="fix" and .requires==["pr_reconcile"]' 'Fix requires reconciliation'
+trail log decision fix started "$id"
+trail log decision route plan risk
+decision '.route=="plan" and .stage=="plan" and .action=="check"' 'interrupted reroute is already Plan'
+trail log stage fix skipped 'en-fix: needs-plan clean risk'
+trail log stage plan skipped ENG-123
+decision '.stage=="build" and .plan_source=="ENG-123"' 'published Linear plan'
+begin plan '--plan docs/my file.md --no-watch'
+decision '.action=="stop"' 'cannot guess legacy plan evidence'
+trail log stage plan skipped 'docs/my file.md'
+decision '.stage=="build" and .options==["--no-watch"]' 'legacy path matches evidence exactly'
+begin plan '--plan a.md --plan b.md'
+trail log stage plan skipped a.md
+decision '.action=="stop"' 'ambiguous legacy plan'
+begin plan none
+trail log stage build ok unexpected
+decision '.action=="stop"' 'out of order stage'
+begin plan none
+trail log stage plan skipped ''
+decision '.action=="stop"' 'skip needs evidence'
+begin plan remote_present
+trail log stage plan ok plan.md
+trail log stage build skipped bypass
+decision '.action=="stop"' 'never bypass Build audit'
+begin plan remote_present
+trail log stage plan ok plan.md
+trail log stage build ok verified
+trail log stage qa skipped backend
+decision '.stage=="learn" and .requires==["learn_signal"]' 'learn follows QA'
+trail log stage learn skipped quiet
+trail log decision ship started "$id"
+decision '.action=="stop" and .reason=="interrupted"' 'interrupted Ship cannot run automatically'
+decision '.action=="check" and .stage=="ship" and .requires==["pr_reconcile"]' 'explicit Ship recovery' --resume
+trail finish stopped ship interrupted
+decision '.action=="stop"' 'stopped run needs resume'
+decision '.stage=="ship" and .action=="check"' 'resume stopped Ship' --resume
+
+# Recovery never authorizes a push or refreshes a completed stage.
+commit_change() { git -c user.name=t -c user.email=t@t commit -qm "$1" --allow-empty; }
+before_ship() {
+  begin plan "$1"
+  trail log stage plan ok plan.md
+  trail log stage build ok audited
+  trail log stage qa skipped backend
+  trail log stage learn skipped quiet
+}
+before_ship none
+decision '.stage=="ship" and .requires==["pr_reconcile","confirm_remote"]' 'legacy Ship requires a decision'
+before_ship '--no-ship --no-watch'
+decision '.action=="finish" and .requires==[] and .options==["--no-ship","--no-watch"]' 'no-watch cannot override no-ship'
+before_ship 'local_only --no-watch'
+decision '.action=="finish" and .options==["local_only","--no-watch"]' 'new remote cannot revoke saved local_only'
+before_ship remote_present
+git remote remove origin
+decision '.action=="finish" and .options==["local_only"]' 'removing a remote disables Ship'
+git remote add origin "$SCRATCH/unreachable"
+git update-ref refs/remotes/origin/main HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+begin fix none
+decision '.requires==["pr_reconcile","confirm_remote"]' 'legacy Fix can push'
+begin fix 'remote_present --no-ship'
+decision '.requires==["pr_reconcile"] and .options==["--no-ship"]' 'no remote question on no-ship Fix'
+before_ship remote_present
+cp "$run" "$SCRATCH/pre-drift"
+echo changed > tracked
+git add tracked
+decision '.action=="stop" and .reason=="dirty"' 'tracked edits stop the attempt' --resume
+git reset -q -- tracked
+git checkout -qb other
+decision '.action=="stop" and .reason=="changed-head"' 'changed branch at same commit'
+git checkout -q main
+commit_change drift
+decision '.action=="stop" and .reason=="changed-head"' 'new HEAD after QA and Learn'
+cmp -s "$SCRATCH/pre-drift" "$run" && pass 'no row appended on drift' || fail 'drift changed trail'
+begin plan remote_present
+trail log stage plan ok 'plan.md'
+git checkout -qb feature
+commit_change build
+decision '.stage=="build" and .action=="check"' 'descendant of Plan may continue Build' --resume
+trail log stage build ok verified
+trail log stage qa ok passed
+commit_change unexpected
+decision '.action=="stop" and .reason=="changed-head"' 'even a descendant after QA stops'
+begin plan remote_present
+trail log stage plan ok 'plan.md'
+git checkout -q main
+decision '.action=="stop" and .reason=="diverged"' 'non-descendant after Plan stops'
+git checkout -q feature
+begin fix remote_present
+trail log decision fix started "$id"
+decision '.action=="stop" and .reason=="committed-fix"' 'committed Fix stops even with resume' --resume
+trail resume >/dev/null
+decision '.action=="stop"' 'a resume row cannot launder committed Fix' --resume
+git checkout -q main
+git update-ref refs/remotes/origin/main HEAD
+begin fix remote_present
+trail log decision fix started "$id"
+decision '.stage=="fix" and .requires==["pr_reconcile"] and .action=="check"' 'uncommitted interrupted Fix needs external PR check' --resume
+cp "$run" "$SCRATCH/pre-failure"
+mkdir -p "$SCRATCH/no-status"
+cat > "$SCRATCH/no-status/git" <<EOF_GIT
+#!/bin/sh
+[ "\$1" != status ] || exit 42
+exec "$(command -v git)" "\$@"
+EOF_GIT
+chmod +x "$SCRATCH/no-status/git"
+assert_eq 1 "$(rc_of env PATH="$SCRATCH/no-status:$PATH" bash "$T" next --json --resume)" 'an unreadable Git fact exits 1'
+cmp -s "$SCRATCH/pre-failure" "$run" && pass 'Git failure leaves trail intact' || fail 'Git failure changed trail'
+
+before_ship remote_present
+trail log decision ship started "$id"
+git remote remove origin
+decision '.action=="stop" and .reason=="unconfirmed-ship"' 'remote loss cannot certify a possible push' --resume
+begin fix local_only
+trail log decision fix started "$id"
+commit_change local
+decision '.action=="stop" and .reason=="committed-fix"' 'a commit on local main also blocks Fix recovery' --resume
 
 report

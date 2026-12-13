@@ -71,4 +71,11 @@ done
 for term in 'verify --qa-run' 'origin/HEAD' 'full_suite' 'test:NAME' 'Phase 1 only' 'regression' 'standalone'; do
   grep -qiF "$term" "$QA/SKILL.md" && pass "QA requires $term" || fail "missing $term"
 done
+for pair in Plan:plan_source_check Build:build_audit QA:browser_qa Learn:learn_signal \
+            Ship:pr_reconcile Fix:pr_reconcile Brainstorm:stage_result Foundation:stage_result; do
+  gate=$(awk -F'|' -v stage=" ${pair%:*} " '$2 == stage {print $4}' "$SK")
+  assert_eq " \`${pair#*:}\` " "$gate" "required check for ${pair%:*}"
+done
+sed -n '/^5\. /,/^6\. /p' "$SK" | grep -qF 'For `confirm_remote` require user confirmation before a possible push' \
+  && pass 'legacy remote confirmation precedes dispatch' || fail 'missing legacy push confirmation'
 report

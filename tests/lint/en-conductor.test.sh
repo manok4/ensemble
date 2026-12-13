@@ -18,9 +18,15 @@ fix=$(cat "${SK%/*}/references/fix-outcomes.md")
 res=$(cat "${SK%/*}/references/resume.md")
 has() { grep -qF -- "$1" "$SK" && pass "$2" || fail "$2" "missing: $1"; }
 section() { awk -v h="## $1" '$0==h{f=1; next} f&&/^## /{exit} f' "$SK"; }
+assert_eq 1 "$(grep -c '^## Stages' "$SK")" "one stages heading"
+assert_eq 1 "$(section Process | grep -c '^6\. ')" "one final report"
+has 'match a listed entry verbatim' 'resolve namespaced skills before dispatch'
+has 'log question <stage>' 'trail records each asked question'
 route=$(section Process | sed '/^4\./,$d')
 assert_contains "$route" '`--resume`: read `references/resume.md` before opening a new run' "resume must load its gate before starting a run"
 assert_contains "$route" 'Stop if the reference is missing' "resume cannot skip the saved options check"
+assert_contains "$route" 'Keep the whole request intact' "Conductor does not split before Fix"
+assert_contains "$fix" 'Do not run either one' "split returns the concerns to the user"
 fix_row=$(section Stages | grep '^| Fix |')
 assert_contains "$fix_row" 'stop if `references/fix-outcomes.md` is missing' "a missing outcome table blocks Fix dispatch"
 assert_contains "$fix_row" 'read `references/fix-outcomes.md` for every Fix result, including resumed Fix' "all Fix returns require the outcome table"
@@ -189,11 +195,13 @@ done
 
 # --- resume: the restriction and the code it describes survive ---
 assert_contains "$res" 'Flags given with `--resume` are refused' "--resume refuses flags"
-assert_contains "$res" '`branch` and `head` must equal the current branch and `HEAD`' "--resume stops on a changed HEAD after Build"
-assert_contains "$res" 'its `head` must be an ancestor of `HEAD`' "--resume continues a build that committed after Plan"
-assert_contains "$res" 'would re-triage committed work' "--resume never starts a fresh /en-fix on committed work"
-
-assert_contains "$res" 'never read a missing row as no flags' "--resume stops when the flags row is missing"
+assert_contains "$res" 'next --json --resume' "resume validates saved options, branch, HEAD and Fix ancestry with next"
+assert_contains "$res" 'before appending' "validate before recording resume"
+assert_contains "$res" 'committed-fix' "a committed Fix cannot restart"
+assert_contains "$res" 'missing-options' "no defaults without the saved row"
+for clause in 'next --json' 'remote_present' 'log stage plan skipped' 'log decision STAGE started RUN_ID' 'unknown check' 'confirm_remote' 'never dispatch' 'run_id' 'existing PR'; do
+  assert_contains "$(section Process)" "$clause" "transition gate: $clause"
+done
 
 # --- free text cannot reach the shell ---
 has "with each \`'\` written as \`'\\''\`" "free text goes in single quotes"
