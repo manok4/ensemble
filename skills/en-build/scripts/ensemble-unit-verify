@@ -144,6 +144,7 @@ _shq_words() {
 }
 
 # --- run one check -----------------------------------------------------------
+verify_started=$SECONDS
 FAILED=""; RAN=0; LINES=""; CHECKS_JSON=""
 
 run_check() {  # <label> <command>
@@ -234,9 +235,9 @@ _record_verify() {  # <rc>
   [ -x "$rm" ] || return 0
   nfail=$(printf '%s' "$FAILED" | wc -w | tr -d ' ')
   bash "$rm" emit --kind verify --json "$(printf \
-    '{"unit":"%s","tier":"%s","ran":%s,"failed":%s,"rc":%s,"checks":[%s]}' \
+    '{"unit":"%s","tier":"%s","ran":%s,"failed":%s,"rc":%s,"checks":[%s],"seconds":%s}' \
     "$(_json_escape "$UNIT")" "$(_json_escape "${TEST_SELECT_TIER:-none}")" \
-    "$RAN" "$nfail" "$1" "$CHECKS_JSON")" >/dev/null || true
+    "$RAN" "$nfail" "$1" "$CHECKS_JSON" "$((SECONDS - verify_started))")" >/dev/null || true
 }
 _record_verify "$(_verify_rc)"
 

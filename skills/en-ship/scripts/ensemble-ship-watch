@@ -110,6 +110,11 @@ BOTS_PENDING=""; BOT_READ_FAILURES=0; PR_HOST=""; PR_REPO=""
 emit() {  # $1=state $2=reason [$3=detail]
   STATE="$1"; REASON="$2"; DETAIL="${3:-}"
   elapsed=$(( $(date +%s) - START ))
+  local metrics
+  metrics="$(dirname "$0")/ensemble-run-metrics"
+  if [ -x "$metrics" ]; then
+    bash "$metrics" emit --kind watch --json "{\"seconds\":$elapsed}" >/dev/null 2>&1 || true
+  fi
   # Single-quoted values with embedded quotes neutralised: this output is eval'd.
   esc() { printf '%s' "$1" | tr '\n' ' ' | sed "s/'/'\\\\''/g"; }
   printf "SHIP_WATCH_STATE='%s'\n"          "$(esc "$STATE")"

@@ -33,11 +33,16 @@ assert_file_exists "$W" "the watch helper exists"
 
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
+export ENSEMBLE_RUN_LEDGER="$WORK/watch.jsonl"
+check_watch_time() {
+  assert_eq "[$(field ELAPSED)]" "$(jq -cs '[.[] | select(.kind=="watch") | .seconds]' "$ENSEMBLE_RUN_LEDGER")" "watch records one duration for $(field STATE)"
+}
 
 stub() { cat > "$WORK/bin/gh"; chmod +x "$WORK/bin/gh"; }
 
 # Runs the script with the stub on PATH. Sets RC, OUT (stdout) and ERRTXT.
 run() {
+  : > "$ENSEMBLE_RUN_LEDGER"
   OUT=$(PATH="$WORK/bin:$PATH" timeout 30 bash "$W" "$@" 2>"$WORK/err"); RC=$?
   ERRTXT=$(cat "$WORK/err")
 }
@@ -60,6 +65,7 @@ exit 1
 S
 run --pr 7 --poll-seconds 0
 assert_eq "gh-error"   "$(field STATE)"  "a TLS failure ends the watch instead of looping"
+check_watch_time
 assert_eq "network-tls" "$(field REASON)" "a certificate failure is classified as network-tls"
 assert_eq "1" "$RC" "an unpollable PR exits non-zero"
 printf '%s' "$ERRTXT" | grep -qF "needs outbound network access" \
@@ -113,6 +119,7 @@ esac
 S
 run --pr 7 --poll-seconds 0
 assert_eq "checks-settled" "$(field STATE)"        "a failing check is a settled state"
+check_watch_time
 assert_eq "checks-failed"  "$(field REASON)"       "the reason distinguishes red from green"
 assert_eq "0"              "$RC"                   "a red check exits 0; the caller decides what to do"
 assert_eq "backend-test"   "$(field FAILED_NAMES)" "the failing check is named for the repair step"
@@ -126,6 +133,7 @@ esac
 S
 run --pr 7 --poll-seconds 0
 assert_eq "checks-green" "$(field REASON)" "an all-green run reports checks-green"
+check_watch_time
 
 # --- nothing hangs ------------------------------------------------------------
 # Each of these used to be a plausible way to wait forever.
@@ -177,6 +185,7 @@ esac
 S
 run --pr 7 --poll-seconds 1 --max-seconds 3 --heartbeat-seconds 1
 assert_eq "timeout" "$(field STATE)" "pending checks eventually time out"
+check_watch_time
 assert_eq "2"       "$RC"            "a timeout has its own exit code"
 beats=$(printf '%s' "$ERRTXT" | grep -c 'still watching' || true)
 [ "${beats:-0}" -ge 1 ] \

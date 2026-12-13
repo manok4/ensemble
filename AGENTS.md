@@ -23,9 +23,9 @@ Put shared agent guidance here, never in `CLAUDE.md`, which only imports this fi
 - **Lint:** `bin/ensemble-lint --scope docs/`
 - **Typecheck:** `<unset>`
 - **Dev server:** `<unset>`
-- **Metrics:** `bin/ensemble-metrics --peer-value | --time | --selection`
+- **Metrics:** `bin/ensemble-metrics --peer-value | --time | --selection | --efficiency | --workflow | --review-value | --verification`
 
-`ensemble-metrics` prints three read-only reports over `~/.ensemble/analytics/<repo>.jsonl`, the one-line-per-run rollup the skills write. `ENSEMBLE_ANALYTICS_DIR` points it elsewhere. `tests/run.sh` sets it and gives every test a scratch run ledger, so stub peers never reach real metrics.
+`ensemble-metrics` prints seven read-only reports over `~/.ensemble/analytics/<repo>.jsonl`, the one-line-per-run rollup the skills write. `ENSEMBLE_ANALYTICS_DIR` points it elsewhere. `tests/run.sh` sets it and gives every test a scratch run ledger, so stub peers never reach real metrics.
 
 ## Repo layout
 

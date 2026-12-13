@@ -36,6 +36,10 @@ TEST_NAME="peer isolation flags"
 
 INVOKE="$REPO_ROOT/skills/en-plan/scripts/ensemble-peer-invoke"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# Direct runs bypass tests/run.sh and must never emit into a live build.
+export ENSEMBLE_RUN_LEDGER="$T/no-run.jsonl" ENSEMBLE_ANALYTICS_DIR="$T/analytics"
+# Start with the unmarked host. The host-specific cases set their own signals.
+unset CODEX_HOME CODEX_VERSION ANTIGRAVITY_AGENT ENSEMBLE_PEER_DETACH
 mkdir -p "$T/bin"; printf 'peer review of a plan\n' > "$T/p"
 ARGV="$T/argv"; CALLS="$T/calls"
 
@@ -344,6 +348,10 @@ grep -q 'start:forking' "$J7/trace" 2>/dev/null \
 # The override, both ways, so an operator can pin either behaviour.
 J8="$T/job8"; start_job "$J8" ENSEMBLE_PEER_DETACH=never
 J9="$T/job9"; start_job "$J9" CODEX_HOME=/tmp/not-real ENSEMBLE_PEER_DETACH=always
+# Finish both detached jobs before the next case replaces their executable.
+for job in "$J7" "$J9"; do
+  assert_eq "done" "$(bash --noprofile --norc -c '. "$1"; ensemble_peer_wait "$2" --max-secs 10' _ "$INVOKE" "$job")" "detached peer completes in $(basename "$job")"
+done
 grep -q 'start:no-detach-on-this-host' "$J8/trace" 2>/dev/null \
   && grep -q 'start:forking' "$J9/trace" 2>/dev/null \
   && pass "ENSEMBLE_PEER_DETACH pins the launch either way" \
@@ -363,8 +371,13 @@ grep -q 'invoke:marker-written' "$J7/trace" && grep -q 'invoke:exec-begin' "$J7/
 # way the field failure did, and asserting on the SIGNATURE of that run: the
 # out-file absent (the shell creates it before the command execs, so its absence
 # is proof nothing ran) while the job is still not terminal.
+# A killed launcher can leave its child holding the test runner's output pipe.
+# Let the child exit when the case ends, even if the launcher has already died.
+blocking_peer() {
+  mkstub claude "while [ -d \"$1\" ] && [ ! -f \"$1/release\" ] && [ \"\$SECONDS\" -lt 60 ]; do sleep 0.2; done"
+}
 J4="$T/job4"
-mkstub claude 'sleep 60'
+blocking_peer "$J4"
 bash --noprofile --norc -c '
   set -eu; export PATH="$1:$PATH"; . "$2"
   ensemble_peer_start --job-dir "$3" --peer-cmd "claude -p" --prompt-file "$4" \
@@ -389,9 +402,10 @@ printf '%s' "$res" | grep -q 'peer-failed:died' \
 printf '%s' "$res" | grep -q '"effort":"high"' && printf '%s' "$res" | grep -q '"model_alias":"opus"' \
   && pass "the dead job's decision keeps the tier and alias start recorded" \
   || fail "the dead job's decision keeps the tier and alias" "$res"
+: > "$J4/release"
 # A LIVE job must not be called dead: the ceiling is still what bounds it.
 J5="$T/job5"
-mkstub claude 'sleep 60'
+blocking_peer "$J5"
 bash --noprofile --norc -c '
   set -eu; export PATH="$1:$PATH"; . "$2"
   ensemble_peer_start --job-dir "$3" --peer-cmd "claude -p" --prompt-file "$4" --out-file "$3/peer.json" >/dev/null
@@ -401,6 +415,7 @@ w=$(bash --noprofile --norc -c '. "$1"; ensemble_peer_wait "$2" --max-secs 2' _ 
   && pass "a live peer still reports running, not died" \
   || fail "a live peer still reports running" "wait=$w/$wrc"
 pid5=$(cat "$J5/pid" 2>/dev/null); [ -z "$pid5" ] || { pkill -P "$pid5" 2>/dev/null; kill "$pid5" 2>/dev/null; } || true
+: > "$J5/release"
 
 # --- 13. the peer's own receipt: what the pass cost, in the CLI's own numbers ----
 # Nothing recorded cost or tokens, so no report could ask whether a peer earned

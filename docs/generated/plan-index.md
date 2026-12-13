@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-10
-total_entries: 33
+updated: 2026-12-13
+total_entries: 42
 ---
 
 # Plans — index
@@ -12,7 +12,14 @@ total_entries: 33
 
 ## Active
 
-_(none)_
+- [`EN36-improvement_qa-verification-reuse.md`](../plans/active/EN36-improvement_qa-verification-reuse.md) — **EN36** Reuse complete Build checks in immediate QA (draft)
+- [`EN37-improvement_progressive-skill-loading.md`](../plans/active/EN37-improvement_progressive-skill-loading.md) — **EN37** Load only the instructions a route needs (open)
+- [`EN38-improvement_conductor-next-stage.md`](../plans/active/EN38-improvement_conductor-next-stage.md) — **EN38** Derive the next Conductor stage from the trail (open)
+- [`EN39-improvement_stage-context.md`](../plans/active/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (draft)
+- [`EN40-improvement_focused-review-inputs.md`](../plans/active/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (open)
+- [`EN41-improvement_simplifier-experiment.md`](../plans/active/EN41-improvement_simplifier-experiment.md) — **EN41** Compare one simplifier with three on routine changes (draft)
+- [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (draft)
+- [`EN43-improvement_workflow-benchmarks.md`](../plans/active/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (draft)
 
 ## Completed
 
@@ -49,3 +56,4 @@ _(none)_
 - [`EN32-feature_strategy-section.md`](../plans/completed/EN32-feature_strategy-section.md) — **EN32** Strategy section in the foundation, consumed across skills (shipped 2026-11-24)
 - [`EN33-feature_antigravity-host.md`](../plans/completed/EN33-feature_antigravity-host.md) — **EN33** Antigravity CLI as a third Ensemble host (shipped 2026-12-09)
 - [`EN34-feature_config-peer-and-agy-models.md`](../plans/completed/EN34-feature_config-peer-and-agy-models.md) — **EN34** Choose the review peer and Antigravity models from the config file (shipped 2026-12-10)
+- [`EN35-improvement_efficiency-baseline.md`](../plans/completed/EN35-improvement_efficiency-baseline.md) — **EN35** Measure workflow efficiency before changing execution (shipped 2026-12-13)

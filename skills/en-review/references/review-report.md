@@ -56,6 +56,18 @@ Read at the output-report step. This file is the **single owner of the envelope 
 
 `sub_threshold_findings[]` holds the findings below the confidence threshold, in the same shape as `findings[]`. It is present in every mode and is never filed as tech debt (`references/review-confidence-gating.md`).
 
+## Outcome metrics
+
+For step 13, use the reviewers that actually returned results (`cross`, `host` or
+`peer`) and the tier that ran. Use JSON null for unavailable values. Count
+incomplete reviewer results in `incomplete`. For `applied_by_source`, group
+the recorded applied fixes by their canonical reconciliation bucket and severity.
+For a single source, assign its fixes to `host_only` or `peer_only`. Count each
+fix once. For example, `{"peer_only":{"P1":1},"corroborated":{"P2":2}}`
+accounts for three applied fixes. Omit zero buckets, use `{}` for no fixes and
+null if attribution is incomplete. Allowed buckets are `peer_only`, `host_only`,
+`corroborated` and `conflicting`. Never include IDs, titles, paths or prose.
+
 ## Mandatory outcome lines
 
 **Five lines, one rule: EVERY run emits exactly ONE of each, and every line is DERIVED from its structured envelope object, never composed independently.** A missing line is then always distinguishable from a decision that went the quiet way, which is the whole point (D42): a gate that can override silently is not auditable.
