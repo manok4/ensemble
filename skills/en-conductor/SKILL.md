@@ -71,6 +71,8 @@ Plan route: Plan, Build, QA, Learn, Ship. Fix route: Fix. Brainstorm and foundat
 | Brainstorm | session | invoke `/en-brainstorm <request>` | the run ends, naming `/en-conductor <design-path>`, or `/en-conductor <IDENT>` for an issue |
 | Foundation | session | invoke `/en-foundation <request>` | the run ends, naming the next command |
 
+**Immediate QA only.** When the immediately preceding Build passed both gates in this uninterrupted run and returned exactly one `qa_receipt: ID` line matching `^qa_receipt: [A-Za-z0-9._-]+$`, pass `--after-build ID` to QA, never on resume, fallback or redispatch. Keep the ID in memory only. Otherwise invoke plain `/en-qa`. The browser decision stays unchanged.
+
 **QA's summary and review link.** When QA returns, `ok` or `failed`, log one line as the stage's evidence: `log stage qa <ok|failed> '<summary>; <link line>; <page line>'`, with QA's `link:` and `page:` lines as it printed them. The summary is `<n> flows: <p> Pass, <f> Fail, <s> Skip; <b> bugs fixed`, or `system checks failed: <check>`, or `browser phase skipped: <reason>`. The last two have no evidence lines. The report prints this row under a QA heading, read from the trail so a resumed run shows it too, and puts the review link on a line of its own: the `link:` URL, or, when it reads `link: none: <reason>`, the `page:` path followed by that reason.
 
 A stage's report is a claim, which is why Build and Ship confirm it from git and GitHub. **Never re-run simplify or review at the top level:** `/en-build` runs `/en-simplify` and `/en-review --cross` inside its own post-build phase (D52).

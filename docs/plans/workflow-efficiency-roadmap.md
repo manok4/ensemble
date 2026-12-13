@@ -18,7 +18,7 @@ Read only the current plan and its prerequisites when building. Keep one change 
 |---|---|---|---|
 | 1 | [EN35](completed/EN35-improvement_efficiency-baseline.md) | Local baseline, schema 1 and four reports | Existing reports agree on historical data. New fields distinguish zero from unknown. |
 | Before the first change | [EN43](active/EN43-improvement_workflow-benchmarks.md) U1 | Freeze the EN35 control, case list and record format | A trial can be reproduced and incomplete measurements stay visible. |
-| 2 | [EN36](active/EN36-improvement_qa-verification-reuse.md) | After EN35, pass one eligible Build result directly to QA | One fewer suite on an unchanged eligible UI case. Every stale control runs the original checks. |
+| 2 | [EN36](completed/EN36-improvement_qa-verification-reuse.md) | After EN35, pass one eligible Build result directly to QA | One fewer suite on an unchanged eligible UI case. Every stale control runs the original checks. |
 | 3 | [EN37](active/EN37-improvement_progressive-skill-loading.md) | After EN36, measure reading paths and move conditional instructions | Fresh plan and quick review both read fewer bytes. Equal-weight case totals do not grow. |
 | 4 | [EN38](active/EN38-improvement_conductor-next-stage.md) | After EN37, derive the next action from the existing trail | Resume reads fewer bytes, preserves restrictions and repeats no completed effect. |
 | 5 | [EN39](active/EN39-improvement_stage-context.md) | After EN38, bound stage briefs. Test research reuse separately | Combined brief and follow-up reads shrink. A reset preserves the same decisions. Drop research reuse independently if it costs more. |

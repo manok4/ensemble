@@ -82,3 +82,18 @@ On 2026-12-13, EN43 U1 froze the merged EN35 control for EN36 and the end-to-end
 | review-clean | `02040d1714b4918192fc8d94013c98044cefcd49af93ee9a006be2848cdff122` | Resolved the clean review in peer mode |
 
 Two cases resolved. Zero model calls and zero measured pairs. The dry runs check fixture selection only. QA savings remain unknown until EN36 counts full suite invocations on the same fixtures in both arms.
+
+### EN36, immediate QA reuse on 2026-12-13
+
+Three alternating pairs compared the EN35 control `5f2278d` with EN36 `db5027c` on the frozen `conductor-ui-runs-qa` cart above. This scripted stage comparison used the actual receipt helpers, Node test runner and headless Chrome. It did not run the entire Conductor route. Cache state was unknown. The timers include both browser visits. No model was involved in the timed runs.
+
+| Arm | Duplicate suites per run | Elapsed seconds in repeat order | Median seconds |
+|---|---|---|---|
+| Control | 1, 1, 1 | 5, 3, 3 | 3 |
+| Reuse | 0, 0, 0 | 5, 5, 5 | 5 |
+
+To repeat, use the cart base on a feature branch with a local origin default ref. Run `node --test` at Build, write the ordinary receipt, and make the empty trailer commit. For reuse, verify the tree and write the final QA proof with a pinned environment ID and `full_suite,unit`. At QA, repeat the suite on the control and verify proof on the candidate. Open `public/index.html` over loopback. Both arms displayed 8. Add a test that two items priced at 5 total 10, confirm it fails, multiply price by quantity in the hook, then rerun the tests and reload. Both arms passed after the fix and displayed 13. The edited candidate rejected the old proof.
+
+Separate headless QA sessions used counted commands with `--after-build cart-1 --system-only --no-fix`. The unchanged case logged a hit and ran lint and tests once across both stages. An edit after Build caused a fingerprint mismatch and two invocations each. One `conductor-backend-skips-qa` behavioral run passed with QA skipped.
+
+Keep the shortcut opt-in for expensive hermetic suites. It saved a suite invocation in every pair but took longer on this small fixture. These trials do not measure real-world eligibility or token savings.

@@ -463,4 +463,87 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 assert_eq 0 "$racy_bad" "a same-size edit right after a commit verifies against its own receipt (12 runs)"
 
+# Immediate QA needs proof from one Build. The outer Ship receipt still merges.
+Q=$(new_repo qa)
+qgit() { git -C "$Q" "$@"; }
+qgit update-ref refs/remotes/origin/main HEAD
+qgit symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+export ENSEMBLE_QA_ENV_ID="fixture-pinned-runtime"
+qfile="$Q/.git/ensemble/receipt.json"
+cat > "$Q/AGENTS.md" <<'MAP'
+- **Test:** `node --test`
+- **Lint:** `<unset>`
+- **Typecheck:** `<unset>`
+MAP
+qwrite() { (cd "$Q" && "$R" write --qa-run build.1 --base origin/main --by en-build --check unit=passed "$@") >/dev/null 2>&1; }
+qverify() { verdict "$Q" --qa-run build.1 --base origin/main --requires "$1,unit" "${@:2}"; }
+(cd "$Q" && "$R" write --by en-review --check lint=passed) >/dev/null
+qwrite --check full_suite=passed
+assert_eq "1 check-not-recorded" "$(qverify full_suite,lint)" "Review lint cannot complete Build proof"
+assert_eq "0 ok" "$(verdict "$Q" --requires full_suite,lint)" "Ship keeps the ordinary union"
+qwrite --check full_suite=passed --check lint=passed
+assert_eq "0 ok" "$(qverify full_suite,lint)" "proof includes this write's checks"
+assert_eq "1 check-not-recorded" "$(verdict "$Q" --qa-run other --base origin/main --requires full_suite,unit)" "wrong Build"
+assert_eq "1 check-not-recorded" "$(ENSEMBLE_QA_ENV_ID=other qverify full_suite)" "wrong runtime"
+assert_eq "1 check-not-recorded" "$(qverify full_suite,full_suite)" "duplicate requirement"
+assert_eq "1 check-not-recorded" "$(qverify lint)" "no full suite requested"
+assert_eq "1 check-not-recorded" "$(verdict "$Q" --qa-run build.1 --requires full_suite)" "base is mandatory"
+if grep -qF "$ENSEMBLE_QA_ENV_ID" "$qfile"; then fail "runtime ID exposed"; else pass "runtime ID stays private"; fi
+cp "$qfile" "$WORK/saved"
+# Freeze Python's wall clock for a deterministic boundary without a production override.
+mkdir -p "$WORK/clock"
+echo 'import time, os; time.time = lambda: float(os.environ["NOW"])' > "$WORK/clock/sitecustomize.py"
+stamp=$(jq -r '.qa_proof.written_at | fromdateiso8601' "$qfile" 2>/dev/null || echo 0)
+at_age() { PYTHONPATH="$WORK/clock" NOW=$((stamp + $1)) qverify full_suite "${@:2}"; }
+assert_eq "0 ok" "$(at_age 900)" "15 minutes inclusive"
+assert_eq "1 check-not-recorded" "$(at_age 901)" "older proof expires"
+assert_eq "1 check-not-recorded" "$(at_age -1)" "future proof refused"
+assert_eq "1 expired" "$(at_age 121 --ttl 2)" "stricter ordinary TTL wins"
+for change in '.qa_proof = []' '.qa_proof.written_at = "bad"' '.qa_proof.dependency_hashes = null' '.qa_proof.checks = {}'; do
+  jq "$change" "$WORK/saved" > "$qfile"
+  assert_eq "1 check-not-recorded" "$(qverify full_suite)" "invalid proof ($change)"
+  assert_eq "0 ok" "$(verdict "$Q" --requires full_suite)" "ordinary checks ignore $change"
+done
+cp "$WORK/saved" "$qfile"
+qgit update-ref refs/remotes/origin/other HEAD
+qgit symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/other
+assert_eq "1 check-not-recorded" "$(qverify full_suite)" "default ref changed at identical SHA"
+qgit symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+qgit commit -qm empty --allow-empty
+assert_eq "1 check-not-recorded" "$(qverify full_suite)" "same tree at different HEAD"
+qwrite --check full_suite=passed
+(cd "$Q" && "$R" write --by en-review --check lint=passed) >/dev/null
+assert_eq "1 check-not-recorded" "$(qverify full_suite)" "ordinary write drops proof"
+for invalid in '--check targeted_tests=passed' '--check full_suite=passed --by en-review' \
+    '--check full_suite=passed --check full_suite=passed' '--check full_suite=passed --check red_test=passed'; do
+  if qwrite $invalid; then fail "accepted $invalid"; else pass "no QA proof for $invalid"; fi
+done
+if ENSEMBLE_QA_ENV_ID= qwrite --check full_suite=passed; then fail "empty runtime"; else pass "runtime required"; fi
+mkdir "$Q/pkg"
+echo lock > "$Q/pkg/yarn.lock"
+chmod 000 "$Q/pkg/yarn.lock"
+if qwrite --check full_suite=passed --dep pkg/yarn.lock; then fail "unreadable lock"; else pass "refuse unreadable locks"; fi
+chmod 600 "$Q/pkg/yarn.lock"
+if qwrite --check full_suite=passed; then fail "missing lock"; else pass "must name every lock"; fi
+qwrite --check full_suite=passed --dep pkg/yarn.lock
+assert_eq "0 ok" "$(qverify full_suite)" "untracked nested lock included"
+jq '.qa_proof.dependency_hashes = {}' "$qfile" > "$WORK/missing" && cp "$WORK/missing" "$qfile"
+assert_eq "1 check-not-recorded" "$(qverify full_suite)" "stored membership rechecked"
+rm "$Q/pkg/yarn.lock"; ln -s ../src.txt "$Q/pkg/yarn.lock"
+if qwrite --check full_suite=passed --dep pkg/yarn.lock; then fail "symlink"; else pass "no symlink lock"; fi
+rm "$Q/pkg/yarn.lock"
+qwrite --check full_suite=passed
+mkdir "$WORK/fail-list"
+cat > "$WORK/fail-list/git" <<'GIT'
+#!/bin/sh
+[ "$*" != "ls-files -z --cached --others --exclude-standard" ] || exit 1
+exec "$REAL_GIT" "$@"
+GIT
+chmod +x "$WORK/fail-list/git"
+export REAL_GIT=$(command -v git)
+# Empty on purpose. Swallowing a failed listing would otherwise also look like a missing lock.
+assert_eq "0 ok" "$(qverify full_suite)" "empty lock set normally qualifies"
+assert_eq "0 ok" "$(PATH="$WORK/fail-list:$PATH" verdict "$Q" --requires full_suite)" "listing failure leaves ordinary fingerprint intact"
+assert_eq "1 check-not-recorded" "$(PATH="$WORK/fail-list:$PATH" qverify full_suite)" "enumeration error is not an empty set"
+if PATH="$WORK/fail-list:$PATH" qwrite --check full_suite=passed; then fail "failed listing"; else pass "listing required at write"; fi
 report

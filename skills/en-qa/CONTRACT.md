@@ -9,6 +9,7 @@ never on `SKILL.md` internals and never on a file inside this directory.
 |---|---|
 | `/en-qa` | `en-loop`'s Morning Review, as independent verification of the loop's branch |
 | `/en-qa` | `en-conductor`, on the plan route, when the branch diff needs a browser |
+| `/en-qa --after-build ID` | `en-conductor` only, immediately after a successful Build. Verified proof may cover Phase 1. Browser and post-edit checks still run. |
 | `/en-qa [--url <url>] [--browser \| --system-only] [--flow <name> \| --all-flows] [--driver <auto\|host\|playwright>] [--no-fix]` | a person |
 
 This skill is model-invocable on purpose. A `disable-model-invocation: true`

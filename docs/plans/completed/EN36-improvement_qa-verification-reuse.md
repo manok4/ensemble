@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN36
 title: Reuse complete Build checks in immediate QA
-status: draft
-location: active
+status: completed
+location: completed
 created: 2026-12-13
-shipped:
+shipped: 2026-12-13
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -15,7 +15,7 @@ resolves: []
 peer_review_verdict: revise
 peer_review_iterations: 2
 peer_review_last_run: 2026-12-13
-peer_review_plan_hash:
+peer_review_plan_hash: 18b4d18f1dca339bc781309e6d5397706f3e6d8b9fcbb721d85cbf35b49b740c
 peer_review_resolutions:
   - finding_id: 1-1
     iteration: 1

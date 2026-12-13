@@ -16,11 +16,15 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 
 2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit (peer subprocess shouldn't QA in CI).
 2a. **Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-qa`. Fire-and-forget; it never blocks a run, and `references/run-metrics.md` states the contract.
-3. **Phase 1 — system checks.** Run in this order; stop on first failure:
+3. **Phase 1 — system checks.** With `--after-build ID` from Conductor, try the handoff below. Otherwise, including standalone QA, run in this order; stop on first failure:
    - Project lint (the lint command `AGENTS.md` declares).
    - Typecheck if applicable.
-   - Project test suite.
+   - Project test suite, including every named suite.
    On failure: report what failed, surface to user, exit. Don't proceed to browser QA on a broken build.
+
+   **Immediate Build handoff.** Require caller-driven QA and a nonempty `ENSEMBLE_QA_ENV_ID`. Independently read the current project map. LIST starts with `full_suite`, plus every declared lint and typecheck except explicit `<unset>`. Include every test suite. A single command or `test` maps to `unit`, and `test:NAME` to `NAME`. Names must be unique and match `[A-Za-z0-9_.-]+`. Named suites cannot use `unit`, `lint`, `typecheck`, `full_suite`, `targeted_tests` or `red_test`. Resolve `git symbolic-ref refs/remotes/origin/HEAD` locally and strip `refs/remotes/` for REF. On missing or ambiguous inputs, skip lookup and run all checks.
+
+   From the root run `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --qa-run "$ID" --base "$REF" --requires "$LIST" --json` with comma-separated LIST. The helper checks LIST against the project map. Exit 0 with `valid: true` permits reuse for Phase 1 only. Any other result runs the entire phase in order. Label each check reused, executed or unset. Keep browser work, evidence, CI and every post-edit regression check unchanged. Never reuse proof after an edit.
 4. **Detect URL.** Browser QA needs a URL. Sources, in order:
    - `--url <url>` flag.
    - PR comment containing a Vercel/Cloudflare preview URL (regex match).
@@ -76,6 +80,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 
 | Flag | Effect |
 |---|---|
+| `--after-build ID` | Optional immediate handoff from Conductor only |
 | `--url <url>` | Override URL detection |
 | `--system-only` | Skip Phase 2 (browser QA). Wins over `--browser`. |
 | `--browser` | Force Phase 2 even when the detector finds no frontend files changed. |

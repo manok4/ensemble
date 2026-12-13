@@ -36,6 +36,7 @@ A build summary. Callers branch on:
 | `simplify_pass` | `completed` · `not_applicable` · `failed` · `missing` |
 | `branch_review_pass` | `completed` · `fallback_completed` · `failed` · `missing` |
 | `learning_checkpoint` | `captured (N learnings)` · `intentionally_skipped` · `up_to_date` · `ci_environment` |
+| `qa_receipt: ID` | optional ledger run ID after a successful audit and verified Build proof, for immediate QA only |
 | audit verdict | `ok` · `failed` |
 | `gate_required: U<N>` | no question tool reached the user at a safety gate; the unit did not run, and earlier units stay committed |
 | `needs-decision: U<N>: <question>` | no question tool reached the user at another stop-and-ask; earlier units stay committed |

@@ -24,6 +24,7 @@
 #   ensemble-verification-receipt write --check <name>=passed [--check ...]
 #                                       [--base <ref>] [--dep <path>]... [--by <who>]
 #   ensemble-verification-receipt verify [--requires <a,b>] [--since <sha>] [--ttl <minutes>] [--json]
+#   For immediate QA only, add --qa-run ID --base origin/<default> to write and verify.
 #   ensemble-verification-receipt red --test <path> --since <sha> -- <cmd...>
 #   ensemble-verification-receipt show [--json]
 #
@@ -191,14 +192,112 @@ resolve_base() {  # $1=ref -> sha, or empty
   git rev-parse --verify --quiet "$1" 2>/dev/null || true
 }
 
+# A Build proof belongs to one write. Never infer it from the merged receipt.
+# Compute the same local facts on both paths, without trusting paths in the proof.
+qa_snapshot() {
+  python3 - "$REPO_TOP" "$@" <<'PY'
+import hashlib, json, os, re, stat, subprocess, sys
+from pathlib import Path
+
+root, run, base, operation, supplied, *args = sys.argv[1:]
+locks = {b"package-lock.json", b"pnpm-lock.yaml", b"yarn.lock", b"bun.lock", b"poetry.lock",
+         b"uv.lock", b"Pipfile.lock", b"Cargo.lock", b"go.sum", b"composer.lock", b"Gemfile.lock"}
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL)
+
+def require(condition):
+    if not condition:
+        sys.exit(1)
+
+def project_checks():
+    # Accept the project-shape bullets only. Never execute a project command here.
+    path = Path(root) / "AGENTS.md"
+    require(path.is_file() and not path.is_symlink())
+    lines = path.read_text(encoding="utf-8").splitlines()
+    def command(label):
+        prefix = "- **" + label + ":**"
+        matches = [line[len(prefix):].strip() for line in lines if line.startswith(prefix)]
+        require(len(matches) == 1)
+        field = re.fullmatch(r"`([^`]+)`", matches[0])
+        require(field and field[1].strip())
+        return field[1].strip()
+
+    needed = {"full_suite"}
+    for label in ("Lint", "Typecheck"):
+        if command(label) != "<unset>":
+            needed.add(label.lower())
+    tests = command("Test").split("&&")
+    for item in tests:
+        item = item.strip()
+        require(item and item != "<unset>" and not re.search(r"[;&|<>]", item))
+        named = re.fullmatch(r"(?:(?:npm|pnpm|yarn|bun)(?: run)? )?test:([A-Za-z0-9_.-]+)", item)
+        if named:
+            key = named[1]
+            require(key not in ("unit", "lint", "typecheck", "targeted_tests", "red_test"))
+        else:
+            require("test:" not in item and (len(tests) == 1 or re.fullmatch(
+                r"(?:(?:npm|pnpm|yarn|bun)(?: run)? )?test", item)))
+            key = "unit"
+        require(key not in needed)
+        needed.add(key)
+    return needed
+
+try:
+    if operation == "write":
+        keys = [check.split("=", 1)[0] for check in supplied.split()]
+    else:
+        keys = supplied.split(",")
+    require(project_checks() <= set(keys) and len(keys) == len(set(keys)))
+    env = os.environ.get("ENSEMBLE_QA_ENV_ID")
+    require(env and re.fullmatch(r"[A-Za-z0-9._-]+", run))
+    ref = git("symbolic-ref", "refs/remotes/origin/HEAD").decode().strip()
+    require(ref.startswith("refs/remotes/origin/") and ref == "refs/remotes/" + base)
+    head = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    sha = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+    require(head and sha)
+    hashes = {}
+    listing = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    require(not listing or listing.endswith(b"\0"))
+    for raw in listing.split(b"\0"):
+        if raw.rsplit(b"/", 1)[-1] not in locks:
+            continue
+        name = raw.decode()
+        # The ordinary schema-1 shell transport separates paths by whitespace and '='.
+        require(not re.search(r"[\s=*?\[]", name))
+        path = Path(root) / name
+        require(path.resolve(strict=True) == path and path.is_file())
+        require(path.stat().st_mode & (stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH))
+        with path.open("rb") as stream:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+            hashes[name] = digest.hexdigest()
+    if operation == "write":
+        require(sorted(args) == sorted(hashes))
+    print(json.dumps(dict(run_id=run, head_sha=head, base_ref=base, base_sha=sha,
+                          dependency_hashes=hashes, env_sha256=hashlib.sha256(env.encode()).hexdigest())))
+except (OSError, RuntimeError, UnicodeError, subprocess.CalledProcessError):
+    sys.exit(1)
+PY
+}
+
+qa_refused() {
+  printf '%s\n' "QA proof not recorded: $1" >&2
+  _record_receipt write miss check-not-recorded
+}
+
 # --- write -------------------------------------------------------------------
 cmd_write() {
-  checks=""; base_ref=""; deps=""; by="unknown"
+  checks=""; base_ref=""; by="unknown"; qa_run=""; qa=""
+  local -a deps=()
+  local bad_check=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --check) [ $# -ge 2 ] || die "--check needs <name>=passed"; checks="$checks $2"; shift 2 ;;
+      --check) [ $# -ge 2 ] || die "--check needs <name>=passed"; [[ "$2" =~ ^[A-Za-z0-9_.-]+=passed$ ]] || bad_check=1; checks="$checks $2"; shift 2 ;;
       --base)  [ $# -ge 2 ] || die "--base needs a ref";          base_ref="$2";      shift 2 ;;
-      --dep)   [ $# -ge 2 ] || die "--dep needs a path";          deps="$deps $2";    shift 2 ;;
+      --dep)   [ $# -ge 2 ] || die "--dep needs a path";          deps+=("$2");    shift 2 ;;
+      --qa-run) [ -z "$qa_run" ] && [ -n "${2:-}" ] || die "--qa-run needs one ID"; qa_run="$2"; shift 2 ;;
       --by)    [ $# -ge 2 ] || die "--by needs a name";           by="$2";            shift 2 ;;
       *) die "ensemble-verification-receipt write: unknown argument $1" ;;
     esac
@@ -207,6 +306,7 @@ cmd_write() {
 
   # Only `passed` is recordable. Refusing here keeps "a receipt exists" and
   # "something passed" the same statement, so no consumer has to check both.
+  set -f
   for c in $checks; do
     case "$c" in
       *=passed) ;;
@@ -215,20 +315,27 @@ cmd_write() {
     esac
   done
 
-  base_sha=""
-  [ -n "$base_ref" ] && base_sha=$(resolve_base "$base_ref")
-
-  dep_pairs=""
-  for d in $deps; do
-    dep_pairs="$dep_pairs $d=$(hash_file "$d")"
-  done
+  head_sha=""; base_sha=""; dep_pairs=""
+  if [ -n "$qa_run" ]; then
+    [ "$by" = en-build ] && [ "$bad_check" = 0 ] || { qa_refused "invalid writer or checks"; return 1; }
+    qa=$(qa_snapshot "$qa_run" "$base_ref" write "$checks" ${deps[@]+"${deps[@]}"}) || {
+      qa_refused "check the project map, run ID, environment, base and lockfiles"
+      return 1
+    }
+  else
+    head_sha=$(git rev-parse HEAD 2>/dev/null || printf '')
+    [ -n "$base_ref" ] && base_sha=$(resolve_base "$base_ref")
+    for d in ${deps[@]+"${deps[@]}"}; do
+      dep_pairs="$dep_pairs $d=$(hash_file "$d")"
+    done
+  fi
 
   mkdir -p "$RECEIPT_DIR" || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
 
   FP="$(fingerprint)" \
-  HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || printf '')" \
+  HEAD_SHA="$head_sha" \
   BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" BY="$by" \
-  CHECKS="$checks" DEPS="$dep_pairs" \
+  CHECKS="$checks" DEPS="$dep_pairs" QA="$qa" \
   python3 - "$RECEIPT" <<'PY'
 import json, os, sys, time
 checks = {c.split('=', 1)[0]: 'passed' for c in os.environ['CHECKS'].split()}
@@ -246,6 +353,16 @@ doc = {
     "written_at": now,
     "repo_path": os.environ['REPO'],
 }
+
+if os.environ['QA']:
+    proof = json.loads(os.environ['QA'])
+    if (not checks.get('full_suite') or len(checks) != len(os.environ['CHECKS'].split())
+            or {'red_test', 'targeted_tests'}.intersection(checks)
+            or doc['source_fingerprint'].startswith('unfingerprintable-')):
+        sys.exit(1)
+    for key in ('head_sha', 'base_sha', 'dependency_hashes'):
+        doc[key] = proof[key]
+    doc['qa_proof'] = dict(proof, checks=checks, written_at=now)
 
 # Merge, but ONLY into a receipt describing this exact tree in this exact repo.
 # Anything else and the prior checks are about code that is no longer here.
@@ -284,6 +401,10 @@ with open(tmp, 'w') as fh:
     fh.write('\n')
 os.replace(tmp, sys.argv[1])
 PY
+  if [ "$?" -ne 0 ]; then
+    [ -z "$qa_run" ] || qa_refused "invalid proof or receipt write failed"
+    return 1
+  fi
   printf 'receipt written: %s\n' "$RECEIPT"
   _record_receipt write ok wrote 0 "$(python3 -c 'import json, sys
 print(json.dumps([t.split("=", 1)[0] for t in sys.argv[1].split() if "=" in t]))' "$checks" 2>/dev/null)"
@@ -418,9 +539,11 @@ PY
 
 # --- verify ------------------------------------------------------------------
 cmd_verify() {
-  requires=""; ttl="$TTL_DEFAULT_MINUTES"; as_json=0; since=""
+  requires=""; ttl="$TTL_DEFAULT_MINUTES"; as_json=0; since=""; qa_run=""; expected_base=""; qa=""
   while [ $# -gt 0 ]; do
     case "$1" in
+      --qa-run) [ -z "$qa_run" ] && [ -n "${2:-}" ] || die "--qa-run needs one ID"; qa_run="$2"; shift 2 ;;
+      --base) [ $# -ge 2 ] || die "--base needs a ref"; expected_base="$2"; shift 2 ;;
       --requires) [ $# -ge 2 ] || die "--requires needs a list"; requires="$2"; shift 2 ;;
       --since)    [ $# -ge 2 ] || die "--since needs a sha";     since="$2";    shift 2 ;;
       --ttl)      [ $# -ge 2 ] || die "--ttl needs minutes";     ttl="$2";      shift 2 ;;
@@ -429,6 +552,7 @@ cmd_verify() {
     esac
   done
 
+  [ -z "$expected_base" ] || [ -n "$qa_run" ] || die "--base requires --qa-run"
   red_reason=""
   case ",$(printf '%s' "$requires" | tr ' ' ','),"  in
     *,red_test,*)
@@ -452,8 +576,11 @@ cmd_verify() {
   # The live side of every comparison is computed here, in shell, so the checker
   # below only compares. A recorded dependency is re-hashed from its own path, so
   # a deleted lockfile reads as "absent" and mismatches rather than disappearing.
-  live_deps=""
-  recorded_deps=$(python3 - "$RECEIPT" <<'PY' 2>/dev/null || true
+  live_base=""; live_deps=""
+  if [ -n "$qa_run" ]; then
+    qa=$(qa_snapshot "$qa_run" "$expected_base" verify "$requires") || qa=invalid
+  else
+    recorded_deps=$(python3 - "$RECEIPT" <<'PY' 2>/dev/null || true
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
@@ -463,11 +590,11 @@ for k in sorted(d.get('dependency_hashes') or {}):
     print(k)
 PY
 )
-  for d in $recorded_deps; do
-    live_deps="$live_deps $d=$(hash_file "$d")"
-  done
-
-  base_ref=$(python3 - "$RECEIPT" <<'PY' 2>/dev/null || true
+    set -f
+    for d in $recorded_deps; do
+      live_deps="$live_deps $d=$(hash_file "$d")"
+    done
+    base_ref=$(python3 - "$RECEIPT" <<'PY' 2>/dev/null || true
 import json, sys
 try:
     print((json.load(open(sys.argv[1])).get('base_ref') or ''))
@@ -475,15 +602,15 @@ except Exception:
     pass
 PY
 )
-  live_base=""
-  [ -n "$base_ref" ] && live_base=$(resolve_base "$base_ref")
+    [ -n "$base_ref" ] && live_base=$(resolve_base "$base_ref")
+  fi
 
   _reason_out=$(mktemp 2>/dev/null) || _reason_out=""
   FP="$(fingerprint)" REPO="$REPO_TOP" LIVE_BASE="$live_base" \
-  LIVE_DEPS="$live_deps" REQUIRES="$requires" TTL="$ttl" JSON="$as_json" \
+  QA="$qa" LIVE_DEPS="$live_deps" REQUIRES="$requires" TTL="$ttl" JSON="$as_json" \
   REASON_OUT="$_reason_out" RED_REASON="$red_reason" \
   python3 - "$RECEIPT" <<'PY'
-import json, os, sys, time, calendar
+import json, os, re, sys, time, calendar
 
 def out(valid, reason, extra=None):
     doc = {"valid": valid, "reason": reason}
@@ -525,13 +652,17 @@ if r.get('repo_path') != os.environ['REPO']:
 if r.get('source_fingerprint') != os.environ['FP']:
     out(False, "fingerprint-mismatch")
 
-# Only checked when the receipt recorded a base. A receipt written without one
-# makes no claim about the base and is not invalidated by it moving.
-if r.get('base_ref'):
-    if (r.get('base_sha') or '') != os.environ['LIVE_BASE']:
-        out(False, "base-moved")
-
-live = dict(d.split('=', 1) for d in os.environ['LIVE_DEPS'].split()) if os.environ['LIVE_DEPS'].strip() else {}
+if os.environ['QA']:
+    if os.environ['QA'] == 'invalid':
+        out(False, "check-not-recorded")
+    current = json.loads(os.environ['QA'])
+    live = current['dependency_hashes']
+    live_base = current['base_sha']
+else:
+    live_base = os.environ['LIVE_BASE']
+    live = dict(d.split('=', 1) for d in os.environ['LIVE_DEPS'].split())
+if r.get('base_ref') and (r.get('base_sha') or '') != live_base:
+    out(False, "base-moved")
 for path, recorded in (r.get('dependency_hashes') or {}).items():
     if live.get(path) != recorded:
         out(False, "dependency-changed", {"dependency": path})
@@ -553,6 +684,26 @@ required = [c for c in requested if c != 'red_test']
 missing = [c for c in required if checks.get(c) != 'passed']
 if missing:
     out(False, "check-not-recorded", {"missing": sorted(missing)})
+
+if os.environ['QA']:
+    proof = r.get('qa_proof')
+    if not isinstance(proof, dict):
+        out(False, "check-not-recorded")
+    proven = proof.get('checks')
+    try:
+        stamp = proof['written_at']
+        then = calendar.timegm(time.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ'))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        out(False, "check-not-recorded")
+    if (proof != dict(current, checks=proven, written_at=stamp)
+            or any(r.get(k) != current[k] for k in ('head_sha', 'base_ref', 'base_sha', 'dependency_hashes'))
+            or not isinstance(proven, dict) or 'full_suite' not in requested
+            or len(set(requested)) != len(requested)
+            or any(not re.fullmatch(r'[A-Za-z0-9_.-]+', k) or k in ('red_test', 'targeted_tests')
+                   or v != 'passed' or checks.get(k) != v for k, v in proven.items())
+            or not set(requested).issubset(proven)
+            or then < written or not 0 <= int(time.time()) - then <= 900):
+        out(False, "check-not-recorded")
 
 # red_test is not a receipt check: its evidence is in red-tests.json, judged by
 # red_verdict in the shell above. When it is required, only "ok" passes.
