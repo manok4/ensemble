@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN39
 title: Pass validated evidence between isolated stages
-status: open
+status: in_progress
 location: active
 created: 2026-12-13
 shipped:
@@ -278,3 +278,7 @@ None claimed.
 ### Acceptance on 2026-12-13
 
 The user asked to start EN39 after both review passes and all 14 fixes. The recorded verdict stays at revise.
+
+### Outcome on 2026-12-13
+
+U1 and U2 added 1,143 bytes to the three agent calls without saving a follow-up read. Removed the trial projection and consumer. Retained the dispatch identity check after Build, selective resume reads and the Build proof requirement before Ship. U4 and U3 added 729 bytes and still required a scout, so neither change ships. See the [matched comparisons and host limitations](../../../tests/evals/ledger.md#en39-stage-context-2026-12-13).

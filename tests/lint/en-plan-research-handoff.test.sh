@@ -36,4 +36,10 @@ has "$RD" 'stop with a one-line error naming it, before any agent and before rou
 has "$RD" 'treat it as the `repo-research` and `web-research` result, and dispatch neither' "the reference says both agents are skipped"
 has "$RD" 'stating the findings were not re-verified' "the plan records the hand-off as an assumption"
 
+# A design citation alone cannot replace the Standard or Deep scout.
+has "$S" 'prior art (Standard/Deep always)' "ordinary planning keeps repository research"
+for depth in Standard Deep; do
+  has "$RD" "| \`en-plan\` | $depth | **always**" "$depth defaults to repository research"
+done
+
 report
