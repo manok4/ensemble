@@ -133,7 +133,7 @@ def measure(runs, counters):
         return "mixed", False
     inputs = [count(p.get("tokens_in")) for p in peers]
     reads = [count(p.get("cached_input_tokens")) for p in peers]
-    if peers and peer_ok and None not in inputs + reads:
+    if peer_ok and None not in inputs + reads:
         counters.update(peer_input=sum(inputs), cache_read=sum(reads))
     return next(iter(providers), "none"), linked
 

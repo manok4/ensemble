@@ -105,6 +105,14 @@ with tempfile.TemporaryDirectory(dir=results) as folder:
     assert row["status"] == "unavailable"
     for key in ("calls", "root_seconds", "watch_seconds", "peer_input", "cache_read"):
         assert row["counters"][key] is None
+    for repeat, events in enumerate([[], [dict(peer="claude", decision="off")]], 14):
+        put("rollup.jsonl", [root, dict(child, detail=dict(peer=events, watch_seconds=[]))])
+        row = record(repeat=repeat)
+        assert row["provider"] == "none" and row["status"] == "passed"
+        assert row["counters"]["peer_input"] == row["counters"]["cache_read"] == 0
+    put("rollup.jsonl", [root, dict(child, detail=dict(watch_seconds=[]))])
+    row = record(repeat=16)
+    assert row["counters"]["peer_input"] is row["counters"]["cache_read"] is None
     put("rollup.jsonl", [dict(root, counts={})])
     (trial / "commands.jsonl").unlink()
     put("grades.json", dict(gates=dict(ui=True)))
