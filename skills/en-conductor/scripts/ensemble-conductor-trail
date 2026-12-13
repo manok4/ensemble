@@ -13,6 +13,7 @@
 #   log <stage|decision|question> <stage> <what> <why-or-evidence>
 #   finish <done|stopped> <stage> <reason>
 #   latest
+#   next --json [--resume]    read-only stage and required checks, never authorization
 #   resume [--metrics-ledger <path>]
 #
 # Row meaning, what and why by event: start is request and predicate, with the
@@ -204,13 +205,149 @@ cmd_resume() {
   printf '%s\n' "$f"
 }
 
-[ $# -ge 1 ] || die 2 "usage: start | log | finish | latest | resume"
+cmd_next() {
+  [ "${1:-}" = --json ] && { [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = --resume ]; }; } \
+    || die 2 "next --json [--resume]"
+  local file
+  file=$(cmd_latest) || exit "$?"
+  python3 - "$file" "${2:-}" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+resume = sys.argv[2] == "--resume"
+routes = {"plan": ("plan", "build", "qa", "learn", "ship"),
+          "fix": ("fix",), "brainstorm": ("brainstorm",), "foundation": ("foundation",)}
+checks = dict(plan="plan_source_check", build="build_audit", qa="browser_qa",
+              learn="learn_signal", ship="pr_reconcile", fix="pr_reconcile")
+flags = ("local_only", "--no-ship", "--no-watch")
+result = dict(run_id=path.stem, route=None, options=[], plan_source=None,
+              stage=None, action="stop", requires=[], reason=None)
+
+
+def require(ok, reason="invalid-order"):
+    if not ok:
+        raise ValueError(reason)
+
+
+def options(raw, source):
+    # Older writers included --plan in the options string. Only the independently
+    # recorded evidence can delimit a path that may contain spaces.
+    words = raw.split()
+    require(words, "missing-options")
+    if words == ["none"]:
+        return set()
+    saved = set()
+    if words[0] in ("local_only", "remote_present"):
+        saved.add(words.pop(0))
+    if "--plan" in words:
+        require(source and words.count("--plan") == 1, "ambiguous-plan")
+        i = words.index("--plan")
+        parts = source.split()
+        require(words[i+1:i+1+len(parts)] == parts and
+                not any(w.startswith("--") for w in parts), "ambiguous-plan")
+        del words[i:i+1+len(parts)]
+    require(set(words) <= {"--no-ship", "--no-watch"}, "invalid-options")
+    return saved.union(words)
+
+
+def read_rows():
+    with path.open(encoding="utf-8") as trail:
+        require(trail.readline().split() == "ts event stage branch head what why".split(), "invalid-header")
+        for line in trail:
+            fields = line.rstrip("\n").split("\t")
+            require(line.endswith("\n") and len(fields) == 7 and all(fields), "invalid-row")
+            yield fields[1:]
+
+
+def decide():
+    rows = read_rows()
+    first = next(rows, None)
+    require(first and first[0] == "start" and first[1] in routes, "invalid-start")
+    route = result["route"] = first[1]
+    remaining = list(routes[route])
+    raw = anchor = blocked = None
+    rerouted = stopped = False
+    for event, stage, branch, head, what, why in rows:
+        if event == "resume":
+            stopped = False
+            continue
+        require(not stopped)
+        if event == "metrics":
+            continue
+        if event == "finish":
+            require(what == "stopped")
+            stopped = True
+            continue
+        if (event, stage, what) == ("decision", "route", "options"):
+            require(raw is None, "duplicate-options")
+            raw = why
+            continue
+        require(raw is not None, "missing-options")
+        if (event, stage, what) == ("decision", "route", "plan"):
+            require(remaining == ["fix"])
+            route = result["route"] = "plan"
+            remaining = list(routes[route])
+            rerouted, blocked = True, None
+            continue
+        if event == "question" or (event == "decision" and what != "started"):
+            require(stage in checks or stage in routes or stage == "route", "invalid-stage")
+            continue
+        if rerouted and stage == "fix":
+            require((event, what) == ("stage", "skipped") and why.strip() not in ("", "-"))
+            rerouted = False
+            continue
+        rerouted = False
+        require(remaining and stage == remaining[0])
+        if event == "decision":
+            require(why == path.stem, "run-mismatch")
+            blocked = "interrupted"
+            continue
+        require(event == "stage" and what in ("ok", "skipped", "failed"), "invalid-row")
+        if what == "failed":
+            blocked = "failed"
+            continue
+        require(why.strip() not in ("", "-"), "missing-evidence")
+        if what == "skipped":
+            require(stage in ("plan", "qa", "learn", "ship"), "invalid-skip")
+        if stage == "plan":
+            result["plan_source"] = why
+        anchor = stage, branch, head
+        blocked = None
+        remaining.pop(0)
+
+    require(raw is not None, "missing-options")
+    saved = options(raw, result["plan_source"])
+    result["options"] = [flag for flag in flags if flag in saved]
+    stage = result["stage"] = remaining[0] if remaining else None
+    require(resume or not stopped, "stopped")
+    require(resume or not blocked, blocked)
+    if stage is None:
+        result.update(action="finish", reason="complete")
+    else:
+        result.update(action="check", requires=[checks.get(stage, "stage_result")], reason="pending")
+
+
+try:
+    decide()
+except ValueError as error:
+    result["reason"] = str(error)
+except OSError as error:
+    sys.exit(f"ensemble-conductor-trail: {error}")
+print(json.dumps(result))
+PY
+}
+
+[ $# -ge 1 ] || die 2 "usage: start | log | finish | latest | next | resume"
 sub=$1; shift
 case "$sub" in
   start) cmd_start "$@" ;;
   log) cmd_log "$@" ;;
   finish) cmd_finish "$@" ;;
   latest) cmd_latest ;;
+  next) cmd_next "$@" ;;
   resume) cmd_resume "$@" ;;
   *) die 2 "unknown subcommand: $sub" ;;
 esac

@@ -396,4 +396,96 @@ git worktree add -q "$SCRATCH/linked" -b linked
 assert_eq "$(cd "$SCRATCH/linked" && rc_of bash "$T" latest)" "0" "a linked worktree sees its own run"
 assert_eq "$(rc_of bash "$T" latest)" "3" "the main checkout does not see the worktree's run"
 
+# next is a read. Use real trails so the writer and reader share the same format.
+R=$(fresh_repo decisions); cd "$R" || exit 1
+git branch -M main
+git remote add origin "$SCRATCH/unreachable"
+git update-ref refs/remotes/origin/main HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+trail() { bash "$T" "$@"; }
+begin() {
+  run=$(trail start --request 'request' --route "$1" --done-when 'done' 2>/dev/null) || exit 1
+  id=${run##*/}; id=${id%.tsv}
+  if [ "$#" = 2 ]; then trail log decision route options "$2"; fi
+}
+decision() {
+  local query=$1 label=$2 result
+  shift 2
+  if result=$(trail next --json "$@") && printf '%s' "$result" | jq -e "$query" >/dev/null; then
+    pass "$label"
+  else
+    fail "$label" "$result"
+  fi
+}
+assert_eq 3 "$(rc_of trail next --json)" "no live run"
+for args in 'next' 'next --resume' 'next --json extra' 'next --json --resume --resume'; do
+  assert_eq 2 "$(rc_of trail $args)" "reject $args"
+done
+begin plan
+decision '.action=="stop" and .requires==[]' 'missing options cannot become permission'
+for flags in 'none --no-watch' 'remote_present local_only' '--auto-merge' 'unknown' '--plan' '--no-watch remote_present'; do
+  begin plan "$flags"
+  decision '.action=="stop"' "reject invalid options: $flags"
+done
+begin plan 'remote_present --no-watch --no-ship --no-watch'
+decision '.options==["--no-ship","--no-watch"] and .requires==["plan_source_check"] and .plan_source==null' 'normalize restrictions'
+source_path='docs/plans/one $(touch injected) two.md'
+trail log stage plan skipped "$source_path"
+decision '.stage=="build" and .action=="check" and .requires==["build_audit"]' 'supplied plan bypasses Plan'
+assert_eq "$source_path" "$(trail next --json | jq -r .plan_source)" 'plan path is opaque data'
+[ ! -e injected ] && pass 'no shell execution' || fail 'executed plan path'
+trail log stage build ok 'audit and trailer'
+cp "$run" "$SCRATCH/snapshot"
+decision '.action=="check" and .stage=="qa" and .requires==["browser_qa"]' 'Plan and Build lead to QA'
+decision ".run_id==\"$id\" and .route==\"plan\"" 'stable identity'
+cmp -s "$run" "$SCRATCH/snapshot" && pass 'two reads leave trail byte-identical' || fail 'read mutated trail'
+trail log stage qa failed 'cart'
+decision '.action=="stop" and .requires==[]' 'failure ends this attempt'
+decision '.action=="check" and .stage=="qa"' 'explicit retry checks failed QA' --resume
+trail log stage qa ok 'fixed'
+decision '.action!="stop"' 'later success clears the failure'
+for route in brainstorm foundation; do
+  begin "$route" local_only
+  decision ".stage==\"$route\" and .requires==[\"stage_result\"]" "single $route"
+  trail log stage "$route" ok done
+  decision '.action=="finish" and .stage==null and .requires==[]' "finish $route"
+done
+begin fix remote_present
+decision '.stage=="fix" and .requires==["pr_reconcile"]' 'Fix requires reconciliation'
+trail log decision fix started "$id"
+trail log decision route plan risk
+decision '.route=="plan" and .stage=="plan" and .action=="check"' 'interrupted reroute is already Plan'
+trail log stage fix skipped 'en-fix: needs-plan clean risk'
+trail log stage plan skipped ENG-123
+decision '.stage=="build" and .plan_source=="ENG-123"' 'published Linear plan'
+begin plan '--plan docs/my file.md --no-watch'
+decision '.action=="stop"' 'cannot guess legacy plan evidence'
+trail log stage plan skipped 'docs/my file.md'
+decision '.stage=="build" and .options==["--no-watch"]' 'legacy path matches evidence exactly'
+begin plan '--plan a.md --plan b.md'
+trail log stage plan skipped a.md
+decision '.action=="stop"' 'ambiguous legacy plan'
+begin plan none
+trail log stage build ok unexpected
+decision '.action=="stop"' 'out of order stage'
+begin plan none
+trail log stage plan skipped ''
+decision '.action=="stop"' 'skip needs evidence'
+begin plan remote_present
+trail log stage plan ok plan.md
+trail log stage build skipped bypass
+decision '.action=="stop"' 'never bypass Build audit'
+begin plan remote_present
+trail log stage plan ok plan.md
+trail log stage build ok verified
+trail log stage qa skipped backend
+decision '.stage=="learn" and .requires==["learn_signal"]' 'learn follows QA'
+trail log stage learn skipped quiet
+trail log decision ship started "$id"
+decision '.action=="stop" and .reason=="interrupted"' 'interrupted Ship cannot run automatically'
+decision '.action=="check" and .stage=="ship" and .requires==["pr_reconcile"]' 'explicit Ship recovery' --resume
+trail finish stopped ship interrupted
+decision '.action=="stop"' 'stopped run needs resume'
+decision '.stage=="ship" and .action=="check"' 'resume stopped Ship' --resume
+
 report
