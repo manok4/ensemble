@@ -66,7 +66,7 @@ a started issue. The fix route takes it, since `/en-fix` does not.
 
 State the route with the row that decided it, for example "plan: ENG-123 has a published plan,
 building it" or "fix: ENG-123 has no plan or design, and no plan condition holds". When the Plan
-stage is skipped, log `stage plan skipped '<IDENT>'`: `## Resume` reads the identifier from that
+stage is skipped, log `stage plan skipped '<IDENT>'`: `references/resume.md` reads the identifier on resume from that
 row's evidence.
 
 ## What each stage receives
