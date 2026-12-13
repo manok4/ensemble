@@ -12,7 +12,6 @@ total_entries: 42
 
 ## Active
 
-- [`EN39-improvement_stage-context.md`](../plans/active/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (draft)
 - [`EN40-improvement_focused-review-inputs.md`](../plans/active/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (open)
 - [`EN41-improvement_simplifier-experiment.md`](../plans/active/EN41-improvement_simplifier-experiment.md) — **EN41** Compare one simplifier with three on routine changes (draft)
 - [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (draft)
@@ -57,3 +56,4 @@ total_entries: 42
 - [`EN36-improvement_qa-verification-reuse.md`](../plans/completed/EN36-improvement_qa-verification-reuse.md) — **EN36** Reuse complete Build checks in immediate QA (shipped 2026-12-13)
 - [`EN37-improvement_progressive-skill-loading.md`](../plans/completed/EN37-improvement_progressive-skill-loading.md) — **EN37** Load only the instructions a route needs (shipped 2026-12-13)
 - [`EN38-improvement_conductor-next-stage.md`](../plans/completed/EN38-improvement_conductor-next-stage.md) — **EN38** Derive the next Conductor stage from the trail (shipped 2026-12-13)
+- [`EN39-improvement_stage-context.md`](../plans/completed/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (shipped 2026-12-13)

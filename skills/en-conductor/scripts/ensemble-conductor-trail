@@ -57,9 +57,19 @@ clean() {
 }
 
 row() { # <file> <event> <stage> <what> <why>
-  local branch head
+  local branch head expected
   branch=$(git symbolic-ref --short -q HEAD) || branch=detached
   head=$(git rev-parse -q --verify HEAD 2>/dev/null) || head=-
+  # Plan and Build can switch branches. From QA onward, bind dispatch to
+  # the last successful stage using the exact identity written to this row.
+  case "$2:$3:$4" in
+    decision:qa:started|decision:learn:started|decision:ship:started)
+      expected=$(awk -F '\t' '
+        $2 == "stage" && $6 == "ok" { anchor = $4 FS $5 }
+        END { print anchor }' "$1") || die 1 "cannot read $1"
+      [ "$expected" = "$branch"$'\t'"$head" ] || die 3 "changed-head"
+      ;;
+  esac
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     "$2" "$(clean "$3")" "$(clean "$branch")" "$head" "$(clean "$4")" "$(clean "$5")" >> "$1" \
     || die 1 "cannot write $1"
@@ -398,7 +408,10 @@ def fold(rows):
             require(stage in ("plan", "qa", "learn", "ship"), "invalid-skip")
         if stage == "plan":
             result["plan_source"] = why
-        anchor = stage, branch, head
+        # A supplied plan establishes the starting point. Later skips do
+        # no work and cannot certify a newer checkout on resume.
+        if stage == "plan" or what == "ok":
+            anchor = stage, branch, head
         blocked = retry = None
         remaining.pop(0)
 
