@@ -33,6 +33,36 @@ try_ship() {
   [ "$(pr_lookup)" = absent ] || return 1
   started ship && echo ship >> dispatches
 }
+# The worktree can change after a good check but before the dispatch marker.
+start plan remote_present
+trail log stage plan skipped 'docs/plans/active/cart.md'
+started build
+git -c user.name=test -c user.email=test@example.test commit -q --allow-empty -m build
+trail log stage build ok 'verdict: ok'
+check 'check qa browser_qa'
+git checkout -qb drift
+if started qa 2>/dev/null; then fail 'accepted changed branch'; else pass 'branch drift blocks QA'; fi
+git checkout -q main
+started qa || fail 'current Build commit must allow QA'
+trail log stage qa ok '1 flows: 1 Pass, 0 Fail, 0 Skip; 0 bugs fixed; link: local'
+trail log stage learn skipped quiet
+check 'check ship pr_reconcile'
+cp "$file" before
+git -c user.name=test -c user.email=test@example.test commit -q --allow-empty -m drift
+if started ship 2>/dev/null; then fail 'accepted changed HEAD'; else pass 'HEAD drift blocks Ship'; fi
+cmp -s before "$file" && pass 'refusal writes no marker' || fail 'stale marker written'
+# A quiet Learn cannot certify an intervening commit as QA-tested.
+start plan remote_present
+trail log stage plan skipped plan.md
+trail log stage build ok verified
+trail log stage qa ok passed
+check 'check learn learn_signal'
+git -c user.name=test -c user.email=test@example.test commit -q --allow-empty -m unverified
+trail log stage learn skipped quiet
+check 'stop ship' --resume
+if started ship 2>/dev/null; then fail 'skip refreshed identity'; else pass 'skip cannot refresh identity'; fi
+git checkout -qb replay origin/main
+
 start plan 'remote_present --no-watch'
 check 'check plan plan_source_check'
 started plan

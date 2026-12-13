@@ -78,4 +78,8 @@ for pair in Plan:plan_source_check Build:build_audit QA:browser_qa Learn:learn_s
 done
 sed -n '/^5\. /,/^6\. /p' "$SK" | grep -qF 'For `confirm_remote` require user confirmation before a possible push' \
   && pass 'legacy remote confirmation precedes dispatch' || fail 'missing legacy push confirmation'
+for term in "Before Ship recheck Build's audit and Git" 'Stop on missing proof' 'report session mode' 'Send only this verbatim brief'; do
+  assert_contains "$(cat "$SK")" "$term" "stage handoff requires $term"
+done
+assert_contains "$(cat "${SK%/*}/references/resume.md")" 'from the start row' 'restore the request without the full trail'
 report
