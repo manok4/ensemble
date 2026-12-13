@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-- [`EN36-improvement_qa-verification-reuse.md`](../plans/active/EN36-improvement_qa-verification-reuse.md) — **EN36** Reuse complete Build checks in immediate QA (draft)
+- [`EN36-improvement_qa-verification-reuse.md`](../plans/active/EN36-improvement_qa-verification-reuse.md) — **EN36** Reuse complete Build checks in immediate QA (in_progress)
 - [`EN37-improvement_progressive-skill-loading.md`](../plans/active/EN37-improvement_progressive-skill-loading.md) — **EN37** Load only the instructions a route needs (open)
 - [`EN38-improvement_conductor-next-stage.md`](../plans/active/EN38-improvement_conductor-next-stage.md) — **EN38** Derive the next Conductor stage from the trail (open)
 - [`EN39-improvement_stage-context.md`](../plans/active/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (draft)
