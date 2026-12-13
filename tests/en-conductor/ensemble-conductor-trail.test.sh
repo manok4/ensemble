@@ -488,4 +488,76 @@ trail finish stopped ship interrupted
 decision '.action=="stop"' 'stopped run needs resume'
 decision '.stage=="ship" and .action=="check"' 'resume stopped Ship' --resume
 
+# Recovery never authorizes a push or refreshes a completed stage.
+commit_change() { git -c user.name=t -c user.email=t@t commit -qm "$1" --allow-empty; }
+before_ship() {
+  begin plan "$1"
+  trail log stage plan ok plan.md
+  trail log stage build ok audited
+  trail log stage qa skipped backend
+  trail log stage learn skipped quiet
+}
+before_ship none
+decision '.stage=="ship" and .requires==["pr_reconcile","confirm_remote"]' 'legacy Ship requires a decision'
+before_ship '--no-ship --no-watch'
+decision '.action=="finish" and .requires==[] and .options==["--no-ship","--no-watch"]' 'no-watch cannot override no-ship'
+before_ship 'local_only --no-watch'
+decision '.action=="finish" and .options==["local_only","--no-watch"]' 'new remote cannot revoke saved local_only'
+before_ship remote_present
+git remote remove origin
+decision '.action=="finish" and .options==["local_only"]' 'removing a remote disables Ship'
+git remote add origin "$SCRATCH/unreachable"
+git update-ref refs/remotes/origin/main HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+begin fix none
+decision '.requires==["pr_reconcile","confirm_remote"]' 'legacy Fix can push'
+begin fix 'remote_present --no-ship'
+decision '.requires==["pr_reconcile"] and .options==["--no-ship"]' 'no remote question on no-ship Fix'
+before_ship remote_present
+cp "$run" "$SCRATCH/pre-drift"
+echo changed > tracked
+git add tracked
+decision '.action=="stop" and .reason=="dirty"' 'tracked edits stop the attempt' --resume
+git reset -q -- tracked
+git checkout -qb other
+decision '.action=="stop" and .reason=="changed-head"' 'changed branch at same commit'
+git checkout -q main
+commit_change drift
+decision '.action=="stop" and .reason=="changed-head"' 'new HEAD after QA and Learn'
+cmp -s "$SCRATCH/pre-drift" "$run" && pass 'no row appended on drift' || fail 'drift changed trail'
+begin plan remote_present
+trail log stage plan ok 'plan.md'
+git checkout -qb feature
+commit_change build
+decision '.stage=="build" and .action=="check"' 'descendant of Plan may continue Build' --resume
+trail log stage build ok verified
+trail log stage qa ok passed
+commit_change unexpected
+decision '.action=="stop" and .reason=="changed-head"' 'even a descendant after QA stops'
+begin plan remote_present
+trail log stage plan ok 'plan.md'
+git checkout -q main
+decision '.action=="stop" and .reason=="diverged"' 'non-descendant after Plan stops'
+git checkout -q feature
+begin fix remote_present
+trail log decision fix started "$id"
+decision '.action=="stop" and .reason=="committed-fix"' 'committed Fix stops even with resume' --resume
+trail resume >/dev/null
+decision '.action=="stop"' 'a resume row cannot launder committed Fix' --resume
+git checkout -q main
+git update-ref refs/remotes/origin/main HEAD
+begin fix remote_present
+trail log decision fix started "$id"
+decision '.stage=="fix" and .requires==["pr_reconcile"] and .action=="check"' 'uncommitted interrupted Fix needs external PR check' --resume
+cp "$run" "$SCRATCH/pre-failure"
+mkdir -p "$SCRATCH/no-status"
+cat > "$SCRATCH/no-status/git" <<EOF_GIT
+#!/bin/sh
+[ "\$1" != status ] || exit 42
+exec "$(command -v git)" "\$@"
+EOF_GIT
+chmod +x "$SCRATCH/no-status/git"
+assert_eq 1 "$(rc_of env PATH="$SCRATCH/no-status:$PATH" bash "$T" next --json --resume)" 'an unreadable Git fact exits 1'
+cmp -s "$SCRATCH/pre-failure" "$run" && pass 'Git failure leaves trail intact' || fail 'Git failure changed trail'
+
 report

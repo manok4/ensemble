@@ -210,12 +210,16 @@ cmd_next() {
     || die 2 "next --json [--resume]"
   local file
   file=$(cmd_latest) || exit "$?"
+  command -v python3 >/dev/null || die 1 "next needs python3"
   python3 - "$file" "${2:-}" <<'PY'
 import json
+import os
+import subprocess
 from pathlib import Path
 import re
 import sys
 
+git_env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
 path = Path(sys.argv[1])
 resume = sys.argv[2] == "--resume"
 routes = {"plan": ("plan", "build", "qa", "learn", "ship"),
@@ -262,6 +266,55 @@ def read_rows():
             yield fields[1:]
 
 
+def git(*args, absent=False):
+    # All facts are local. Avoid updating the index or fetching partial clone objects.
+    proc = subprocess.run(["git", *args], stdout=subprocess.PIPE, env=git_env)
+    if absent and proc.returncode == 1:
+        return None
+    if proc.returncode:
+        sys.exit(f"ensemble-conductor-trail: git {args[0]} failed")
+    return proc.stdout.decode(errors="surrogateescape").rstrip("\n")
+
+
+def default_base(remotes):
+    # Prefer a declared remote HEAD. A local checkout may have no tracking refs.
+    remote = "origin" if "origin" in remotes else next(iter(remotes), None)
+    if remote:
+        ref = git("symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD", absent=True)
+        if ref:
+            return git("rev-parse", "--verify", ref + "^{commit}")
+    for name in ("main", "master"):
+        for prefix in ([f"refs/remotes/{remote}/"] if remote else []) + ["refs/heads/"]:
+            ref = prefix + name
+            if git("show-ref", "--verify", "--quiet", ref, absent=True) is not None:
+                return git("rev-parse", "--verify", ref)
+    sys.exit("ensemble-conductor-trail: cannot determine default branch")
+
+
+def guard(anchor, stage, saved, recovering):
+    branch = git("symbolic-ref", "--short", "-q", "HEAD", absent=True)
+    head = git("rev-parse", "--verify", "HEAD^{commit}")
+    dirty = git("status", "--porcelain", "--untracked-files=no")
+    remotes = git("remote").splitlines()
+    if not remotes:
+        saved.add("local_only")
+    result["options"] = [flag for flag in flags if flag in saved]
+    require(branch, "detached")
+    require(not dirty, "dirty")
+    if anchor:
+        done, old_branch, old_head = anchor
+        require(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", old_head), "invalid-head")
+        if done == "plan":
+            require(git("merge-base", "--is-ancestor", old_head, head, absent=True) is not None,
+                    "diverged")
+        else:
+            require((branch, head) == (old_branch, old_head), "changed-head")
+    if stage == "fix" and recovering:
+        base = default_base(remotes)
+        require(git("merge-base", "--is-ancestor", head, base, absent=True) is not None,
+                "committed-fix")
+
+
 def decide():
     rows = read_rows()
     first = next(rows, None)
@@ -269,9 +322,10 @@ def decide():
     route = result["route"] = first[1]
     remaining = list(routes[route])
     raw = anchor = blocked = None
-    rerouted = stopped = False
+    rerouted = stopped = resumed = legacy_local = False
     for event, stage, branch, head, what, why in rows:
         if event == "resume":
+            resumed = True
             stopped = False
             continue
         require(not stopped)
@@ -286,6 +340,10 @@ def decide():
             raw = why
             continue
         require(raw is not None, "missing-options")
+        if (event, stage, what) == ("decision", "route", "local_only"):
+            require(why == "true", "invalid-options")
+            legacy_local = True
+            continue
         if (event, stage, what) == ("decision", "route", "plan"):
             require(remaining == ["fix"])
             route = result["route"] = "plan"
@@ -320,14 +378,23 @@ def decide():
 
     require(raw is not None, "missing-options")
     saved = options(raw, result["plan_source"])
-    result["options"] = [flag for flag in flags if flag in saved]
-    stage = result["stage"] = remaining[0] if remaining else None
+    if legacy_local:
+        saved.add("local_only")
+    stage = remaining[0] if remaining else None
+    result["stage"] = stage
+    guard(anchor, stage, saved, resume or resumed)
     require(resume or not stopped, "stopped")
     require(resume or not blocked, blocked)
-    if stage is None:
+    local = "local_only" in saved or "--no-ship" in saved
+    if stage in ("learn", "ship") and local:
+        result.update(action="finish", stage=None, reason="shipping-disabled")
+    elif stage is None:
         result.update(action="finish", reason="complete")
     else:
-        result.update(action="check", requires=[checks.get(stage, "stage_result")], reason="pending")
+        required = [checks.get(stage, "stage_result")]
+        if stage in ("ship", "fix") and not local and "remote_present" not in saved:
+            required.append("confirm_remote")
+        result.update(action="check", requires=required, reason=blocked or "pending")
 
 
 try:
