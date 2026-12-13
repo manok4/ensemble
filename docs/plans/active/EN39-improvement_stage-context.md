@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN39
 title: Pass validated evidence between isolated stages
-status: draft
+status: open
 location: active
 created: 2026-12-13
 shipped:
@@ -15,7 +15,7 @@ resolves: []
 peer_review_verdict: revise
 peer_review_iterations: 2
 peer_review_last_run: 2026-12-13
-peer_review_plan_hash:
+peer_review_plan_hash: 1eac9b0643b520fdd4539c1a81decf5152b19ec8fa6596806f961ddb517907dc
 peer_review_resolutions:
   - finding_id: 1-1
     iteration: 1
@@ -274,3 +274,7 @@ None claimed.
 - 2-2 Use the supplied questions as candidates.
 - 2-3 A failed cost check retains neither part of research reuse.
 - 2-4 Specified one nested handoff object.
+
+### Acceptance on 2026-12-13
+
+The user asked to start EN39 after both review passes and all 14 fixes. The recorded verdict stays at revise.

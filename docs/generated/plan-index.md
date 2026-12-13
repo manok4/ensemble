@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-- [`EN39-improvement_stage-context.md`](../plans/active/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (draft)
+- [`EN39-improvement_stage-context.md`](../plans/active/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (open)
 - [`EN40-improvement_focused-review-inputs.md`](../plans/active/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (open)
 - [`EN41-improvement_simplifier-experiment.md`](../plans/active/EN41-improvement_simplifier-experiment.md) — **EN41** Compare one simplifier with three on routine changes (draft)
 - [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (draft)
