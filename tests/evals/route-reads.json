@@ -50,14 +50,15 @@
       {"skill": "en-review", "path": "skills/en-review/references/persona-dispatch.md"},
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/peer-execution.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "fresh-plan-ui": [
       {"skill": "en-conductor", "path": "skills/en-conductor/SKILL.md"},
@@ -109,14 +110,15 @@
       {"skill": "en-review", "path": "skills/en-review/references/persona-dispatch.md"},
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/peer-execution.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
       {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-qa", "path": "skills/en-qa/SKILL.md"},
       {"skill": "en-qa", "path": "skills/en-qa/references/script-invocation.md"},
       {"skill": "en-qa", "path": "skills/en-qa/references/run-metrics.md"},
@@ -150,13 +152,13 @@
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
       {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-ship", "path": "skills/en-ship/SKILL.md"},
       {"skill": "en-ship", "path": "skills/en-ship/references/script-invocation.md"},
       {"skill": "en-ship", "path": "skills/en-ship/references/run-metrics.md"},
@@ -223,14 +225,15 @@
       {"skill": "en-review", "path": "skills/en-review/references/persona-dispatch.md"},
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/peer-execution.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "edited-reroute": [
       {"skill": "en-conductor", "path": "skills/en-conductor/SKILL.md"},
@@ -288,13 +291,13 @@
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "full-cross": [
       {"skill": "en-review", "path": "skills/en-review/SKILL.md"},
@@ -306,14 +309,15 @@
       {"skill": "en-review", "path": "skills/en-review/references/persona-dispatch.md"},
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/peer-execution.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "report-only": [
       {"skill": "en-review", "path": "skills/en-review/SKILL.md"},
@@ -326,12 +330,12 @@
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "quick-review": [
       {"skill": "en-review", "path": "skills/en-review/SKILL.md"},
@@ -344,13 +348,13 @@
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "explicit-host": [
       {"skill": "en-review", "path": "skills/en-review/SKILL.md"},
@@ -363,13 +367,13 @@
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "raised-full": [
       {"skill": "en-review", "path": "skills/en-review/SKILL.md"},
@@ -381,14 +385,15 @@
       {"skill": "en-review", "path": "skills/en-review/references/persona-dispatch.md"},
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/peer-execution.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ],
     "peer-fallback": [
       {"skill": "en-review", "path": "skills/en-review/SKILL.md"},
@@ -400,15 +405,16 @@
       {"skill": "en-review", "path": "skills/en-review/references/persona-dispatch.md"},
       {"skill": "en-review", "path": "skills/en-review/references/diff-signal-detection.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-report.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/peer-execution.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-brief.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"},
       {"skill": "en-review", "path": "skills/en-review/references/review-confidence-gating.md"},
       {"skill": "en-review", "path": "skills/en-review/references/mutation-protocol.md"},
       {"skill": "en-review", "path": "skills/en-review/references/post-review-check.md"},
       {"skill": "en-review", "path": "skills/en-review/references/severity.md"},
       {"skill": "en-review", "path": "skills/en-review/references/peer-contract.md"},
-      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"}
+      {"skill": "en-review", "path": "skills/en-review/references/good-tests.md"},
+      {"skill": "en-review", "path": "skills/en-review/references/finding-schema.md"}
     ]
   },
   "conditional_edges": [
@@ -431,8 +437,10 @@
     {"source": "skills/en-build/references/build-preflight.md", "target": "skills/en-build/references/build-legacy-plans.md", "cases": []},
     {"source": "skills/en-build/references/build-preflight.md", "target": "skills/en-build/references/linear-plan-format.md", "cases": []},
     {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/peer-brief-lite.md", "cases": []},
+    {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/peer-execution.md", "cases": ["fresh-plan", "fresh-plan-ui", "clean-reroute", "full-cross", "raised-full", "peer-fallback"]},
     {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/post-review-check.md", "cases": ["fresh-plan", "fresh-plan-ui", "fix-success", "clean-reroute", "resumed-fix", "full-cross", "quick-review", "explicit-host", "raised-full", "peer-fallback"]},
     {"source": "skills/en-review/references/persona-dispatch.md", "target": "skills/en-review/references/peer-brief-lite.md", "cases": []},
+    {"source": "skills/en-review/references/peer-execution.md", "target": "skills/en-review/references/peer-brief-lite.md", "cases": []},
     {"source": "skills/en-review/references/review-confidence-gating.md", "target": "skills/en-review/references/tech-debt-tracker-format.md", "cases": []},
     {"source": "skills/en-review/references/mutation-protocol.md", "target": "skills/en-review/references/outside-voice.md", "cases": []},
     {"source": "skills/en-conductor/references/fix-outcomes.md", "target": "skills/en-conductor/references/route-linear-issue.md", "cases": []},

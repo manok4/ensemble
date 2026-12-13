@@ -526,7 +526,8 @@ has "$SKILL" "default-on" "default-on reason is documented"
 has "$SKILL" "report-only-mode" "report-only carve-out has a recorded reason"
 has "$SKILL" "single-agent-fallback" "single-agent-fallback carve-out documented"
 has "$SKILL" "recursion-guard" "recursion guard still resolves a reason"
-has "$SKILL" "ensemble-peer-invoke" "step 9 delegates invocation to the helper"
+EXECUTION="$REPO_ROOT/skills/en-review/references/peer-execution.md"
+has "$EXECUTION" "ensemble-peer-invoke" "step 9 delegates invocation to the helper"
 has "$OPTIONS" "ensemble-config-get" "the resolver delegates config layering"
 has "$OPTIONS" "ensemble-peer-flags" "the resolver delegates CLI syntax"
 has "$SKILL" 'ensemble-review-peer-options" --inferred' "step 7b delegates resolution"
@@ -561,7 +562,7 @@ has "$POLICY" 'review-tier:quick' "the policy enum carries review-tier:quick"
 for f in "$REPO_ROOT"/skills/*/references/peer-contract.md; do
   has "$f" 'review-tier:quick' "the contract enum carries review-tier:quick: ${f#"$REPO_ROOT"/}"
 done
-FAILURE_ROW=$(grep -F -- '**Peer failure.**' "$SKILL")
+FAILURE_ROW=$(grep -F -- '**Peer failure.**' "$EXECUTION")
 for want in 'fresh session of the host'"'"'s own CLI' 'never as a subagent' '--peer-mode single-agent-fallback' 'reviewer: single-agent-fallback'; do
   case "$FAILURE_ROW" in *"$want"*) pass "the peer-failure rule says: $want" ;; *) fail "the peer-failure rule must say: $want" ;; esac
 done
@@ -596,8 +597,8 @@ has "$DISPATCH" 'A refused model retries once without `model`' "a refused model 
 has "$DISPATCH" 'host_context: inherited' "an inherited context is reported"
 has "$DISPATCH" 'never a verdict such as' "the goal carries no verdict"
 has "$DISPATCH" 'except on the verification pass and the lite brief' "the plan stays out of the cheap prompts"
-has "$SKILL" 'a run with no plan omit `--plan-file`' "a run with no plan does not pass a missing file"
-has "$SKILL" '--plan-file <plan copy>' "the peer is handed the plan copy"
+has "$EXECUTION" 'a run with no plan omit `--plan-file`' "a run with no plan does not pass a missing file"
+has "$EXECUTION" '--plan-file <plan copy>' "the peer is handed the plan copy"
 AGENT="$REPO_ROOT/skills/en-review/agents/dimension-reviewer.md"
 for slot in '**`goal`**' '**`plan`**' '**`commits`**'; do
   has "$AGENT" "$slot" "dimension-reviewer takes $slot"

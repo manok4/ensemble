@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/lint/peer-prompt-invocation.test.sh
 #
-# Each peer skill documents, in its own SKILL.md, the command that builds the
+# Each peer skill documents, in its own instructions, the command that builds the
 # peer prompt. On 2026-09-04 en-review's documented command exited 2 ("unknown
 # flag: --artifact-type") and omitted the --brief the script requires: D50
 # moved review dimensions into per-skill briefs, en-plan's call was updated,
@@ -11,7 +11,7 @@
 # the script opens relative to the CALLER's cwd, the user's project at runtime,
 # not the skill directory.
 #
-# So: pull the documented command out of each SKILL.md, fill its placeholders,
+# So: pull the documented command out of each skill, fill its placeholders,
 # and run it from a directory that is not the skill's. A documented invocation
 # that does not execute is the class of defect no prose guard can see.
 #
@@ -37,9 +37,11 @@ printf -- '---\ntype: foundation\n---\n# F\n' > "$T/elsewhere/docs/foundation.md
 checked=0
 for skill in en-plan en-review en-foundation; do
   dir="$REPO_ROOT/skills/$skill"
-  cmd=$(grep -oE '`\$SKILL_DIR/scripts/ensemble-build-peer-prompt [^`]*`' "$dir/SKILL.md" | head -1 | tr -d '`')
+  doc="$dir/SKILL.md"
+  if [ "$skill" = en-review ]; then doc="$dir/references/peer-execution.md"; fi
+  cmd=$(grep -oE '`\$SKILL_DIR/scripts/ensemble-build-peer-prompt [^`]*`' "$doc" | head -1 | tr -d '`')
   if [ -z "$cmd" ]; then
-    fail "$skill documents a prompt-builder command" "no backticked invocation found in SKILL.md"
+    fail "$skill documents a prompt-builder command" "no backticked invocation found in $doc"
     continue
   fi
   checked=$((checked + 1))
@@ -65,7 +67,7 @@ done
 
 # --- en-review --lite: the same documented command with the lite brief (D79) ---
 dir="$REPO_ROOT/skills/en-review"
-cmd=$(grep -oE '`\$SKILL_DIR/scripts/ensemble-build-peer-prompt [^`]*`' "$dir/SKILL.md" | head -1 | tr -d '`')
+cmd=$(grep -oE '`\$SKILL_DIR/scripts/ensemble-build-peer-prompt [^`]*`' "$dir/references/peer-execution.md" | head -1 | tr -d '`')
 filled=$(printf '%s' "$cmd" \
   | sed -e "s|\$SKILL_DIR|$dir|g" \
         -e "s|references/peer-brief.md|references/peer-brief-lite.md|g" \

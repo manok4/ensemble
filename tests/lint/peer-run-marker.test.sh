@@ -116,7 +116,11 @@ n=$(ls "$REPO_ROOT"/skills/*/scripts/ensemble-peer-invoke 2>/dev/null | wc -l | 
 stray=""
 for f in "$REPO_ROOT"/skills/*/scripts/ensemble-peer-invoke; do
   sk="$(dirname "$(dirname "$f")")"
-  grep -qF 'scripts/ensemble-peer-invoke' "$sk/SKILL.md" || stray="$stray $(basename "$sk")"
+  doc="$sk/SKILL.md"
+  if grep -qF 'references/peer-execution.md' "$doc"; then
+    doc="$sk/references/peer-execution.md"
+  fi
+  grep -qF 'scripts/ensemble-peer-invoke' "$doc" || stray="$stray $(basename "$sk")"
 done
 if [ "$n" -ge 1 ] && [ -z "$stray" ]; then
   pass "every skill that carries the peer invoker invokes it ($n)"
