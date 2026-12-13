@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-- [`EN40-improvement_focused-review-inputs.md`](../plans/active/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (open)
+- [`EN40-improvement_focused-review-inputs.md`](../plans/active/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (in_progress)
 - [`EN41-improvement_simplifier-experiment.md`](../plans/active/EN41-improvement_simplifier-experiment.md) — **EN41** Compare one simplifier with three on routine changes (draft)
 - [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (draft)
 - [`EN43-improvement_workflow-benchmarks.md`](../plans/active/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (in_progress)

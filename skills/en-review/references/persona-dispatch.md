@@ -111,6 +111,8 @@ The plan's frontmatter and iteration log go, and the plan file stays out of the 
 - **The peer** gets the same copy through `--plan-file`, except on the verification pass and the lite brief.
 - **The goal** comes from the plan's or the request's own words. It states what the change is for, never a verdict such as "simple fix" or "tests pass".
 
+Only the testing experiment and offline comparison use `ensemble-review-index --base REF --patch PATH [--plan PATH]` from the skill's scripts. Run from the repo root with the exact excluded plan path. Exit 0 indexes all patch bytes as [start,end). Exit 2 restores full input. Exit 1 means a failed read or listing, so stop the experiment as incomplete. Never index ordinary reviews.
+
 ## Parallel dispatch (personas AND the peer, one batch)
 
 All persona agents fire **in parallel** — single message, multiple `Agent` tool calls — **and the cross-agent peer subprocess launches in the same batch**. Aggregation waits for all to return.
