@@ -12,6 +12,26 @@ EN_REVIEW="$REPO_ROOT/skills/en-review/SKILL.md"
 # which arrived through a peer-brief citation rather than anything en-build ran.
 PERSONA="$REPO_ROOT/skills/en-review/references/persona-dispatch.md"
 
+detect=$(sed -n '/^7\. /,/^7b\./p' "$EN_REVIEW")
+assert_contains "$detect" 'New or changed SQL or ORM queries' "check database changes even on provisional quick runs"
+assert_contains "$detect" 'Calling an existing helper alone' "check the actual change before raising"
+assert_contains "$(cat "$EN_REVIEW")" 'Read `references/review-report.md` even on quick runs' "quick returns the full envelope shape"
+resolve=$(sed -n '/^7b\./,/^7c\./p' "$EN_REVIEW")
+assert_contains "$resolve" '`high` first' "evaluate risk before quick"
+assert_contains "$resolve" '--inferred "$inferred_effort"' "pass the effort level independently of review depth"
+assert_contains "$resolve" '--effort' "forward an explicit effort after classification"
+assert_contains "$resolve" 'RESOLVED_EFFORT' "record the effective tier"
+assert_eq 1 "$(grep -c 'ensemble-review-peer-options' "$EN_REVIEW")" "only one peer options call"
+
+gate=$(sed -n '/^7b\./,/^9a\./p' "$EN_REVIEW")
+case "$gate" in
+  *ensemble-review-peer-options*'final peer decision is `on`, including after a raise'*'read `references/peer-execution.md` once before dispatch'*'8. **Dispatch'*) pass "resolve, load on escalation, then dispatch" ;;
+  *) fail "the peer execution gate must follow detection and cover raised reviews before dispatch" ;;
+esac
+assert_contains "$gate" 'Stop if the file is missing' "a missing peer reference stops dispatch"
+assert_eq 1 "$(grep -c 'references/peer-execution.md' "$EN_REVIEW")" "only one execution pointer"
+assert_contains "$(cat "${EN_REVIEW%/*}/references/peer-execution.md")" 'references/peer-brief-lite.md' "peer execution uses the lite brief when applicable"
+
 # --- flag documented ---
 if grep -qF -- "--lite" "$EN_REVIEW"; then
   pass "--lite documented in en-review"

@@ -38,7 +38,7 @@ for line in 'en-fix: shipped <pr-url> <exit-state>' 'en-fix: ready <branch>' 'en
             'en-fix: split <concern>; <concern>' 'en-fix: stopped <reason>'; do
   grep -qF -- "$line" "$REPO_ROOT/skills/en-fix/CONTRACT.md" \
     && pass "en-fix's contract lists: $line" || fail "en-fix's contract must list: $line"
-  grep -qF -- "$line" "$SK" \
+  grep -qF -- "$line" "${SK%/*}/references/fix-outcomes.md" \
     && pass "/en-conductor handles: $line" || fail "/en-conductor must handle: $line"
 done
 

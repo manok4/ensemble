@@ -111,7 +111,8 @@ else
   fail "en-review must keep a peer-sole mode that skips host personas"
 fi
 # the peer machinery lives in en-review (build-peer-prompt referenced there)
-if grep -qF "ensemble-build-peer-prompt" "$EN_REVIEW"; then
+if grep -qF 'references/peer-execution.md' "$EN_REVIEW" \
+   && grep -qF "ensemble-build-peer-prompt" "${EN_REVIEW%/*}/references/peer-execution.md"; then
   pass "en-review owns the peer-dispatch machinery"
 else
   fail "en-review must own the peer-dispatch machinery"

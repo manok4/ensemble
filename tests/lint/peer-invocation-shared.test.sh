@@ -17,6 +17,10 @@ missing=""
 # en-cross-review dropped 2026-09-01: merged into /en-review as its --peer mode.
 for skill in en-plan en-foundation en-review; do
   f="$REPO_ROOT/skills/$skill/SKILL.md"
+  if [ "$skill" = en-review ]; then
+    grep -qF 'references/peer-execution.md' "$f" || missing="$missing $skill(pointer)"
+    f="${f%/*}/references/peer-execution.md"
+  fi
   grep -qF "ensemble-peer-invoke" "$f" || missing="$missing $skill"
 done
 if [ -z "$missing" ]; then
@@ -27,7 +31,7 @@ fi
 
 # --- 2. NEGATIVE CONTROL: no skill hand-rolls the raw peer invocation any more ---
 raw=""
-for f in "$REPO_ROOT"/skills/*/SKILL.md; do
+for f in "$REPO_ROOT"/skills/*/SKILL.md "$REPO_ROOT/skills/en-review/references/peer-execution.md"; do
   # a bare "$PEER_CMD $PEER_FORMAT $PEER_TURNS" invocation is the hand-rolled form
   if grep -qE '\$PEER_CMD \$PEER_FORMAT \$PEER_TURNS' "$f"; then
     raw="$raw $(basename "$(dirname "$f")")"

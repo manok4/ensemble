@@ -195,7 +195,7 @@ peer_timeout_seconds=42 inv "claude -p" "$T/p" "$T/out" --access read-tree >/dev
 # ceilings when it introduces the access modes, so grepping the line passed
 # even with the wait clause reverted to its unnamed-"the ceiling" form. The
 # budget has to be stated where the host reads it, next to the call it bounds.
-STEP9=$(grep 'ensemble_peer_wait' "$REPO_ROOT/skills/en-review/SKILL.md" | head -1)
+STEP9=$(grep 'ensemble_peer_wait' "$REPO_ROOT/skills/en-review/references/peer-execution.md" | head -1)
 STEP9=${STEP9#*ensemble_peer_wait}
 # "<n>s for", not a bare "<n>s": the clause also cites the incident that
 # produced it ("against a 1200s ceiling"), and a bare match let that citation

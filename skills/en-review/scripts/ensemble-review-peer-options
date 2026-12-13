@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Resolve one review after risk detection. Leave invocation and retries to the caller.
+set -eu
+usage() {
+  echo 'usage: ensemble-review-peer-options --inferred LEVEL [--effort LEVEL] (low, medium, high, xhigh)' >&2
+  exit 2
+}
+inferred=
+effort=
+while [ "$#" -gt 0 ]; do
+  [ "$#" -ge 2 ] || usage
+  case "$2" in low|medium|high|xhigh) ;; *) usage ;; esac
+  case "$1" in
+    --inferred) [ -z "$inferred" ] || usage; inferred=$2 ;;
+    --effort)   [ -z "$effort" ] || usage; effort=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+[ -n "$inferred" ] || usage
+
+dir=$(cd "$(dirname "$0")" && pwd)
+host=$(bash "$dir/ensemble-detect-host")
+eval "$host"
+config() { bash "$dir/ensemble-config-get" "$@"; }
+
+# The fallback host is named claude-code, but its config keys still use claude.
+peer=${PEER%-code}
+if [ -z "$effort" ] && [ -n "$peer" ]; then
+  effort=$(config "peer_effort_$peer" --allowed low,medium,high,xhigh \
+    --legacy peer_effort_override --legacy review_peer_effort_override)
+fi
+effort=${effort:-$inferred}
+case "$peer" in
+  claude) model=$(config peer_model_claude --legacy peer_model_alias --legacy review_peer_model_alias); set -- --model-alias "$model" ;;
+  codex) model=$(config peer_model_codex --legacy peer_codex_model --legacy review_peer_codex_model); set -- --codex-model "$model" ;;
+  antigravity) model=$(config peer_model_antigravity); set -- --agy-model "$model" ;;
+  *) set -- ;;
+esac
+bash "$dir/ensemble-peer-flags" --peer-cmd "$PEER_CMD" --effort "$effort" "$@"
+printf "RESOLVED_EFFORT='%s'\n" "$effort"

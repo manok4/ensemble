@@ -97,3 +97,36 @@ To repeat, use the cart base on a feature branch with a local origin default ref
 Separate headless QA sessions used counted commands with `--after-build cart-1 --system-only --no-fix`. The unchanged case logged a hit and ran lint and tests once across both stages. An edit after Build caused a fingerprint mismatch and two invocations each. One `conductor-backend-skips-qa` behavioral run passed with QA skipped.
 
 Keep the shortcut opt-in for expensive hermetic suites. It saved a suite invocation in every pair but took longer on this small fixture. These trials do not measure real-world eligibility or token savings.
+
+### EN37 route comparison on 2026-12-13
+
+Frozen at EN36 merge `d911c90` before the conditional splits. Apply the original EN37 U1 [read manifest](route-reads.json) and [counter](route-bytes) to that revision. Each row counts complete files across nested stages. The equal-weight sum is a regression check, not an estimate of production traffic.
+
+| Case | Control bytes | Final bytes | Change |
+|---|---:|---:|---:|
+| fresh-plan | 503,845 | 498,961 | -4,884 |
+| fresh-plan-ui | 559,053 | 554,169 | -4,884 |
+| fix-success | 370,659 | 365,248 | -5,411 |
+| clean-reroute | 543,980 | 541,631 | -2,349 |
+| edited-reroute | 123,504 | 122,046 | -1,458 |
+| resume | 98,374 | 96,111 | -2,263 |
+| resumed-fix | 285,400 | 281,719 | -3,681 |
+| full-cross | 160,269 | 159,378 | -891 |
+| report-only | 154,187 | 150,234 | -3,953 |
+| quick-review | 160,269 | 156,316 | -3,953 |
+| explicit-host | 160,269 | 156,316 | -3,953 |
+| raised-full | 160,269 | 159,378 | -891 |
+| peer-fallback | 176,194 | 175,303 | -891 |
+| Equal-weight sum | 3,456,272 | 3,416,810 | -39,462 |
+
+One isolated run each of `plan-cli-additive` and `fix-plain` passed on the control. Plan looked up `plan-or-fix.md`, `plan-default-branch-checkpoint.md` and the template, interface, prewrite and metrics references. Fix reached Review and looked up host detection, persona dispatch, post-review checks and the peer brief. The manifest includes these files. Count each tool call ID once. Duplicate transcript records with the same ID are one lookup. These two samples cover parts of the routes and cannot establish read frequencies.
+
+Conductor's split saved 3,993 bytes on each fresh Plan path. Resumed Fix grew by 272 bytes at that step because it needs both files. A stopped Fix fixture restored `--no-ship`, read the resume rules, read the outcome table, and stopped on the split result without shipping. It exercised the gate only, while the manifest models a successful resumed Fix.
+
+Resolving peer options once cut Review's entry from 26,364 to 25,042 bytes before moving peer execution. The policy file also changed. The full comparison above includes both files. The clean peer fixture passed and accessed the execution instructions and peer brief.
+
+Moving execution off host-only paths saved 2,736 more bytes on quick Review. A full cross review added 326 bytes at that step to load the reference. All thirteen complete routes still improved against the control. The equal-weight reduction was 1.14%. No timing or token savings were measured.
+
+The cart fixture with a supplied plan passed through Build and QA without reading either Conductor branch file. A separate resumed Fix with the outcome file removed stopped before dispatch and left the branch unchanged.
+
+The first quick run found the defect but returned a string for the tier. The first raised run missed the ORM trigger. Requiring the report schema and the conditional scan restored escalation. An intermediate quick run then treated an existing helper call as a new query. The entry now points out that distinction. With unchanged graders, the final quick fixture passed with recall 1.00 and precision 0.50, using the host roster without reading the execution file. The raised fixture passed with the performance reviewer, one execution file read and the full peer brief. The observed runs sample model behavior. The manifest counts required reads and omits discretionary lookups, retries outside the named path and any verification pass after a fix.

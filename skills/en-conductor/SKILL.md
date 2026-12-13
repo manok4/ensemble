@@ -24,7 +24,7 @@ One skill to work through. It reads the request, picks the route, runs each stag
 | `--plan <path>` | Take the plan route and skip the Plan stage, building that plan |
 | `--no-ship` | Run every stage up to Ship, then report the branch. Nothing is pushed, on either route |
 | `--no-watch` | Passed to `/en-ship`, which then opens the PR and stops |
-| `--resume` | Continue the last open or stopped run. See `## Resume`. Refuses any other flag |
+| `--resume` | Continue the last open or stopped run. Refuses any other flag |
 
 ## Question policy
 
@@ -43,7 +43,7 @@ So which test seam to use and which of two user-facing error messages to show ar
 1. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit: this skill never runs inside a peer subprocess.
 2. **Preflight.** Run `eval "$(bash "$SKILL_DIR/scripts/ensemble-detect-host")"` and read `HOST`. Resolve `$QUESTION_TOOL`: `AskUserQuestion` on Claude Code (a deferred tool; preload it via `ToolSearch`), `request_user_input` on Codex, `ask_question` on Antigravity. Run `git remote` once: no remote records `local_only`, a terminal success and never an error to retry. Tracked files with uncommitted edits stop the run, naming the files. Never stash.
 3. **Route.** State the route in one line with the reason that decided it. The first match wins:
-   - `--resume`: go to `## Resume`.
+   - `--resume`: read `references/resume.md` before opening a new run. Stop if the reference is missing. Follow it instead of step 4.
    - `--plan <path>` or a `docs/designs/*.md` input: the plan route.
    - A Linear issue identifier: read `references/route-linear-issue.md`, which routes on the issue's state. A published plan is built, a linked design is planned, and any other issue takes the rules below against its title and description.
    - Words asking to explore or compare options: brainstorm.
@@ -67,7 +67,7 @@ Plan route: Plan, Build, QA, Learn, Ship. Fix route: Fix. Brainstorm and foundat
 | QA | agent | invoke `/en-qa`, only when `needs_browser` is true for the branch diff (`references/diff-signal-detection.md`) | every system check passes and no flow is `Fail`. A `Fail` stops the run before Ship and names the flow. The stage's evidence is QA's summary and review link, per **QA's summary and review link** below |
 | Learn | session | invoke `/en-learn capture`, only under `## Learn rule`; skipped when Ship is skipped | a `stage` row and a `decision` row either way, never asked |
 | Ship | agent | invoke `/en-ship --in-agent` as an agent and on its fallback rerun, or `/en-ship` where stages run in session, adding `--no-watch` when given; never `--auto-merge`; skipped under `--no-ship` or `local_only` | `gh pr view --json url,state,isDraft` confirms the PR, and the exit state is recorded. See below |
-| Fix | agent | invoke `/en-fix <request> --orchestrated`, adding `--no-ship` under `--no-ship` or `local_only`, and `--no-watch` when given | branch on the seven `en-fix:` lines, per `## Fix outcomes` |
+| Fix | agent | stop if `references/fix-outcomes.md` is missing. Otherwise invoke `/en-fix <request> --orchestrated`, adding `--no-ship` under `--no-ship` or `local_only`, and `--no-watch` when given | read `references/fix-outcomes.md` for every Fix result, including resumed Fix. Branch on the seven `en-fix:` lines |
 | Brainstorm | session | invoke `/en-brainstorm <request>` | the run ends, naming `/en-conductor <design-path>`, or `/en-conductor <IDENT>` for an issue |
 | Foundation | session | invoke `/en-foundation <request>` | the run ends, naming the next command |
 
@@ -96,34 +96,6 @@ A stage marked `agent` runs in a fresh subagent, which keeps this session small 
 **Ship's model and effort.** Ship's agent is dispatched with `model` set to `SHIP_MODEL` and `effort` set to `SHIP_EFFORT` (`reasoning_effort` on Codex), both from `eval "$(bash "$SKILL_DIR/scripts/ensemble-ship-model" --host "$HOST")"`. Each is passed only when it is non-empty, so an effort-only config reaches the agent with no `model` (D144, D145). Its in-session fallback rerun keeps `--in-agent`, so a failed dispatch is not retried from inside `/en-ship`. The Fix stage passes neither: `/en-ship` places itself inside `/en-fix`, one dispatch below the Fix agent, the depth D143's check verified.
 
 **Fallback.** An agent that returns none of the stage's contract fields, or a refused `Agent` call, logs `decision <stage> fallback '<why>'`, which closes the failed agent's run, then reruns that stage once in session. Before each agent stage, record `HEAD`. Rerun only when `HEAD` is unchanged, `git status --porcelain --untracked-files=no` is clean, and, for Ship and Fix, `gh pr view` finds no PR for the branch. Otherwise stop and report the new commits, edits or PR, so a rerun never repeats work that already landed. A person continues from there with `--resume`, after committing or stashing any tracked edits, which Preflight otherwise stops on.
-
-## Fix outcomes
-
-| Last line from `/en-fix` | What happens |
-|---|---|
-| `en-fix: shipped <pr-url> <exit-state>` | Confirm the PR, and apply Ship's exit-state meaning |
-| `en-fix: ready <branch>` | Report the branch and that nothing was pushed. Name `/en-qa` as the next step when `needs_browser` is true for the branch diff |
-| `en-fix: needs-plan clean <condition>` | Log `decision route plan '<condition>'`, which closes the Fix agent's run, and take the plan route. An identifier under `plan_store: local` stops instead, per `references/route-linear-issue.md` |
-| `en-fix: needs-plan edited <condition>` | Stop, name the condition, and say the edits are on the branch. Whether to keep them is the user's call |
-| `en-fix: needs-decision <question>` | Classify it under `## Question policy`: answer it from something you can run or read, ask the user only when the answer commits an irreversible action, and otherwise decide it and log the `call`. With no question tool, an irreversible one stops the run with the question. Before redispatching, confirm `HEAD` and `git status --porcelain --untracked-files=no` match what they were when this line returned, or stop and name what changed. Log `decision fix redispatch '<question>: <answer>'`, which closes the returned agent's run. Redispatch with the original flags plus one `--decision '<question>: <answer>'` per answer so far. Stop after two redispatches |
-| `en-fix: split <concern>; <concern>` | Report each concern as its own `/en-conductor <concern>` |
-| `en-fix: stopped <reason>` | Report it verbatim |
-
-**Log the Fix stage on every line that ends or reroutes it,** with that `en-fix:` line verbatim as its evidence: `ok` for `shipped` and `ready`, `skipped` for a `needs-plan clean` that reroutes, logged after its `decision route plan` row so an interrupted reroute still resumes on the plan route, and `failed` for the rest, a `needs-plan clean` that stops included. A `needs-decision` that redispatches logs no stage row. `finish` reads the outcome word and the redispatch count from these rows for the run's rollup.
-
-**A risk stop is not this skill's to lift.** D142 needs the user's own words in the conversation that runs `/en-fix`, so the report tells them to run `/en-fix` directly and say so in their own words. After `needs-plan edited` it says to stash the edits first, because `/en-fix` refuses to start on tracked edits. On `shipped`, the report also names `/en-qa` when `needs_browser` is true for the branch diff, since `/en-fix` ships inside its own stage.
-
-## Resume
-
-`--resume` reads `ensemble-conductor-trail latest` and exits with a message on `no-open-run`. Flags given with `--resume` are refused, so a `--no-ship` run cannot lose its restriction. A trail with no `decision route options` row stops the run and says to pass the flags on a new `/en-conductor`: never read a missing row as no flags.
-
-It calls `resume --metrics-ledger`, opening a metrics run the way step 4 does, then reads the route from the last `decision route plan` row or else the `start` row, the flags from the `decision route options` row, and the plan path from the `plan` stage row's evidence. A stage counts as finished only on a `stage` row whose `what` is `ok` or `skipped`. Then check the code still matches what those rows describe:
-
-- **The last finished stage is `build`, `qa`, `learn` or `ship`:** its `branch` and `head` must equal the current branch and `HEAD`. If either differs, stop and name both, because earlier Build or QA results may no longer describe the code. The report names `/en-review` and `/en-ship` as the way forward by hand.
-- **The last finished stage is `plan`:** its `head` must be an ancestor of `HEAD`, since Build commits and may create the branch. If it is not, stop and name both.
-- **The fix route with commits past the default branch:** stop, because a fresh `/en-fix` would re-triage committed work. Name its own continuation: `/en-review --mode headless`, then `/en-ship`.
-
-Then continue at the first unfinished stage, re-invoking the skill: `/en-build`'s unit loop records finished units as already satisfied, and `/en-ship` updates an existing PR. A `stopped` run resumes the same way.
 
 ## Named, never invoked
 

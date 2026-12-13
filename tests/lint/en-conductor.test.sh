@@ -14,8 +14,17 @@ TEST_NAME="en-conductor skill"
 
 SK="$REPO_ROOT/skills/en-conductor/SKILL.md"
 assert_file_exists "$SK" "en-conductor SKILL.md exists"
+fix=$(cat "${SK%/*}/references/fix-outcomes.md")
+res=$(cat "${SK%/*}/references/resume.md")
 has() { grep -qF -- "$1" "$SK" && pass "$2" || fail "$2" "missing: $1"; }
 section() { awk -v h="## $1" '$0==h{f=1; next} f&&/^## /{exit} f' "$SK"; }
+route=$(section Process | sed '/^4\./,$d')
+assert_contains "$route" '`--resume`: read `references/resume.md` before opening a new run' "resume must load its gate before starting a run"
+assert_contains "$route" 'Stop if the reference is missing' "resume cannot skip the saved options check"
+fix_row=$(section Stages | grep '^| Fix |')
+assert_contains "$fix_row" 'stop if `references/fix-outcomes.md` is missing' "a missing outcome table blocks Fix dispatch"
+assert_contains "$fix_row" 'read `references/fix-outcomes.md` for every Fix result, including resumed Fix' "all Fix returns require the outcome table"
+
 
 frontmatter=$(awk 'NR==1 && /^---$/{on=1; next} on && /^---$/{exit} on' "$SK")
 printf '%s\n' "$frontmatter" | grep -qx 'disable-model-invocation: true' \
@@ -58,7 +67,7 @@ has "grep -Eiq '^- \\*\\*(Risk:\\*\\* (destructive|high)|Gated:\\*\\* true)' <pl
 has 'en-conductor: done' "the done marker"
 has 'ensemble-conductor-trail" start --metrics-ledger "$(' "the trail names the run's ledger at start"
 has 'ensemble-run-metrics" start --skill en-conductor)"' "a run opens under its own name, inside that command"
-has 'resume --metrics-ledger' "a resumed run names its own ledger too"
+assert_contains "$res" 'resume --metrics-ledger' "a resumed run names its own ledger too"
 has 'ensemble-run-metrics" finish '"'"'<that path>'"'" "the run closes on its own ledger"
 has 'on the fix route the `en-fix:` line verbatim' "the report quotes the fix outcome"
 has 'en-conductor: stopped at <stage>: <reason>' "the stopped marker"
@@ -104,7 +113,7 @@ rl=$(cat "$RL")
 assert_contains "$rl" 'plan_store --allowed local,linear --default local --strict' "the store is read fail-closed"
 assert_contains "$rl" 'only the fix route can take an identifier' "under plan_store: local only /en-fix takes an identifier"
 assert_contains "$rl" 'So does an `en-fix: needs-plan clean` return' "under local, a needs-plan return stops instead of reaching /en-plan"
-assert_contains "$(section 'Fix outcomes')" 'An identifier under `plan_store: local` stops instead' "the Fix outcomes table carries that stop"
+assert_contains "$fix" 'An identifier under `plan_store: local` stops instead' "the Fix outcomes table carries that stop"
 # The identifier shape is the callees': a looser one routes what they refuse.
 id_re='^[A-Z][A-Z0-9]*-[0-9]+$'
 assert_contains "$rl" "\`$id_re\`" "the identifier shape is stated"
@@ -132,6 +141,7 @@ grep -qF -- '`## Verification Contract` heading' "$REPO_ROOT/skills/en-build/ref
   && pass "en-build's plan format still writes that heading" || fail "linear-plan-format.md no longer names the ## Verification Contract heading"
 assert_contains "$rl" 'Sub-issues alone do not' "sub-issues alone never count as a plan"
 assert_contains "$rl" "grep -lx 'linear_issue: <IDENT>' docs/designs/*.md" "a design is found by its exact frontmatter key"
+assert_contains "$rl" '`references/resume.md` reads the identifier on resume' "Linear points to the moved resume rules"
 assert_contains "$rl" "log \`stage plan skipped '<IDENT>'\`" "a skipped Plan stage logs the identifier Resume reads"
 # The Plan stage must not cut a <plan_id>-<slug> branch: the PR would not carry the identifier.
 assert_contains "$rl" '`/en-plan --orchestrated --branch-on-default no-commit <IDENT>`' "the Plan stage passes no-commit for an identifier"
@@ -152,11 +162,11 @@ assert_contains "$(cat "$REPO_ROOT/skills/en-build/CONTRACT.md")" '`/en-build <I
 assert_contains "$(cat "$REPO_ROOT/skills/en-brainstorm/CONTRACT.md")" '`/en-brainstorm <IDENT>`' "en-brainstorm's contract accepts the identifier form"
 
 # --- a redispatch keeps the run's restrictions, and the question policy answers ---
-assert_contains "$(section 'Fix outcomes')" 'Redispatch with the original flags' "a redispatch keeps --no-ship"
-assert_contains "$(section 'Fix outcomes')" 'Classify it under `## Question policy`' "needs-decision goes through the question policy"
-assert_contains "$(section 'Fix outcomes')" "Log \`decision fix redispatch" "a Fix redispatch logs the row that closes the returned agent's run"
-assert_contains "$(section 'Fix outcomes')" 'with that `en-fix:` line verbatim as its evidence' "the Fix stage logs its en-fix: line, which the rollup reads"
-assert_contains "$(section 'Fix outcomes')" 'logged after its `decision route plan` row' "a reroute's skipped Fix row follows the route row, so resume takes the plan route"
+assert_contains "$fix" 'Redispatch with the original flags' "a redispatch keeps --no-ship"
+assert_contains "$fix" 'Classify it under `## Question policy`' "needs-decision goes through the question policy"
+assert_contains "$fix" "Log \`decision fix redispatch" "a Fix redispatch logs the row that closes the returned agent's run"
+assert_contains "$fix" 'with that `en-fix:` line verbatim as its evidence' "the Fix stage logs its en-fix: line, which the rollup reads"
+assert_contains "$fix" 'logged after its `decision route plan` row' "a reroute's skipped Fix row follows the route row, so resume takes the plan route"
 
 # --- Ship's model (EN28 U3, D144): one hop, a question stops, Fix passes none ---
 printf '%s\n' "$st" | grep -E '^\| Ship \|' | grep -qF '`/en-ship --in-agent` as an agent' \
@@ -178,7 +188,6 @@ for clause in 'reruns that stage once in session' 'record `HEAD`' 'git status --
 done
 
 # --- resume: the restriction and the code it describes survive ---
-res=$(section 'Resume')
 assert_contains "$res" 'Flags given with `--resume` are refused' "--resume refuses flags"
 assert_contains "$res" '`branch` and `head` must equal the current branch and `HEAD`' "--resume stops on a changed HEAD after Build"
 assert_contains "$res" 'its `head` must be an ancestor of `HEAD`' "--resume continues a build that committed after Plan"
