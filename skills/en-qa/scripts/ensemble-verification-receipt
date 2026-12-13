@@ -1,0 +1,752 @@
+#!/usr/bin/env bash
+# ensemble-verification-receipt — record and check which expensive verifications
+# already passed against an exactly-identified working tree.
+#
+# Four layers verify the same tree and none can see the others: /en-build runs the
+# full suite, /en-ship then runs lint plus targeted tests, the project's pre-push
+# hook runs more of the same seconds later on an identical tree, and CI runs the
+# authoritative suite. The receipt lets a layer skip what another already proved.
+#
+# WHERE IT LIVES.  $(git rev-parse --git-dir)/ensemble/receipt.json — per clone,
+# already ignored, never committed, gone when the checkout is. A receipt cannot
+# outlive the tree it describes or travel to a machine it does not describe.
+#
+# VALIDITY IS A CONJUNCTION.  Fingerprint, base SHA, dependency hashes, repo path
+# and age must ALL hold. There is no partial credit and no reasoning about which
+# subset of checks might still apply: every clever invalidation rule is a way to
+# ship untested code, and the cost of being wrong is asymmetric. When in doubt
+# this exits non-zero and the caller runs the checks.
+#
+# CI NEVER READS ONE.  It is the independent authority; a receipt is a local
+# optimisation and worthless to anyone but this checkout.
+#
+# Usage:
+#   ensemble-verification-receipt write --check <name>=passed [--check ...]
+#                                       [--base <ref>] [--dep <path>]... [--by <who>]
+#   ensemble-verification-receipt verify [--requires <a,b>] [--since <sha>] [--ttl <minutes>] [--json]
+#   For immediate QA only, add --qa-run ID --base origin/<default> to write and verify.
+#   ensemble-verification-receipt red --test <path> --since <sha> -- <cmd...>
+#   ensemble-verification-receipt show [--json]
+#
+# Exit codes:
+#   0  valid (and, with --requires, every named check recorded as passed)
+#   1  invalid — a machine-readable reason is emitted
+#   2  no receipt present
+#   3  usage error
+#
+# Refusal reasons: fingerprint-mismatch · base-moved · dependency-changed ·
+#                  wrong-repo · expired · check-not-recorded · malformed ·
+#                  red-test-missing · red-test-stale · red-test-changed
+#
+# RED RECORDS.  A fix's test must fail before the fix and pass after. The passing
+# half is an ordinary check; the failing half happened on a different tree (the
+# pre-fix one), so it cannot live in receipt.json, whose fingerprint names the
+# fixed tree. `red` runs the test command ITSELF and records only a real failure
+# in red-tests.json beside the receipt: an agent cannot claim a failure it never
+# showed this script. The record names the commit the fix started from (--since,
+# HEAD or an ancestor of it), the branch, and the test file's blob.
+# `verify --requires red_test --since <sha>` then demands a record for this fix's
+# start, a test the fix itself added or changed, and the same blob it ran, so a
+# green test is provably the test that went red, and an earlier fix's record on
+# the same branch cannot stand in. `red` exits 0 recorded · 1 red-test-passed or
+# red-test-not-run (exit 126/127: the command never ran the test) · 3 usage.
+#
+# Only `passed` is ever recorded. A receipt is evidence something succeeded, not
+# a log that it ran, so a failing check simply leaves no receipt behind. Never
+# record a check that was skipped: a receipt claiming a check that never ran is
+# worse than no receipt, because the next layer skips on it too.
+#
+# WRITES ACCUMULATE ON AN UNCHANGED TREE.  Layers prove different things about
+# the same tree: /en-build the full suite, /en-review lint and targeted tests,
+# /en-ship its own set. A write MERGES into an existing receipt when the
+# fingerprint and repo match, so the second writer cannot erase the first's
+# evidence. When the fingerprint differs the old checks describe a tree that no
+# longer exists, so the receipt is replaced outright rather than merged.
+#
+# The merged receipt keeps the OLDEST `written_at`, so the TTL expires it when
+# its oldest evidence expires. Refreshing the clock on a re-write would let an
+# hour-old suite result be renewed indefinitely by a cheap check beside it.
+
+set -u
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || SELF_DIR=""
+
+# 24 hours. The fingerprint, base, lockfile and repo clauses already refuse on
+# anything the tree can show, so age only stands in for a toolchain that moved
+# under an unchanged tree. At 120 minutes it expired before the usual gap
+# between a build and its ship (13 of 23 measured gaps fit; 21 fit in 24h).
+TTL_DEFAULT_MINUTES="${ENSEMBLE_RECEIPT_TTL_MINUTES:-1440}"
+
+# Record a receipt operation, if a run is open. Silent and exit-0 when no run is
+# open, when the sibling helper is not carried, or when anything here fails: a
+# receipt hit is an optimisation, and measuring it must never be able to cost one.
+_json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+_record_receipt() {  # <op> <result> <reason> [age_s] [checks-json-array]
+  local rm="$SELF_DIR/ensemble-run-metrics" age
+  [ -n "$SELF_DIR" ] && [ -x "$rm" ] || return 0
+  case "${4:-}" in ''|*[!0-9-]*) age=0 ;; *) age="$4" ;; esac
+  bash "$rm" emit --kind receipt --json "$(printf \
+    '{"op":"%s","result":"%s","reason":"%s","age_s":%s,"checks":%s}' \
+    "$(_json_escape "$1")" "$(_json_escape "$2")" "$(_json_escape "$3")" \
+    "$age" "${5:-[]}")" >/dev/null || true
+}
+
+die() { printf '%s\n' "$*" >&2; exit 3; }
+
+command -v git >/dev/null 2>&1 || die "ensemble-verification-receipt: git not found"
+command -v python3 >/dev/null 2>&1 || die "ensemble-verification-receipt: python3 not found"
+
+GIT_DIR=$(git rev-parse --git-dir 2>/dev/null) || die "ensemble-verification-receipt: not a git repository"
+REPO_TOP=$(git rev-parse --show-toplevel 2>/dev/null) || die "ensemble-verification-receipt: no worktree"
+RECEIPT_DIR="$GIT_DIR/ensemble"
+RECEIPT="$RECEIPT_DIR/receipt.json"
+RED_FILE="$RECEIPT_DIR/red-tests.json"
+
+# --- fingerprint -------------------------------------------------------------
+# The tree a commit of everything would produce: tracked files as they sit on
+# disk (staged or not) plus every untracked, non-ignored file, by content.
+# Anything a test could read moves this.
+#
+# It is built in a throwaway index (a copy of the real one, then `git add -A`)
+# and named by `git write-tree`, so it hashes CONTENT, not commit state. The
+# first version hashed `HEAD^{tree}` plus `git diff HEAD`, and that changed when
+# the identical content was committed: /en-build wrote its receipt at 10.4,
+# committed at 10.5, and /en-ship then refused it as `fingerprint-mismatch` on
+# every ship but one (2026-10 usage report, 17 of 43 checks).
+#
+# Untracked files count because a new source file is exactly the case where a
+# stale receipt would be most wrong: the tests that would cover it do not exist
+# in the committed tree at all. Ignored files do not, or every build artifact
+# would invalidate the receipt it was meant to preserve.
+#
+# The copied index keeps git's stat cache, so only changed files are re-hashed.
+# `git add` writes their blobs into the object store; they are unreferenced and
+# `git gc` collects them, the same as `git stash` leaves behind.
+#
+# A submodule enters the parent tree only as its HEAD commit, so an edit inside
+# one would leave the parent tree unchanged. Each checked-out submodule is
+# fingerprinted the same way and the lines are hashed together. A repo without
+# submodules keeps the bare tree id.
+#
+# Any failure prints a value no receipt can hold, so a tree that cannot be
+# fingerprinted reads as a mismatch and the caller runs its checks.
+tree_of() {  # $1=worktree top -> content tree id, or fails
+  local tmpd idx tree rc=1
+  tmpd=$(mktemp -d 2>/dev/null) || return 1
+  idx=$(git -C "$1" rev-parse --git-path index 2>/dev/null)
+  case "$idx" in ""|/*) ;; *) idx="$1/$idx" ;; esac
+  # git rejects an empty index file, so copy the real one or start from none.
+  # Copy with -p: git treats an entry modified in the same second as the index
+  # file as "racily clean" and re-hashes it. A plain cp gives the copy a new
+  # mtime, git then trusts the stale stat cache, and a same-size edit made in
+  # the second of the last commit fingerprints as the old content.
+  [ -n "$idx" ] && [ -f "$idx" ] && cp -p "$idx" "$tmpd/index" 2>/dev/null
+  if GIT_INDEX_FILE="$tmpd/index" git -C "$1" add -A -- . >/dev/null 2>&1 \
+     && tree=$(GIT_INDEX_FILE="$tmpd/index" git -C "$1" write-tree 2>/dev/null) \
+     && [ -n "$tree" ]; then
+    printf '%s\n' "$tree"; rc=0
+  fi
+  rm -rf "$tmpd"
+  return $rc
+}
+
+fingerprint() {
+  local top subs sm smtree lines
+  if top=$(tree_of "$REPO_TOP") \
+     && subs=$(git -C "$REPO_TOP" submodule foreach --quiet --recursive pwd 2>/dev/null); then
+    if [ -z "$subs" ]; then
+      printf '%s\n' "$top"; return
+    fi
+    lines="$top"
+    while IFS= read -r sm; do
+      smtree=$(tree_of "$sm") || { lines=; break; }
+      lines="$lines
+${sm#"$REPO_TOP"/} $smtree"
+    done <<SUBS
+$subs
+SUBS
+    if [ -n "$lines" ]; then
+      printf '%s\n' "$lines" | git hash-object --stdin; return
+    fi
+  fi
+  printf 'unfingerprintable-%s\n' "$$-$RANDOM"
+}
+
+hash_file() {  # $1=path -> sha256, or "absent"
+  if [ -f "$1" ]; then
+    python3 - "$1" <<'PY'
+import hashlib, sys
+h = hashlib.sha256()
+with open(sys.argv[1], 'rb') as fh:
+    for chunk in iter(lambda: fh.read(65536), b''):
+        h.update(chunk)
+print(h.hexdigest())
+PY
+  else
+    printf 'absent\n'
+  fi
+}
+
+resolve_base() {  # $1=ref -> sha, or empty
+  git rev-parse --verify --quiet "$1" 2>/dev/null || true
+}
+
+# A Build proof belongs to one write. Never infer it from the merged receipt.
+# Compute the same local facts on both paths, without trusting paths in the proof.
+qa_snapshot() {
+  python3 - "$REPO_TOP" "$@" <<'PY'
+import hashlib, json, os, re, stat, subprocess, sys
+from pathlib import Path
+
+root, run, base, operation, supplied, *args = sys.argv[1:]
+locks = {b"package-lock.json", b"pnpm-lock.yaml", b"yarn.lock", b"bun.lock", b"poetry.lock",
+         b"uv.lock", b"Pipfile.lock", b"Cargo.lock", b"go.sum", b"composer.lock", b"Gemfile.lock"}
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL)
+
+def require(condition):
+    if not condition:
+        sys.exit(1)
+
+def project_checks():
+    # Accept the project-shape bullets only. Never execute a project command here.
+    path = Path(root) / "AGENTS.md"
+    require(path.is_file() and not path.is_symlink())
+    lines = path.read_text(encoding="utf-8").splitlines()
+    def command(label):
+        prefix = "- **" + label + ":**"
+        matches = [line[len(prefix):].strip() for line in lines if line.startswith(prefix)]
+        require(len(matches) == 1)
+        field = re.fullmatch(r"`([^`]+)`", matches[0])
+        require(field and field[1].strip())
+        return field[1].strip()
+
+    needed = {"full_suite"}
+    for label in ("Lint", "Typecheck"):
+        if command(label) != "<unset>":
+            needed.add(label.lower())
+    tests = command("Test").split("&&")
+    for item in tests:
+        item = item.strip()
+        require(item and item != "<unset>" and not re.search(r"[;&|<>]", item))
+        named = re.fullmatch(r"(?:(?:npm|pnpm|yarn|bun)(?: run)? )?test:([A-Za-z0-9_.-]+)", item)
+        if named:
+            key = named[1]
+            require(key not in ("unit", "lint", "typecheck", "targeted_tests", "red_test"))
+        else:
+            require("test:" not in item and (len(tests) == 1 or re.fullmatch(
+                r"(?:(?:npm|pnpm|yarn|bun)(?: run)? )?test", item)))
+            key = "unit"
+        require(key not in needed)
+        needed.add(key)
+    return needed
+
+try:
+    if operation == "write":
+        keys = [check.split("=", 1)[0] for check in supplied.split()]
+    else:
+        keys = supplied.split(",")
+    require(project_checks() <= set(keys) and len(keys) == len(set(keys)))
+    env = os.environ.get("ENSEMBLE_QA_ENV_ID")
+    require(env and re.fullmatch(r"[A-Za-z0-9._-]+", run))
+    ref = git("symbolic-ref", "refs/remotes/origin/HEAD").decode().strip()
+    require(ref.startswith("refs/remotes/origin/") and ref == "refs/remotes/" + base)
+    head = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    sha = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+    require(head and sha)
+    hashes = {}
+    listing = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    require(not listing or listing.endswith(b"\0"))
+    for raw in listing.split(b"\0"):
+        if raw.rsplit(b"/", 1)[-1] not in locks:
+            continue
+        name = raw.decode()
+        # The ordinary schema-1 shell transport separates paths by whitespace and '='.
+        require(not re.search(r"[\s=*?\[]", name))
+        path = Path(root) / name
+        require(path.resolve(strict=True) == path and path.is_file())
+        require(path.stat().st_mode & (stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH))
+        with path.open("rb") as stream:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+            hashes[name] = digest.hexdigest()
+    if operation == "write":
+        require(sorted(args) == sorted(hashes))
+    print(json.dumps(dict(run_id=run, head_sha=head, base_ref=base, base_sha=sha,
+                          dependency_hashes=hashes, env_sha256=hashlib.sha256(env.encode()).hexdigest())))
+except (OSError, RuntimeError, UnicodeError, subprocess.CalledProcessError):
+    sys.exit(1)
+PY
+}
+
+qa_refused() {
+  printf '%s\n' "QA proof not recorded: $1" >&2
+  _record_receipt write miss check-not-recorded
+}
+
+# --- write -------------------------------------------------------------------
+cmd_write() {
+  checks=""; base_ref=""; by="unknown"; qa_run=""; qa=""
+  local -a deps=()
+  local bad_check=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check) [ $# -ge 2 ] || die "--check needs <name>=passed"; [[ "$2" =~ ^[A-Za-z0-9_.-]+=passed$ ]] || bad_check=1; checks="$checks $2"; shift 2 ;;
+      --base)  [ $# -ge 2 ] || die "--base needs a ref";          base_ref="$2";      shift 2 ;;
+      --dep)   [ $# -ge 2 ] || die "--dep needs a path";          deps+=("$2");    shift 2 ;;
+      --qa-run) [ -z "$qa_run" ] && [ -n "${2:-}" ] || die "--qa-run needs one ID"; qa_run="$2"; shift 2 ;;
+      --by)    [ $# -ge 2 ] || die "--by needs a name";           by="$2";            shift 2 ;;
+      *) die "ensemble-verification-receipt write: unknown argument $1" ;;
+    esac
+  done
+  [ -n "$checks" ] || die "ensemble-verification-receipt write: at least one --check is required"
+
+  # Only `passed` is recordable. Refusing here keeps "a receipt exists" and
+  # "something passed" the same statement, so no consumer has to check both.
+  set -f
+  for c in $checks; do
+    case "$c" in
+      *=passed) ;;
+      *=*) die "ensemble-verification-receipt write: only '=passed' is recordable, got '$c'" ;;
+      *) die "ensemble-verification-receipt write: --check needs <name>=passed, got '$c'" ;;
+    esac
+  done
+
+  head_sha=""; base_sha=""; dep_pairs=""
+  if [ -n "$qa_run" ]; then
+    [ "$by" = en-build ] && [ "$bad_check" = 0 ] || { qa_refused "invalid writer or checks"; return 1; }
+    qa=$(qa_snapshot "$qa_run" "$base_ref" write "$checks" ${deps[@]+"${deps[@]}"}) || {
+      qa_refused "check the project map, run ID, environment, base and lockfiles"
+      return 1
+    }
+  else
+    head_sha=$(git rev-parse HEAD 2>/dev/null || printf '')
+    [ -n "$base_ref" ] && base_sha=$(resolve_base "$base_ref")
+    for d in ${deps[@]+"${deps[@]}"}; do
+      dep_pairs="$dep_pairs $d=$(hash_file "$d")"
+    done
+  fi
+
+  mkdir -p "$RECEIPT_DIR" || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
+
+  FP="$(fingerprint)" \
+  HEAD_SHA="$head_sha" \
+  BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" BY="$by" \
+  CHECKS="$checks" DEPS="$dep_pairs" QA="$qa" \
+  python3 - "$RECEIPT" <<'PY'
+import json, os, sys, time
+checks = {c.split('=', 1)[0]: 'passed' for c in os.environ['CHECKS'].split()}
+deps = dict(d.split('=', 1) for d in os.environ['DEPS'].split())
+now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+doc = {
+    "schema": 1,
+    "source_fingerprint": os.environ['FP'],
+    "head_sha": os.environ['HEAD_SHA'],
+    "base_ref": os.environ['BASE_REF'],
+    "base_sha": os.environ['BASE_SHA'],
+    "dependency_hashes": deps,
+    "checks": checks,
+    "written_by": os.environ['BY'],
+    "written_at": now,
+    "repo_path": os.environ['REPO'],
+}
+
+if os.environ['QA']:
+    proof = json.loads(os.environ['QA'])
+    if (not checks.get('full_suite') or len(checks) != len(os.environ['CHECKS'].split())
+            or {'red_test', 'targeted_tests'}.intersection(checks)
+            or doc['source_fingerprint'].startswith('unfingerprintable-')):
+        sys.exit(1)
+    for key in ('head_sha', 'base_sha', 'dependency_hashes'):
+        doc[key] = proof[key]
+    doc['qa_proof'] = dict(proof, checks=checks, written_at=now)
+
+# Merge, but ONLY into a receipt describing this exact tree in this exact repo.
+# Anything else and the prior checks are about code that is no longer here.
+try:
+    with open(sys.argv[1]) as fh:
+        prior = json.load(fh)
+except (OSError, ValueError):
+    prior = None
+if (isinstance(prior, dict)
+        and prior.get('schema') == 1
+        and prior.get('source_fingerprint') == doc['source_fingerprint']
+        and prior.get('repo_path') == doc['repo_path']):
+    merged = dict(prior.get('checks') or {})
+    merged.update(doc['checks'])
+    doc['checks'] = merged
+    prior_deps = dict(prior.get('dependency_hashes') or {})
+    prior_deps.update(doc['dependency_hashes'])
+    doc['dependency_hashes'] = prior_deps
+    # A base recorded by an earlier layer survives a write that names none, so a
+    # caller that omits --base cannot silently drop the base-moved check.
+    if not doc['base_ref'] and prior.get('base_ref'):
+        doc['base_ref'] = prior['base_ref']
+        doc['base_sha'] = prior.get('base_sha', '')
+    writers = [w for w in str(prior.get('written_by', '')).split('+') if w]
+    if doc['written_by'] not in writers:
+        writers.append(doc['written_by'])
+    doc['written_by'] = '+'.join(writers)
+    # Oldest evidence sets the expiry. See WRITES ACCUMULATE in the header.
+    if prior.get('written_at') and prior['written_at'] < doc['written_at']:
+        doc['written_at'] = prior['written_at']
+# Written to a temp file in the same directory, then renamed: a reader must never
+# see a half-written receipt and treat its missing fields as a mismatch.
+tmp = sys.argv[1] + '.tmp'
+with open(tmp, 'w') as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+    fh.write('\n')
+os.replace(tmp, sys.argv[1])
+PY
+  if [ "$?" -ne 0 ]; then
+    [ -z "$qa_run" ] || qa_refused "invalid proof or receipt write failed"
+    return 1
+  fi
+  printf 'receipt written: %s\n' "$RECEIPT"
+  _record_receipt write ok wrote 0 "$(python3 -c 'import json, sys
+print(json.dumps([t.split("=", 1)[0] for t in sys.argv[1].split() if "=" in t]))' "$checks" 2>/dev/null)"
+}
+
+# --- red ---------------------------------------------------------------------
+cmd_red() {
+  test_path=""; since=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --test)  [ $# -ge 2 ] || die "--test needs a path"; test_path="$2"; shift 2 ;;
+      --since) [ $# -ge 2 ] || die "--since needs a sha"; since="$2";     shift 2 ;;
+      --) shift; break ;;
+      *) die "ensemble-verification-receipt red: unknown argument $1" ;;
+    esac
+  done
+  [ -n "$test_path" ] || die "ensemble-verification-receipt red: --test <path> is required"
+  [ -n "$since" ]     || die "ensemble-verification-receipt red: --since <sha> is required"
+  [ $# -gt 0 ]        || die "ensemble-verification-receipt red: a test command is required after --"
+  [ -f "$test_path" ] || die "ensemble-verification-receipt red: no such test file: $test_path"
+
+  # The command must name the test, so `-- false` cannot stand in for running it.
+  named=0
+  for a in "$@"; do
+    case "$a" in "$test_path"|"$test_path"::*|"./$test_path"|"./$test_path"::*) named=1 ;; esac
+  done
+  [ "$named" -eq 1 ] || die "ensemble-verification-receipt red: the command must name $test_path as an argument"
+  # Naming the test is not running it: `sh -c 'exit 1' t.sh` names it and runs
+  # nothing. Refuse the forms that ignore their arguments. This narrows, not
+  # closes, the gap; the recorded command is kept for review to read.
+  prog=$(basename -- "$1")
+  case "$prog" in
+    false|true|exit|:) die "ensemble-verification-receipt red: '$1' does not run a test" ;;
+    sh|bash|zsh|dash|ksh|env)
+      for a in "$@"; do
+        case "$a" in -*c) die "ensemble-verification-receipt red: run the test command directly, not through '$1 -c'" ;; esac
+      done ;;
+  esac
+
+  head=$(git rev-parse --verify --quiet HEAD 2>/dev/null) || die "ensemble-verification-receipt red: no HEAD"
+  since_sha=$(git rev-parse --verify --quiet "$since^{commit}" 2>/dev/null) || die "ensemble-verification-receipt red: --since is not a commit: $since"
+  # The fix's start commit: HEAD, or an ancestor when the fix committed a
+  # standalone part (a refactor that makes room) before writing its test.
+  git merge-base --is-ancestor "$since_sha" "$head" 2>/dev/null \
+    || die "ensemble-verification-receipt red: --since must be HEAD or an ancestor of it (the commit the fix starts from), got $since"
+  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || die "ensemble-verification-receipt red: detached HEAD; a red record needs a branch"
+  # Records are keyed by the repo-root path, the form `git diff --name-only`
+  # prints, so a test named `./t.sh` or from a subdirectory still verifies.
+  rel="$(git rev-parse --show-prefix 2>/dev/null)${test_path#./}"
+  blob=$(git -C "$REPO_TOP" hash-object -- "$rel" 2>/dev/null) || die "ensemble-verification-receipt red: cannot hash $test_path"
+
+  "$@"; rc=$?
+  case "$rc" in
+    0)       printf 'red-test-passed: %s passed before the fix, so it does not capture the bug\n' "$test_path"; exit 1 ;;
+    126|127) printf 'red-test-not-run: the command exited %s and never ran %s\n' "$rc" "$test_path"; exit 1 ;;
+  esac
+
+  mkdir -p "$RECEIPT_DIR" || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
+  TEST="$rel" BLOB="$blob" SINCE="$since_sha" BRANCH="$branch" EXIT="$rc" CMD="$*" \
+  python3 - "$RED_FILE" <<'PY' || die "ensemble-verification-receipt red: cannot write $RED_FILE"
+import json, os, sys, time
+try:
+    doc = json.load(open(sys.argv[1]))
+    if not isinstance(doc, dict) or doc.get('schema') != 1 or not isinstance(doc.get('records'), dict):
+        raise ValueError
+except (OSError, ValueError):
+    doc = {"schema": 1, "records": {}}
+# One record per test path: a later red run for the same test replaces the
+# earlier one, so a second fix never inherits the first fix's evidence.
+doc["records"][os.environ['TEST']] = {
+    "test": os.environ['TEST'], "test_blob": os.environ['BLOB'], "since": os.environ['SINCE'],
+    "branch": os.environ['BRANCH'], "exit": int(os.environ['EXIT']), "cmd": os.environ['CMD'],
+    "recorded_at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+}
+tmp = sys.argv[1] + '.tmp'
+with open(tmp, 'w') as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+    fh.write('\n')
+os.replace(tmp, sys.argv[1])
+PY
+  printf 'red recorded: %s failed with exit %s before the fix (since %s)\n' "$test_path" "$rc" "$(printf '%s' "$since_sha" | cut -c1-12)"
+}
+
+# The red_test verdict for `verify`: ok, or the refusal reason. Every live input
+# (branch, the fix's changed paths, each recorded test's current blob) is read
+# here, so the Python below only compares.
+red_verdict() {  # $1=since -> prints a reason
+  since_sha=$(git rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || { printf 'red-test-missing\n'; return; }
+  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || printf '')
+  changed=$( { git -C "$REPO_TOP" diff --name-only "$since_sha" -- 2>/dev/null
+               git -C "$REPO_TOP" ls-files --others --exclude-standard 2>/dev/null; } | sort -u)
+  [ -f "$RED_FILE" ] || { printf 'red-test-missing\n'; return; }
+  blobs=""
+  # Hash only the records this fix could match: the file keeps every past
+  # record, and verify runs at several gates per build.
+  for t in $(BRANCH="$branch" SINCE="$since_sha" python3 -c 'import json,os,sys
+try:
+    for k, r in (json.load(open(sys.argv[1])).get("records") or {}).items():
+        if isinstance(r, dict) and r.get("branch") == os.environ["BRANCH"] and r.get("since") == os.environ["SINCE"]: print(k)
+except Exception: pass' "$RED_FILE" 2>/dev/null); do
+    [ -f "$REPO_TOP/$t" ] && blobs="$blobs $t=$(git -C "$REPO_TOP" hash-object -- "$t" 2>/dev/null)"
+  done
+  SINCE="$since_sha" BRANCH="$branch" CHANGED="$changed" BLOBS="$blobs" python3 - "$RED_FILE" <<'PY'
+import json, os, sys
+try:
+    doc = json.load(open(sys.argv[1]))
+    records = doc["records"]
+    if doc.get("schema") != 1 or not isinstance(records, dict):
+        raise ValueError
+except Exception:
+    print("malformed"); sys.exit(0)
+try:
+    changed = set(os.environ['CHANGED'].split())
+    blobs = dict(b.split('=', 1) for b in os.environ['BLOBS'].split())
+    if not all(isinstance(r, dict) and isinstance(r.get('test'), str) and r.get('test_blob')
+               for r in records.values()):
+        raise ValueError
+    mine = [r for r in records.values() if r.get('branch') == os.environ['BRANCH']]
+    this_fix = [r for r in mine if r.get('since') == os.environ['SINCE'] and r['test'] in changed]
+    if any(blobs.get(r['test']) == r['test_blob'] for r in this_fix):
+        print("ok")
+    elif this_fix:
+        print("red-test-changed")
+    elif any(r.get('since') != os.environ['SINCE'] for r in mine):
+        print("red-test-stale")
+    else:
+        print("red-test-missing")
+except Exception:
+    print("malformed")
+PY
+}
+
+# --- verify ------------------------------------------------------------------
+cmd_verify() {
+  requires=""; ttl="$TTL_DEFAULT_MINUTES"; as_json=0; since=""; qa_run=""; expected_base=""; qa=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --qa-run) [ -z "$qa_run" ] && [ -n "${2:-}" ] || die "--qa-run needs one ID"; qa_run="$2"; shift 2 ;;
+      --base) [ $# -ge 2 ] || die "--base needs a ref"; expected_base="$2"; shift 2 ;;
+      --requires) [ $# -ge 2 ] || die "--requires needs a list"; requires="$2"; shift 2 ;;
+      --since)    [ $# -ge 2 ] || die "--since needs a sha";     since="$2";    shift 2 ;;
+      --ttl)      [ $# -ge 2 ] || die "--ttl needs minutes";     ttl="$2";      shift 2 ;;
+      --json)     as_json=1; shift ;;
+      *) die "ensemble-verification-receipt verify: unknown argument $1" ;;
+    esac
+  done
+
+  [ -z "$expected_base" ] || [ -n "$qa_run" ] || die "--base requires --qa-run"
+  red_reason=""
+  case ",$(printf '%s' "$requires" | tr ' ' ','),"  in
+    *,red_test,*)
+      [ -n "$since" ] || die "ensemble-verification-receipt verify: --requires red_test needs --since <sha>"
+      # Fail closed: a verdict that crashed or printed nothing is malformed,
+      # never an empty string the checker could read as "not required".
+      red_reason=$(red_verdict "$since") || red_reason=malformed
+      [ -n "$red_reason" ] || red_reason=malformed ;;
+  esac
+
+  if [ ! -f "$RECEIPT" ]; then
+    if [ "$as_json" -eq 1 ]; then
+      printf '{"valid": false, "reason": "no-receipt"}\n'
+    else
+      printf 'no receipt\n'
+    fi
+    _record_receipt verify miss no-receipt
+    exit 2
+  fi
+
+  # The live side of every comparison is computed here, in shell, so the checker
+  # below only compares. A recorded dependency is re-hashed from its own path, so
+  # a deleted lockfile reads as "absent" and mismatches rather than disappearing.
+  live_base=""; live_deps=""
+  if [ -n "$qa_run" ]; then
+    qa=$(qa_snapshot "$qa_run" "$expected_base" verify "$requires") || qa=invalid
+  else
+    recorded_deps=$(python3 - "$RECEIPT" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+for k in sorted(d.get('dependency_hashes') or {}):
+    print(k)
+PY
+)
+    set -f
+    for d in $recorded_deps; do
+      live_deps="$live_deps $d=$(hash_file "$d")"
+    done
+    base_ref=$(python3 - "$RECEIPT" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    print((json.load(open(sys.argv[1])).get('base_ref') or ''))
+except Exception:
+    pass
+PY
+)
+    [ -n "$base_ref" ] && live_base=$(resolve_base "$base_ref")
+  fi
+
+  _reason_out=$(mktemp 2>/dev/null) || _reason_out=""
+  FP="$(fingerprint)" REPO="$REPO_TOP" LIVE_BASE="$live_base" \
+  QA="$qa" LIVE_DEPS="$live_deps" REQUIRES="$requires" TTL="$ttl" JSON="$as_json" \
+  REASON_OUT="$_reason_out" RED_REASON="$red_reason" \
+  python3 - "$RECEIPT" <<'PY'
+import json, os, re, sys, time, calendar
+
+def out(valid, reason, extra=None):
+    doc = {"valid": valid, "reason": reason}
+    if extra:
+        doc.update(extra)
+    if os.environ['JSON'] == '1':
+        print(json.dumps(doc, sort_keys=True))
+    elif valid:
+        print("valid ({} checks)".format(len(doc.get('checks') or {})))
+    else:
+        print("invalid: {}".format(reason))
+    side = os.environ.get('REASON_OUT') or ''
+    if side:
+        # Three lines, not a JSON object: the shell reads this back, and a JSON
+        # blob there meant three sed patterns re-deriving what was just
+        # serialized. `checks` stays JSON because it is passed through as one.
+        try:
+            with open(side, 'w') as fh:
+                fh.write("%s\n%d\n%s\n" % (
+                    reason, int(doc.get('age_seconds') or 0),
+                    json.dumps(sorted((doc.get('checks') or {}).keys()))))
+        except Exception:
+            pass
+    sys.exit(0 if valid else 1)
+
+try:
+    r = json.load(open(sys.argv[1]))
+except Exception:
+    out(False, "malformed")
+
+if not isinstance(r, dict) or r.get('schema') != 1:
+    out(False, "malformed")
+
+# A receipt from another checkout describes a tree this one cannot vouch for,
+# even when the fingerprints happen to agree.
+if r.get('repo_path') != os.environ['REPO']:
+    out(False, "wrong-repo")
+
+if r.get('source_fingerprint') != os.environ['FP']:
+    out(False, "fingerprint-mismatch")
+
+if os.environ['QA']:
+    if os.environ['QA'] == 'invalid':
+        out(False, "check-not-recorded")
+    current = json.loads(os.environ['QA'])
+    live = current['dependency_hashes']
+    live_base = current['base_sha']
+else:
+    live_base = os.environ['LIVE_BASE']
+    live = dict(d.split('=', 1) for d in os.environ['LIVE_DEPS'].split())
+if r.get('base_ref') and (r.get('base_sha') or '') != live_base:
+    out(False, "base-moved")
+for path, recorded in (r.get('dependency_hashes') or {}).items():
+    if live.get(path) != recorded:
+        out(False, "dependency-changed", {"dependency": path})
+
+# The one invalidation input not derivable from the tree: the toolchain can move
+# under an unchanged tree, and a receipt cannot see that. Age is the proxy.
+try:
+    written = calendar.timegm(time.strptime(r['written_at'], '%Y-%m-%dT%H:%M:%SZ'))
+except Exception:
+    out(False, "malformed")
+age = int(time.time() - written)
+ttl_seconds = int(os.environ['TTL']) * 60
+if ttl_seconds >= 0 and age > ttl_seconds:
+    out(False, "expired", {"age_seconds": age})
+
+checks = r.get('checks') or {}
+requested = os.environ['REQUIRES'].replace(',', ' ').split()
+required = [c for c in requested if c != 'red_test']
+missing = [c for c in required if checks.get(c) != 'passed']
+if missing:
+    out(False, "check-not-recorded", {"missing": sorted(missing)})
+
+if os.environ['QA']:
+    proof = r.get('qa_proof')
+    if not isinstance(proof, dict):
+        out(False, "check-not-recorded")
+    proven = proof.get('checks')
+    try:
+        stamp = proof['written_at']
+        then = calendar.timegm(time.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ'))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        out(False, "check-not-recorded")
+    if (proof != dict(current, checks=proven, written_at=stamp)
+            or any(r.get(k) != current[k] for k in ('head_sha', 'base_ref', 'base_sha', 'dependency_hashes'))
+            or not isinstance(proven, dict) or 'full_suite' not in requested
+            or len(set(requested)) != len(requested)
+            or any(not re.fullmatch(r'[A-Za-z0-9_.-]+', k) or k in ('red_test', 'targeted_tests')
+                   or v != 'passed' or checks.get(k) != v for k, v in proven.items())
+            or not set(requested).issubset(proven)
+            or then < written or not 0 <= int(time.time()) - then <= 900):
+        out(False, "check-not-recorded")
+
+# red_test is not a receipt check: its evidence is in red-tests.json, judged by
+# red_verdict in the shell above. When it is required, only "ok" passes.
+if 'red_test' in requested:
+    red = os.environ.get('RED_REASON', '') or 'malformed'
+    if red != 'ok':
+        out(False, red)
+
+out(True, "ok", {"checks": checks, "age_seconds": age, "written_by": r.get('written_by')})
+PY
+  rc=$?
+  if [ -n "$_reason_out" ] && [ -s "$_reason_out" ]; then
+    { IFS= read -r _r_reason; IFS= read -r _r_age; IFS= read -r _r_checks; } < "$_reason_out"
+    _record_receipt verify "$([ "$rc" -eq 0 ] && printf hit || printf miss)" \
+      "$_r_reason" "$_r_age" "$_r_checks"
+  fi
+  [ -z "$_reason_out" ] || rm -f "$_reason_out"
+  return $rc
+}
+
+# --- show --------------------------------------------------------------------
+cmd_show() {
+  [ -f "$RECEIPT" ] || { printf 'no receipt\n'; exit 2; }
+  if [ "${1:-}" = "--json" ]; then
+    cat "$RECEIPT"
+  else
+    python3 - "$RECEIPT" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+print("written_by  {}".format(r.get('written_by')))
+print("written_at  {}".format(r.get('written_at')))
+print("checks      {}".format(', '.join(sorted(r.get('checks') or {}))))
+print("base        {} {}".format(r.get('base_ref') or '(none)', (r.get('base_sha') or '')[:12]))
+print("deps        {}".format(', '.join(sorted(r.get('dependency_hashes') or {})) or '(none)'))
+PY
+  fi
+}
+
+case "${1:-}" in
+  write)  shift; cmd_write "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
+  red)    shift; cmd_red "$@" ;;
+  show)   shift; cmd_show "$@" ;;
+  ''|-h|--help) die "usage: ensemble-verification-receipt {write|verify|red|show} [options]" ;;
+  *) die "ensemble-verification-receipt: unknown command '$1'" ;;
+esac

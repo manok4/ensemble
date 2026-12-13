@@ -61,4 +61,14 @@ else
   fail "/en-conductor describes a different review than en-build runs" "en-build invokes '$invoked'"
 fi
 
+QA="$REPO_ROOT/skills/en-qa"
+for doc in "$SK" "$QA/SKILL.md" "$QA/CONTRACT.md"; do
+  grep -qF -- '--after-build ID' "$doc" && pass "QA handoff in $doc" || fail "missing QA handoff in $doc"
+done
+for term in 'qa_receipt: ID' 'immediately preceding' 'never on resume'; do
+  grep -qiF "$term" "$SK" && pass "Conductor requires $term" || fail "missing $term"
+done
+for term in 'verify --qa-run' 'origin/HEAD' 'full_suite' 'test:NAME' 'Phase 1 only' 'regression' 'standalone'; do
+  grep -qiF "$term" "$QA/SKILL.md" && pass "QA requires $term" || fail "missing $term"
+done
 report
