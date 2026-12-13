@@ -437,6 +437,7 @@
     {"source": "skills/en-build/references/build-preflight.md", "target": "skills/en-build/references/build-legacy-plans.md", "cases": []},
     {"source": "skills/en-build/references/build-preflight.md", "target": "skills/en-build/references/linear-plan-format.md", "cases": []},
     {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/peer-brief-lite.md", "cases": []},
+    {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/focused-testing.md", "cases": []},
     {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/peer-execution.md", "cases": ["fresh-plan", "fresh-plan-ui", "clean-reroute", "full-cross", "raised-full", "peer-fallback"]},
     {"source": "skills/en-review/SKILL.md", "target": "skills/en-review/references/post-review-check.md", "cases": ["fresh-plan", "fresh-plan-ui", "fix-success", "clean-reroute", "resumed-fix", "full-cross", "quick-review", "explicit-host", "raised-full", "peer-fallback"]},
     {"source": "skills/en-review/references/persona-dispatch.md", "target": "skills/en-review/references/peer-brief-lite.md", "cases": []},

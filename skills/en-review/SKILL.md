@@ -74,7 +74,9 @@ Multi-persona, confidence-gated code review **at the depth `ensemble-review-tier
 
    Only when the final peer decision is `on`, including after a raise, read `references/peer-execution.md` once before dispatch. Stop if the file is missing. Skip it for `--host`, report-only, recursion, unavailable peers and unraised host-only quick reviews.
 
-8. **Dispatch, per review mode.** `--peer` dispatches the peer alone: step 7's detection fed the effort tier and nothing else, and no persona roster runs. `--host` dispatches the persona roster alone, each prompt carrying its dimension's `peer-brief.md` rows (`references/persona-dispatch.md`). Only `--cross` dispatches both, and only `--cross` reaches the reconciliation in step 10.
+8. **Dispatch, per review mode.** Only with `ENSEMBLE_EVAL_FOCUSED_TESTING=1` on a full-tier, non-lite, unscoped branch review that dispatches testing, read `references/focused-testing.md` before dispatch. Otherwise keep ordinary inputs.
+
+    `--peer` dispatches the peer alone: step 7's detection fed the effort tier and nothing else, and no persona roster runs. `--host` dispatches the persona roster alone, each prompt carrying its dimension's `peer-brief.md` rows (`references/persona-dispatch.md`). Only `--cross` dispatches both, and only `--cross` reaches the reconciliation in step 10.
 
     **`--cross`: the peer first, then the personas in ONE batch.** Start the peer detached (step 9), then one message with multiple `Agent` tool calls for the roster, each carrying `model: $AGENT_MODEL` from step 2b when non-empty. The peer is **blind** to persona findings (step 9), so nothing orders it after the roster. Collect the personas, then wait for the peer.
 9. **Outside Voice peer.** Follow the loaded instructions.

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Evaluation only. A failed read after dispatch is always incomplete.
+[ "${ENSEMBLE_EVAL_FOCUSED_TESTING:-}" = 1 ] || exit 2
+exec python3 -I - "$0" "$@" <<'PY'
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def test_path(path):
+    parts = path.split("/")
+    return bool({"test", "tests", "spec"}.intersection(parts[:-1])
+                or re.search(r"\.(test|spec)\.[^.]+$", parts[-1]))
+
+
+def checked_patch(path, scope):
+    patch = path.read_bytes()
+    if hashlib.sha256(patch).hexdigest() != scope["patch_sha256"]:
+        raise ValueError("patch changed")
+    return patch
+
+
+def prepare(args):
+    command = ["bash", Path(sys.argv[1]).with_name("ensemble-review-index"),
+               "--base", args.base, "--patch", args.patch]
+    if args.plan:
+        command.extend(["--plan", args.plan])
+    result = subprocess.run(command, stdout=subprocess.PIPE)
+    if result.returncode:
+        sys.exit(2 if result.returncode == 2 else 1)
+    scope = json.loads(result.stdout)
+    patch = checked_patch(args.patch, scope)
+    tests = b"".join(patch[f["start"]:f["end"]]
+                     for f in scope["files"] if test_path(f["path"]))
+    if not tests:
+        sys.exit(2)
+    tests.decode()  # A non-text block needs the original review path.
+    with args.tests.open('xb') as out:
+        out.write(tests)
+    print(json.dumps(scope, ensure_ascii=False, indent=1))
+
+
+def validate(args):
+    scope = json.loads(args.scope.read_bytes())
+    checked_patch(args.patch, scope)
+    result = json.loads(args.response.read_bytes())
+    # Every indexed path is required. Exact list equality after sorting also
+    # rejects duplicate, unknown and missing entries, even for empty findings.
+    expected = sorted(f["path"] for f in scope["files"])
+    findings = result["findings"]
+    if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
+        sys.exit("focused testing: expected the original findings array")
+    reviewed = result["reviewed_paths"]
+    if (not expected or not isinstance(reviewed, list) or sorted(reviewed) != expected
+            or result["unread_paths"] != [] or result.get("unreadable")
+            or result.get("status", "complete") != "complete"):
+        sys.exit("focused testing: incomplete coverage")
+
+
+parser = argparse.ArgumentParser()
+commands = parser.add_subparsers(dest="action", required=True)
+start = commands.add_parser("prepare")
+start.add_argument("--base", required=True)
+start.add_argument("--plan")
+start.add_argument("--tests", type=Path, required=True)
+end = commands.add_parser("validate")
+end.add_argument("--scope", type=Path, required=True)
+end.add_argument("--response", type=Path, required=True)
+for cmd in (start, end):
+    cmd.add_argument("--patch", type=Path, required=True)
+args = parser.parse_args(sys.argv[2:])
+try:
+    if args.action == "prepare":
+        prepare(args)
+    else:
+        validate(args)
+except (KeyError, TypeError, ValueError, OSError) as exc:
+    print(f"focused testing: {exc}", file=sys.stderr)
+    sys.exit(2 if args.action == "prepare" else 1)
+PY

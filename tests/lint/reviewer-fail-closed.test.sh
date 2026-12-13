@@ -60,4 +60,10 @@ grep -q '^1\. \*\*Validate each response\*\*.*`"status": "incomplete"`' "$P" \
   && pass "synthesis step 1 treats incomplete as a failed persona" \
   || fail "synthesis step 1 treats incomplete as a failed persona"
 
+# The evaluation flag is local to full branch testing. Coverage checks survive synthesis.
+review=skills/en-review
+assert_contains "$(cat "$review/SKILL.md")" 'ENSEMBLE_EVAL_FOCUSED_TESTING=1' 'pilot requires explicit opt-in'
+assert_contains "$(cat "$R")" 'reviewed_paths' 'testing names the files it read'
+assert_contains "$(cat "$P")" 'before synthesis' 'validate the pilot before merging findings'
+assert_contains "$(cat "$review/references/review-report.md")" 'unread_paths' 'scope fields stay private'
 report
