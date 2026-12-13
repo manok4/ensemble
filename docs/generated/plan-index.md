@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-- [`EN37-improvement_progressive-skill-loading.md`](../plans/active/EN37-improvement_progressive-skill-loading.md) — **EN37** Load only the instructions a route needs (open)
+- [`EN37-improvement_progressive-skill-loading.md`](../plans/active/EN37-improvement_progressive-skill-loading.md) — **EN37** Load only the instructions a route needs (in_progress)
 - [`EN38-improvement_conductor-next-stage.md`](../plans/active/EN38-improvement_conductor-next-stage.md) — **EN38** Derive the next Conductor stage from the trail (open)
 - [`EN39-improvement_stage-context.md`](../plans/active/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (draft)
 - [`EN40-improvement_focused-review-inputs.md`](../plans/active/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (open)

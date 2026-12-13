@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Validate the declared read paths and count bytes without invoking any skills."""
+from collections import Counter
+from functools import lru_cache
+import fnmatch
+import json
+from pathlib import Path
+import re
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+@lru_cache(None)
+def content(path):
+    parts = Path(path).parts
+    require(len(parts) >= 3 and parts[0] == "skills" and ".." not in parts
+            and path == str(Path(path)), f"invalid skill path: {path}")
+    file = ROOT / path
+    require(file.resolve() == file and file.is_file() and file.stat().st_mode & 0o444,
+            f"missing, unreadable or linked file: {path}")
+    return file.read_bytes()
+
+
+@lru_cache(None)
+def pointers(path):
+    skill = Path(path).parts[1]
+    text = content(path).decode()
+    spans = re.findall(r"`([^`\n]+)`|\]\(([^)\s]+)\)", text)
+    return {f"skills/{skill}/" + token.rstrip(".,")
+            for pair in spans for span in pair
+            for token in re.findall(r"""references/[^\s"')`#,]+""", span)}
+
+
+def graph(entries, rules):
+    # Reach each source once, independently of how many times the host reads it.
+    pending = list(entries)
+    links, dynamic = {}, {}
+    while pending:
+        source = pending.pop()
+        if source in links:
+            continue
+        links[source] = set()
+        for token in pointers(source):
+            pattern = re.sub(r"\$\{[^}]+\}|\$\w+|<[^>]+>", "*", token)
+            targets = [pattern]
+            if any(c in pattern for c in "*?["):
+                targets = [t for s, t in rules if s == source and fnmatch.fnmatchcase(t, pattern)]
+                require(targets, f"unresolved reference in {source}: {token}")
+                dynamic.setdefault(source, []).append(targets)
+            for target in targets:
+                links[source].add(target)
+                pending.append(target)
+    for source, target in rules:
+        require(target in links.get(source, ()), f"stale conditional edge: {source} -> {target}")
+    return links, dynamic
+
+
+def measure(case, events, links, dynamic, rules):
+    reads, totals = [], Counter()
+    entries = set()
+    for event in events:
+        skill, path = event["skill"], event["path"]
+        require(set(event) == {"skill", "path"} and "/" not in skill
+                and path.startswith(f"skills/{skill}/"),
+                f"{case}: skill/path mismatch")
+        if path == f"skills/{skill}/SKILL.md":
+            entries.add(path)
+        require(f"skills/{skill}/SKILL.md" in entries, f"{case}: missing entry before {path}")
+        size = len(content(path))
+        totals[skill] += size
+        reads.append(dict(event, bytes=size))
+    require(entries, f"{case}: empty case")
+    pending, required = list(entries), set()
+    while pending:
+        source = pending.pop()
+        if source in required:
+            continue
+        required.add(source)
+        for choices in dynamic.get(source, []):
+            require(any(case in rules[source, t] for t in choices),
+                    f"{case}: unresolved dynamic pointer in {source}")
+        for target in links[source]:
+            edge = source, target
+            if edge not in rules or case in rules[edge]:
+                pending.append(target)
+    actual = {r["path"] for r in reads}
+    require(required == actual, f"{case}: missing {sorted(required-actual)}, unexpected {sorted(actual-required)}")
+    return dict(reads=reads, by_skill=totals, total_bytes=sum(totals.values()))
+
+
+def report(data):
+    cases = data["cases"]
+    require(isinstance(cases, dict) and cases, "no cases")
+    rules = {}
+    for rule in data["conditional_edges"]:
+        edge = rule["source"], rule["target"]
+        names = rule["cases"]
+        require(edge not in rules and isinstance(names, list) and set(names) <= cases.keys(),
+                f"invalid conditional edge: {edge}")
+        rules[edge] = set(names)
+    entries = {f"skills/{event['skill']}/SKILL.md" for events in cases.values() for event in events}
+    links, dynamic = graph(entries, rules)
+    return {"cases": {case: measure(case, events, links, dynamic, rules) for case, events in cases.items()}}
+
+
+if __name__ == "__main__":
+    try:
+        require(sys.argv[1:] == ["--json"], "usage: route-bytes --json")
+        print(json.dumps(report(json.loads((HERE / "route-reads.json").read_text()))))
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, RuntimeError) as error:
+        sys.exit(f"route-bytes: {error}")

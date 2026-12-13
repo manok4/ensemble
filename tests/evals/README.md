@@ -129,3 +129,13 @@ The pairing key includes phase, case, scope, host, derived peer provider, model,
 | `grades.json` | Supply `gates` as booleans from the grader or manual inspection. Record adjudicated `false_positives` and `unread_files` as counts. Keep paths and explanations in local evidence. |
 
 Omit unobserved streams. An observed empty dispatch or command file means zero. Counts are nonnegative integers or null. Missing counters stay null. A passed attempt becomes unavailable without a rollup, fixture or required gate, and fails if any gate is false. Otherwise a stopped or failed attempt keeps its status and observed timings. Remove a case's `pending` flag only when the named fixture covers that scenario. A false gate remains visible regardless of status. No prompts, raw comments, paths or provider responses belong in the ledger.
+
+## Measuring required skill reads
+
+Run `tests/evals/route-bytes --json` from a checkout. It reads [the manifest](route-reads.json) and local files only. Each case lists ordered read events with a skill name and repository-relative path. Include the entry for each nested skill before its references. Count a second read of the same file a second time. The report lists bytes per event, subtotals per skill and the total for the case.
+
+The checker follows backticked and linked `references/` paths transitively. A reference is required by default. In `conditional_edges`, name the source and target paths and every case that uses that edge. An empty case list excludes that edge from all sampled paths. Give variable or glob pointers concrete targets. A missing file, unresolved pointer, missing entry, extra conditional read or omitted required read fails validation.
+
+These are whole-file estimates for the named paths. An agent may read a section, reread a file or skip a reference. A read by a helper or a reviewer may never enter the host context. Keep observed traces separate. The measure excludes the project diff, tool output, script implementation and model responses. Do not convert bytes into a token or billing estimate.
+
+The two fresh Plan cases run through Build and its Simplify and cross Review stages with shipping disabled. Only the UI case runs QA. The successful bug fix includes Debug, quick Review and Ship. The clean reroute reaches Plan and Build. The edited reroute stops at the risk check. Resume picks up after Build with QA pending, and resumed Fix retains the no-ship restriction. Standalone reviews include report-only, explicit host, quick, full cross, a raised tier and a failed peer followed by a second brief read.

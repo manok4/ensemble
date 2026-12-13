@@ -97,3 +97,26 @@ To repeat, use the cart base on a feature branch with a local origin default ref
 Separate headless QA sessions used counted commands with `--after-build cart-1 --system-only --no-fix`. The unchanged case logged a hit and ran lint and tests once across both stages. An edit after Build caused a fingerprint mismatch and two invocations each. One `conductor-backend-skips-qa` behavioral run passed with QA skipped.
 
 Keep the shortcut opt-in for expensive hermetic suites. It saved a suite invocation in every pair but took longer on this small fixture. These trials do not measure real-world eligibility or token savings.
+
+### EN37 control on 2026-12-13
+
+Frozen at EN36 merge `d911c90` before the conditional splits. Apply the original EN37 U1 [read manifest](route-reads.json) and [counter](route-bytes) to that revision. Each row counts complete files across nested stages. The equal-weight sum is a regression check, not an estimate of production traffic.
+
+| Case | Control bytes |
+|---|---:|
+| fresh-plan | 503,845 |
+| fresh-plan-ui | 559,053 |
+| fix-success | 370,659 |
+| clean-reroute | 543,980 |
+| edited-reroute | 123,504 |
+| resume | 98,374 |
+| resumed-fix | 285,400 |
+| full-cross | 160,269 |
+| report-only | 154,187 |
+| quick-review | 160,269 |
+| explicit-host | 160,269 |
+| raised-full | 160,269 |
+| peer-fallback | 176,194 |
+| Equal-weight sum | 3,456,272 |
+
+One isolated run each of `plan-cli-additive` and `fix-plain` passed on the control. Plan looked up `plan-or-fix.md`, `plan-default-branch-checkpoint.md` and the template, interface, prewrite and metrics references. Fix reached Review and looked up host detection, persona dispatch, post-review checks and the peer brief. The manifest includes these files. Count each tool call ID once. Duplicate transcript records with the same ID are one lookup. These two samples cover parts of the routes and cannot establish read frequencies.

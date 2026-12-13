@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN37
 title: Load only the instructions a route needs
-status: open
+status: in_progress
 location: active
 created: 2026-12-13
 shipped:
