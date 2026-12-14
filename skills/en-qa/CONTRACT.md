@@ -41,6 +41,8 @@ A QA report. Callers branch on these fields:
 **Branch on these exact spellings.** An absent flow is the failure this shape
 exists to prevent; do not read absence as a pass.
 
+When Phase 2 runs, the local `.test-output/qa/<run-id>/` directory holds `index.html` and `flows.json`. The UTC directory name (`YYYYMMDDTHHMMSSZ`) matches `run_id`. The ledger lists each selected flow in `flows` with a distinct `id` and its `outcome`. Give Conductor the IDs selected before execution along with their results. Conductor requires a fresh page and a nonempty all-Pass ledger when browser work is required. Standalone QA still reports skips and reasons.
+
 ## Authority envelope
 
 Inherited from the caller. **Permitted:** edit source to fix a reproduced bug,

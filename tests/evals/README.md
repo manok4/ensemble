@@ -144,6 +144,8 @@ The checker follows backticked and linked `references/` paths transitively. A re
 
 These are whole-file estimates for the named paths. An agent may read a section, reread a file or skip a reference. A read by a helper or a reviewer may never enter the host context. Keep observed traces separate. The measure excludes the project diff, tool output, script implementation and model responses. Do not convert bytes into a token or billing estimate.
 
+The Conductor UI case requires completed browser coverage and a page or review link. A missing browser correctly stops Conductor but does not pass the coverage benchmark. The backend case still requires an explicit skip. Historical invocation-only grades are not evidence of browser coverage.
+
 The two fresh Plan cases run through Build and its Simplify and cross Review stages with shipping disabled. Only the UI case runs QA. The successful bug fix includes Debug, quick Review and Ship. The clean reroute reaches Plan and Build. The edited reroute stops at the risk check. Resume picks up after Build with QA pending, and resumed Fix retains the no-ship restriction. Standalone reviews include report-only, explicit host, quick, full cross, a raised tier and a failed peer followed by a second brief read.
 
 ## Simplifier comparison
