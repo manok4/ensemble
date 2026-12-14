@@ -20,8 +20,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+def git(*args, refusal=None):
+    try:
+        return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+    except subprocess.CalledProcessError as error:
+        if refusal and error.returncode == 1:
+            raise ValueError(refusal) from error
+        raise
 
 
 def unique(pairs):
@@ -96,9 +101,12 @@ def markers(plan):
 
 def snapshot(ref):
     require(not git("rev-parse", "--show-prefix"), "run at repository root")
-    git("diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "--")
-    ref = ref or git("symbolic-ref", "refs/remotes/origin/HEAD")
-    return dict(version=1, branch=git("symbolic-ref", "HEAD"), base_ref=ref,
+    git("diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "--",
+        refusal="unstaged tracked edits, review the working tree first")
+    branch = git("symbolic-ref", "--quiet", "HEAD", refusal="detached HEAD, switch to a branch")
+    ref = ref or git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD",
+                     refusal="supply --base when origin/HEAD is unavailable")
+    return dict(version=1, branch=branch, base_ref=ref,
                 base=git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}"),
                 tree=git("write-tree"))
 
@@ -201,7 +209,10 @@ def lifecycle(state, tree):
     front = re.sub(r"(?m)^location: active$", "location: completed", front)
     shipped = re.search(r"(?m)^shipped: (\d{4}-\d\d-\d\d)$", after.split("\n---\n", 1)[0])
     require(shipped, "missing shipment date")
-    datetime.strptime(shipped[1], "%Y-%m-%d")
+    try:
+        datetime.strptime(shipped[1], "%Y-%m-%d")
+    except ValueError as error:
+        raise ValueError("invalid shipment date") from error
     front = re.sub(r"(?m)^shipped: *$", shipped[0], front)
     require(after == front + "\n---\n" + body, "unexpected plan edits")
     return moved
