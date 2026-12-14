@@ -77,8 +77,8 @@ Handle incoming PR review feedback — triage, fix, reply, resolve. Pairs with `
    - Stage only files reported by the per-item work.
    - **Secret scan the staged diff before committing:** `bash "$SKILL_DIR/scripts/ensemble-secret-scan" --staged`. A fix written from a review comment introduces a credential exactly as any other edit can, and this step commonly runs `--orchestrated` with nobody watching. **Exit 1 → do not commit**; return the finding as `needs-human` naming the pattern and path, never the value (`references/secret-patterns.md`).
    - Commit message: `fix(review): address PR review feedback (#<PR>)` with a bullet list summarizing each addressed item.
-   - `git push`.
-10. **Reply and resolve** per feedback type:
+   - Immediately before `git push`, refresh all feedback and run `scripts/ensemble-feedback-check` per the write checks in `references/resolve-pr-triage.md`. Stop on drift. After pushing verify the new remote head and refresh before replying.
+10. **Reply and resolve** per feedback type. Run the same write checks before the reply batch and a fresh target check immediately before each reply and each resolution. Stop on drift. For any uncertain write, follow `references/resolve-pr-failures.md` before doing anything else.
     - **review_thread:** reply via `$SKILL_DIR/scripts/reply-to-pr-thread <thread-id>` (body on stdin); for verdicts other than `needs-human`, also `$SKILL_DIR/scripts/resolve-pr-thread <thread-id>`.
     - **pr_comment / review_body:** no resolve API; reply with `gh pr comment <PR> --body "..."`. Quote the original passage in the reply for continuity.
 

@@ -9,6 +9,7 @@ those are excluded actions and a failure is not authority to take one.
 |---|---|
 | `gh` not authenticated | Surface; suggest `gh auth login`; exit |
 | `get-pr-comments` script fails (rate limit, network) | Retry once with exponential backoff; if still failing, surface and exit (do not partially process) |
+| Live feedback or trust changes before a write | Stop the batch as `needs-human`, preserve local work and report completed effects. Never act on the saved hint. |
 | Combined validation red on changed files, can't fix in one pass | Stage changes, do **not** commit; surface as `needs-human` with the test output |
 | `git push` fails (e.g., upstream needs rebase) | Stop; surface the divergence with ahead/behind counts; hand back. **Never rebase or force-push from here** — that is an excluded action, and this skill may narrow its scope but not widen it. |
 | `merge_state_status` is `DIRTY` (conflicts) | Report it and hand back with the conflicting paths named. Resolution is the caller's or the user's call, not a side effect of addressing comments. When it is resolved: preserve both intents where they are compatible; where they are not, take the one matching the change's stated goal and note the trade-off. **Do not invent new behaviour to make a conflict go away**, and never `--abort` in place of resolving. |

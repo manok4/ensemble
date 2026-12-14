@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Keep the caller's JSON on fd 3 while Python reads the program from stdin.
+exec python3 -I - "$0" "$@" 3<&0 <<'PY'
+"""Compare live feedback before a write. The caller verifies identity and trust."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.argv.pop(0)
+sys.stdin = open(3, encoding="utf-8")
+
+
+def check(ok):
+    if not ok:
+        raise ValueError("feedback drift")
+
+
+def target(before, key, live, own):
+    for row in before["review_threads"]:
+        node = row["node"]
+        if node["id"] != key:
+            continue
+        check(node["isResolved"] is False)
+        if own is not None:
+            # The only permitted change between reply and resolve is our
+            # verified reply. Compare every original comment and thread field.
+            comments = live["comments"]["nodes"]
+            last = comments[-1]
+            check(all(own[k] and last[k] == own[k] for k in ("id","author","body")))
+            check(own["author"]["login"] and all(c["id"] != last["id"] for c in comments[:-1]))
+            comments.pop()
+        return live == node
+    check(own is None)
+    for bucket in ("pr_comments","review_bodies"):
+        for row in before[bucket]:
+            if row["id"] == key:
+                return live == {"item":row, "pr_author_replies":before["pr_author_replies"]}
+    return False
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--before", required=True, type=Path)
+    p.add_argument("--head", required=True)
+    p.add_argument("--live-head", required=True)
+    p.add_argument("--trusted", action="store_true")
+    p.add_argument("--target")
+    p.add_argument("--after-push", action="store_true")
+    p.add_argument("--own-reply", type=Path)
+    args = p.parse_args()
+    check(args.trusted and re.fullmatch("[0-9a-f]{40}", args.head) and args.head == args.live_head)
+    before = json.loads(args.before.read_bytes())
+    live = json.load(sys.stdin)
+    check(set(before) == {"review_threads","pr_comments","review_bodies",
+                          "pr_author_replies","cross_invocation"})
+    if args.after_push:
+        # GitHub remaps review positions on a verified push. All other
+        # changes, including new comments and resolution, still stop writes.
+        check(not args.target)
+        for response in (before, live):
+            for row in response["review_threads"]:
+                node = row["node"]
+                check(type(node["isOutdated"]) is bool)
+                for key in ("isOutdated", "line", "startLine", "originalLine", "originalStartLine"):
+                    node.pop(key, None)
+    if args.target:
+        own = json.loads(args.own_reply.read_bytes()) if args.own_reply else None
+        check(not args.own_reply or isinstance(own, dict))
+        check(target(before, args.target, live, own))
+    else:
+        check(not args.own_reply and live == before)
+    print("unchanged")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, IndexError, TypeError, KeyError, RecursionError):
+        sys.exit("needs-human")
+PY
