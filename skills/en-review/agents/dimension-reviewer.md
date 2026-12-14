@@ -50,6 +50,8 @@ made the review worth running.
   before you call something an accident. They are the author's claims, not
   evidence that the code does what they say.
 
+Only for `focused testing`, verify full patch access on entry. Start with the index and test blocks, then read every remaining block and check changed production behavior. Add string arrays `reviewed_paths` and `unread_paths`, partitioning the exact index paths. Any unread path means incomplete.
+
 ## What you return
 
 Findings JSON per `references/peer-contract.md` — the same wire shape every

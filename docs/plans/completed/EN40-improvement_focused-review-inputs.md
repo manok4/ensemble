@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN40
 title: Pilot focused testing input with full patch access
-status: open
-location: active
+status: completed
+location: completed
 created: 2026-12-13
-shipped:
+shipped: 2026-12-13
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -253,3 +253,7 @@ None claimed.
 - 2-3 Hash unstaged content directly and check its prefix.
 - 2-4 Record the trace decision and limit a hold to U2.
 - 2-5 Narrowed the title to the testing pilot.
+
+### Testing trace on 2026-12-13
+
+Proceed with U2 for evaluation only. In an ordinary full host review on Claude Code of `e9e187b..8dcf218`, the testing reviewer read the branch patch in two tool results totaling 91,649 UTF-8 bytes, including the generated plan index and roadmap. The patch itself contained 86,902 bytes. This establishes observable input beyond tests. It does not establish savings. EN43 owns the paired behavioral comparison.

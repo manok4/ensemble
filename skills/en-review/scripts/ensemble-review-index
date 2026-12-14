@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Exact byte ranges in the review patch. Exit 1 on read errors, 2 for full fallback.
+exec python3 -I - "$@" <<'PY'
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def supported(condition):
+    if not condition:
+        sys.exit(2)
+
+
+def git(*args, expected=0):
+    result = subprocess.run(["git", *args], stdout=subprocess.PIPE)
+    if result.returncode != expected:
+        sys.exit(f"review-index: git {args[0]} failed")
+    return result.stdout
+
+
+def names(*args):
+    raw = git(*args)
+    if raw and not raw.endswith(b"\0"):
+        sys.exit("review-index: truncated Git listing")
+    return raw[:-1].decode().split("\0") if raw else []
+
+
+def tracked(base, scope):
+    records = iter(names("diff", "--name-status", "-z", base, "--", *scope))
+    for status in records:
+        rename = re.fullmatch(r"R[0-9]+", status)
+        supported(rename or status in ("A", "D", "M"))
+        old = next(records, None) if rename else None
+        path = next(records, None)
+        supported(path and (not rename or old))
+        yield path, old
+
+
+def index(args):
+    patch = Path(args.patch).read_bytes()
+    os.chdir(git("rev-parse", "--show-toplevel").decode().rstrip("\n"))
+    base = git("merge-base", "--", args.base, "HEAD").decode().strip()
+    scope = ["."]
+    if args.plan:
+        plan = Path(args.plan)
+        supported(not plan.is_absolute() and ".." not in plan.parts and plan.name)
+        scope.append(":(exclude,literal)" + plan.as_posix())
+
+    # Check both listings even when the patch or one listing is empty.
+    entries = list(tracked(base, scope))
+    others = names("ls-files", "-z", "--others", "--exclude-standard", "--", *scope)
+    entries.extend((name, None) for name in others)
+    starts = [m.start() for m in re.finditer(rb"(?m)^diff --git ", patch)]
+    supported(len(entries) == len(starts) and (starts[0] == 0 if starts else not patch))
+    supported(not re.search(rb"(?m)^(?:Binary files |GIT binary patch$)", patch))
+
+    files = []
+    for (path, old), start, end in zip(entries, starts, starts[1:] + [len(patch)]):
+        supported(all(name.isprintable() and " b/" not in name for name in (path, old or path)))
+        header = f"diff --git a/{old or path} b/{path}\n".encode()
+        supported(patch.startswith(header, start))
+        files.append(dict(path=path, old_path=old, start=start, end=end))
+
+    # Equal names alone would accept a stale hunk or truncated final block.
+    diff = git("diff", "--no-ext-diff", "--no-textconv", base, "--", *scope)
+    supported(patch.startswith(diff))
+    offset = len(diff)
+    for path in others:
+        block = git("diff", "--no-index", "--", "/dev/null", path, expected=1)
+        supported(block and patch.startswith(block, offset))
+        offset += len(block)
+    supported(offset == len(patch))
+    return dict(patch_sha256=hashlib.sha256(patch).hexdigest(), files=files)
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--base", required=True)
+parser.add_argument("--patch", required=True)
+parser.add_argument("--plan")
+try:
+    print(json.dumps(index(parser.parse_args()), separators=(",", ":")))
+except UnicodeError:
+    sys.exit(2)
+except OSError as error:
+    sys.exit(f"review-index: {error}")
+PY

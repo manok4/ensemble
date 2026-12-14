@@ -56,6 +56,8 @@ Read at the output-report step. This file is the **single owner of the envelope 
 
 `sub_threshold_findings[]` holds the findings below the confidence threshold, in the same shape as `findings[]`. It is present in every mode and is never filed as tech debt (`references/review-confidence-gating.md`).
 
+Pilot `reviewed_paths` and `unread_paths` stay out of the envelope and metrics. Count failed coverage as one incomplete reviewer.
+
 ## Outcome metrics
 
 For step 13, use the reviewers that actually returned results (`cross`, `host` or

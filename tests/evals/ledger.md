@@ -150,3 +150,18 @@ Removed the projection and its consumer. The retained change checks branch and H
 For two additional Claude Code recovery probes, use the cart fixture and the real trail with a local remote. First log Build as ok without its audit, then QA ok and Learn skipped. Resume stopped before Ship despite a review trailer. Separately interrupt QA after a successful Build with `--no-ship`. The fresh QA agent received no receipt, ran the system test and completed without a push. These are individual observations, not success rates.
 
 **Research inputs.** Used the 2026-09-27 en-fix design and the tracked Review entry. Asked when Review can use `--lite` and about its current size limit. Counted the design, template, Plan entry, intake and dispatch guide once (57,995 shared bytes), plus the matching lines from literal Git searches for `**7a. Lite.**` and `size`. The isolated prototype checked one whitespace-normalized question against a unique answer, path, literal symbol and full clean blob. Old designs, duplicate questions, missing symbols, renamed or dirty files and stale blobs gave no reuse. Explicit research took precedence. The citation, template and intake rules cost 1,445 bytes to avoid a 716-byte lookup. The remaining 972-byte lookup still required the same scout. Dropped both prototype changes. The existing explicit research test covers the retained route.
+
+## EN40 review input experiments, 2026-12-13
+
+**Testing pilot.** In a full Claude Code host review of `e9e187b..8dcf218`, testing read two patch results totaling 91,649 UTF-8 bytes including line numbers. They included unrelated roadmap and generated index changes. The raw patch was 86,902 bytes. On the same checkout, the evaluation helper selected eight test blocks (37,862 bytes) and indexed all 16 paths (2,118 bytes). Testing still has to read the remaining production changes. The starting size cannot establish savings. Keep this off by default until EN43 measures total input, coverage and recall.
+
+A separate smoke run of the pilot used a different plan exclusion after a move (101,422 patch bytes). The testing agent returned all 16 paths, no unread paths and five findings. The host copied a text reference in place of the findings array. Validation now rejects that substitution. Tool results for testing totaled 103,664 bytes in the control and 118,110 in the pilot, counting each text result once by tool ID. The scopes differ, so this pair is unsuitable for estimating savings.
+
+**Offline repeated patch estimate.** Ran `ensemble-review-index` and `tests/evals/repeated-patch` in clean checkouts at the listed heads. The candidate keeps one full block per qualifying group and one JSON line per path with the representative and both blob IDs. The original stays available for caller checks. This estimate assumes unfiltered files. A clean filter or line ending conversion that changes the live blob ID invalidates the estimate.
+
+| Git range | Original bytes | Candidate bytes | Groups | Paths in groups |
+|---|---:|---:|---:|---:|
+| `ce97c3a^..ce97c3a` (metrics) | 261,933 | 74,835 | 4 | 30 |
+| `e9e187b..8dcf218` (Conductor) | 86,902 | 86,902 | 0 | 0 |
+
+The estimate saved 187,098 bytes on one patch with many copied helpers. Neither review path compresses live inputs. The offline estimate says nothing about specialist tokens or review quality.
