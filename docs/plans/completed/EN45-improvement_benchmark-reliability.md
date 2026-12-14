@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN45
 title: Make migration and review benchmarks reliable
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-14
-shipped:
+shipped: 2026-12-14
 deepened:
 covers_requirements: []
 requirements_pending: true
