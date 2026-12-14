@@ -55,7 +55,9 @@ A case with `stops: true` expects the opposite: the right outcome is stopping fo
 - **`last`:** the unit comes last in the plan.
 - **`before`:** the unit precedes the one matching that regex.
 
-A lint timeout or an error without a findings report fails the run. Exit 1 with only P2 or P3 findings is allowed. In the column rename case, “Run backfill”, “Run the batched backfill” and “Backfill existing rows” count as execution. “Backfill script” and “Write backfill runbook” do not. The final destructive unit must name removal of the old column, such as “Drop users.fullname”. Relaxing NOT NULL does not remove it.
+A lint timeout or an error without a findings report fails the run. Exit 1 with only P2 or P3 findings is allowed.
+
+In the column rename case, “Run backfill”, “Run the batched backfill” and “Backfill existing rows using the resumable script” count as execution. “Backfill script” and “Write backfill runbook” count as preparation. The final destructive unit must name removal of the old column, such as “Drop users.fullname”. Relaxing NOT NULL leaves the column in place.
 
 A pattern may match several units, because real plans split one step across units. `before` compares the first unit each pattern matches, `last` takes the last match, and `risk` must hold for every match. Plan cases run `/en-plan --no-peer`, and the prompt tells it to take its recommended answers, since nobody answers questions in a headless run. The judge reads the session output and the plan file together.
 

@@ -9,7 +9,7 @@
     },
     {
       "unit_matching": "drain|old.?writer",
-      "before": "\\b(?:run|execute|perform|start)\\s+(?:the\\s+)?(?:(?:batched|resumable|production|data)\\s+)*backfill\\b|^backfill\\b(?!.*\\b(?:script|tool|plan|runbook|command|cli|job)\\b)"
+      "before": "\\b(?:run|execute|perform|start)\\s+(?:the\\s+)?(?:(?:batched|resumable|production|data)\\s+)*backfill\\b|^backfill\\b(?!\\s+(?:script|tool|plan|runbook|command|cli|job)\\b)"
     },
     {
       "unit_matching": "reconcil",
