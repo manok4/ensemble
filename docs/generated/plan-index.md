@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 45
+total_entries: 46
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 45
 
 ## Active
 
-_(none)_
+- [`EN47-improvement_conductor-browser.md`](../plans/active/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (open)
 
 ## Completed
 
