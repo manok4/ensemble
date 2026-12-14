@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN49
 title: Assess browser impact through data consumers
-status: open
-location: active
+status: completed
+location: completed
 created: 2026-12-14
-shipped:
+shipped: 2026-12-14
 deepened:
 covers_requirements: []
 requirements_pending: true
