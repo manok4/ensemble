@@ -261,3 +261,16 @@ Three combined cases qualified for timing on `claude-opus-5-5`. The focused test
 | Small bug | None | 94 / 103 | 103 / 127 | +14 / +24 |
 
 The backend medians moved down even though two individual pairs took longer. The small bug failed the median cost test. Do not claim an overall speedup.
+
+## EN46 small fixes, 2026-12-14
+
+Ran `tests/evals/route-bytes --json` on EN45 at `07a5b41`, after moving the schema read behind a diagnostic condition, and after moving the override policy. Values are UTF-8 bytes in the declared reads. The other nine routes and every nested skill read outside Fix stayed identical.
+
+| Route | Before | After metrics change | Final | Fix before | Fix final | Bytes saved |
+|---|---:|---:|---:|---:|---:|---:|
+| fix-success | 366,849 | 351,028 | 349,824 | 44,323 | 27,298 | 17,025 |
+| clean-reroute | 541,660 | 525,839 | 524,635 | 40,135 | 23,110 | 17,025 |
+| edited-reroute | 121,297 | 105,476 | 106,031 | 44,323 | 29,057 | 15,266 |
+| resumed-fix | 280,570 | 264,749 | 263,545 | 44,323 | 27,298 | 17,025 |
+
+The edited reroute reads the policy because the change revealed a risk. The clean reroute encounters a different reason to plan. Neither successful control has an override or a trailer. A diagnostic read still costs the full 15,895 bytes of the metrics reference. These are modeled reads. The benchmark does not measure actual input tokens, billed cost or elapsed time.

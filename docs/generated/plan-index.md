@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 44
+total_entries: 45
 ---
 
 # Plans — index
@@ -60,3 +60,4 @@ _(none)_
 - [`EN43-improvement_workflow-benchmarks.md`](../plans/completed/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (shipped 2026-12-14)
 - [`EN44-improvement_verification-reuse.md`](../plans/completed/EN44-improvement_verification-reuse.md) — **EN44** Reuse receipts for configured project checks (shipped 2026-12-14)
 - [`EN45-improvement_benchmark-reliability.md`](../plans/completed/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (shipped 2026-12-14)
+- [`EN46-improvement_small-fix.md`](../plans/completed/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (shipped 2026-12-14)
