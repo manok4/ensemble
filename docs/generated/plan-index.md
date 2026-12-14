@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 47
+total_entries: 52
 ---
 
 # Plans — index
@@ -12,7 +12,11 @@ total_entries: 47
 
 ## Active
 
-_(none)_
+- [`EN49-improvement_browser-impact.md`](../plans/active/EN49-improvement_browser-impact.md) — **EN49** Assess browser impact through data consumers (open)
+- [`EN50-improvement_browser-scenarios.md`](../plans/active/EN50-improvement_browser-scenarios.md) — **EN50** Carry planned browser scenarios through Build (open)
+- [`EN51-improvement_fix-browser.md`](../plans/active/EN51-improvement_fix-browser.md) — **EN51** Check browser scenarios before Fix can ship (open)
+- [`EN52-improvement_browser-evidence.md`](../plans/active/EN52-improvement_browser-evidence.md) — **EN52** Require fresh browser evidence for every required scenario (open)
+- [`EN53-improvement_browser-evaluation.md`](../plans/active/EN53-improvement_browser-evaluation.md) — **EN53** Exercise backend browser impact with a live application (open)
 
 ## Completed
 
