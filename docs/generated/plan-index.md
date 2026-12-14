@@ -12,7 +12,7 @@ total_entries: 47
 
 ## Active
 
-- [`EN48-improvement_application-trial.md`](../plans/active/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (open)
+- [`EN48-improvement_application-trial.md`](../plans/active/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (in_progress)
 
 ## Completed
 

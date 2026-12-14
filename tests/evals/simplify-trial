@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-from simplify_lib import (CONTRACT, DIMENSIONS, ELIGIBLE, HERE, SKILL, cases, digest,
+from simplify_lib import (CONTRACT, DIMENSIONS, ELIGIBLE, HERE, SKILL, SUITES, cases, digest,
                           encode, finding, materialize, parse, prompts, require, save, tree)
 
 
@@ -25,12 +25,14 @@ def agent():
 def prepare(args, batch):
     require(not focused(), "disable EN40 first")
     require(args.repeat > 0, "positive repeat required")
-    item = cases()[args.case]
+    items = cases(args.suite, batch)
+    require(args.case in items, "unknown case for suite")
+    item = items[args.case]
     folder = batch / args.case / str(args.repeat) / args.arm
     folder.mkdir(parents=True, exist_ok=False)
     checkout = folder / "checkout"
     checkout.mkdir()
-    route, patch = materialize(item, checkout)
+    route, patch = materialize(item, checkout, suite=args.suite)
     if route != ELIGIBLE:
         save(folder / "route.json", dict(case=args.case, route=route, calls=0,
              reason="no substantive code" if route == "skip" else "outside quick ungated branch scope"))
@@ -115,7 +117,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     start = sub.add_parser("prepare")
-    start.add_argument("case", choices=cases())
+    start.add_argument("case")
+    start.add_argument("--suite", choices=SUITES, default="original")
     start.add_argument("arm", choices=("control", "candidate"))
     start.add_argument("repeat", type=int)
     start.set_defaults(run=prepare)
