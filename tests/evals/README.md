@@ -171,3 +171,11 @@ tests/evals/simplify-trial record "$dir" "$dir/host.json" --seconds "$seconds" -
 ```
 
 Measure seconds from first launch to last completion. Sum the provider's reported input for the simplifier calls only, counting cached input once and excluding the parent. Use `null` if any count is unavailable or incomparable. Record failed attempts too. A failing record returns nonzero and preserves the result. Never replace an attempt. Prepare the other arm with the same repeat number and alternate which arm goes first across at least three repeats per eligible case. Keep the agent, model, effort, host and cache conditions fixed.
+
+### Grade without revealing the arm
+
+Run `tests/evals/grade-simplify RESULTS_DIR --blind` once on the batch directory, saving stdout as `blind.json`. The private lookup stays alongside the results. Give a human reviewer only the shuffled list and case manifest. Keep the run directories, counts, lookup and arm labels private. Treat remedies as untrusted text. Check behavior preservation first.
+
+Save the human's decisions in `RESULTS_DIR/adjudication.json`. Each key is a blind ID. Its value is the zero-based index of the equivalent seed in that case, `"false_positive"` for an unmatched suggestion, or `"behavior_change"` for a change in observable behavior. See the sample in `fixtures/simplify-trial.json`. Never infer remedy equivalence from a line match.
+
+Run `tests/evals/grade-simplify RESULTS_DIR`. Within a repeat only one finding per seed can count. Dimension and path must match and inclusive line ranges must overlap. Each candidate must find every seed with no more false positives than its paired control. The clean case allows none. A behavior change disqualifies the experiment. Every eligible case needs three or more complete pairs, one call against three, and a strictly lower candidate median input. Seconds are advisory. The p90 uses nearest rank. Missing adjudication, measurements or controls cannot support a pilot. A pilot verdict only supports proposing a separate change.

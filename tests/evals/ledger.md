@@ -165,3 +165,21 @@ A separate smoke run of the pilot used a different plan exclusion after a move (
 | `e9e187b..8dcf218` (Conductor) | 86,902 | 86,902 | 0 | 0 |
 
 The estimate saved 187,098 bytes on one patch with many copied helpers. Neither review path compresses live inputs. The offline estimate says nothing about specialist tokens or review quality.
+
+## EN41 simplifier comparison, 2026-12-13
+
+**Insufficient evidence for a pilot.** The combined pass used 121,196 input tokens across 15 attempts. The 45 separate calls used 494,579. That is a 75.5% reduction in reported simplifier input on five synthetic Python cases. Median elapsed time increased on the efficiency and mixed cases. The standard dispatch stays unchanged.
+
+Each row covers three alternating pairs. Cells show median / nearest-rank p90. With three observations p90 is the maximum. Time spans first launch through last completion, with three concurrent control calls against one candidate. Timing is advisory.
+
+| Case | Control input | Combined input | Control seconds | Combined seconds | Decision |
+|---|---:|---:|---:|---:|---|
+| Reuse | 34,835 / 34,863 | 12,420 / 12,573 | 9.151 / 14.005 | 8.429 / 9.733 | Insufficient |
+| Quality | 28,680 / 34,675 | 12,241 / 12,243 | 6.487 / 6.573 | 6.159 / 6.313 | Insufficient |
+| Efficiency | 29,579 / 35,518 | 5,939 / 12,185 | 10.004 / 10.062 | 11.151 / 11.290 | Insufficient |
+| Mixed | 35,020 / 35,817 | 5,991 / 5,991 | 12.775 / 12.791 | 15.999 / 16.858 | Insufficient |
+| Clean | 34,481 / 34,840 | 5,932 / 5,932 | 6.338 / 6.919 | 4.520 / 5.892 | Pilot criteria met for this case alone |
+
+All 30 reports passed dispatch and write checks. Both arms returned empty lists on the clean case. The other four cases require blind human adjudication of 38 findings. Recall, false positives and behavior preservation remain unknown. The shuffled export and private lookup stay in the local ignored batch. A separate timing smoke test is excluded.
+
+Both arms used the same installed code-simplifier in fresh Claude Code sessions with `claude-sonnet-5-5`, high effort, Read only, no MCP servers and EN40 off. The checkouts were nested under the repository. Inherited project instructions and access outside each checkout were not independently ruled out. Repeat with those controls before generalizing. Input includes provider-reported uncached input, cache reads and cache creation once per call. It excludes parent overhead. These totals cannot establish billing or whole-workflow savings.

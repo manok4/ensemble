@@ -10,6 +10,34 @@
   "candidate": [
     "{\"reuse\":[{\"path\":\"catalog.py\",\"first\":6,\"last\":6,\"remedy\":\"Use label(item.name).\"}],\"quality\":[],\"efficiency\":[]}"
   ],
-  "clean_control": ["{\"reuse\":[]}", "{\"quality\":[]}", "{\"efficiency\":[]}"],
-  "clean_candidate": ["{\"reuse\":[],\"quality\":[],\"efficiency\":[]}"]
+  "clean_control": [
+    "{\"reuse\":[]}",
+    "{\"quality\":[]}",
+    "{\"efficiency\":[]}"
+  ],
+  "clean_candidate": [
+    "{\"reuse\":[],\"quality\":[],\"efficiency\":[]}"
+  ],
+  "lookup": {
+    "ids": {
+      "d80a246f": [
+        "reuse",
+        1,
+        "control",
+        "reuse",
+        0
+      ],
+      "237afdb4": [
+        "reuse",
+        1,
+        "candidate",
+        "reuse",
+        0
+      ]
+    }
+  },
+  "adjudication": {
+    "d80a246f": 0,
+    "237afdb4": 0
+  }
 }
