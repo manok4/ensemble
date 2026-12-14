@@ -13,7 +13,7 @@ Owned by `en-ship`. Callers depend on this page, not on `SKILL.md`.
 |---|---|
 | `/en-ship --in-agent [--no-watch]` | `en-conductor`, after a green build, from a Ship agent already on `ship_model_<host>` and `ship_effort_<host>`, and on that agent's in-session fallback rerun |
 | `/en-ship [--no-watch]` | `en-conductor`, after a green build, where stages run in session; `/en-ship` places itself |
-| `/en-ship [--no-watch] [--auto-merge]` | `en-fix`, after its receipt gate passes on a tree that started clean; each flag only when the user gave it |
+| `/en-ship [--no-watch] [--auto-merge]` | `en-fix`, after its receipt and browser gates pass on a tree that started clean; each flag only when the user gave it |
 | `--auto-merge` | arms `gh pr merge --auto --squash`; default OFF |
 | `--draft` · `--no-pr` · `--base <branch>` · `--reviewers <list>` | PR shape |
 | `--no-watch` | open the PR and stop, skipping the watch loop |

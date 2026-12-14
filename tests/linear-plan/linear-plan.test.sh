@@ -82,6 +82,16 @@ expect_rc() {  # <label> <expected rc> <stderr pattern or ""> -- <command...>
   else fail "$label" "rc=$rc err=$(head -3 "$WORK/err")"; fi
 }
 
+awk '{print} /^- \*\*Approach:/ && !seen++ {print "  - Browser B1: Refresh Cart and see two items."}' "$SRC" > "$WORK/browser.md"
+publish "$WORK/browser.md" "$WORK/browser.json" && lp materialize "$WORK/browser.json" --out "$WORK/browser-roundtrip.md" || fail "browser plan materializes"
+if [ "$(bash "$H" "$SRC")" != "$(bash "$H" "$WORK/browser.md")" ]; then
+  pass "Approach protects Browser requirements"
+else
+  fail "a Browser requirement must change the plan hash"
+fi
+assert_eq "$(bash "$H" "$WORK/browser.md")" "$(bash "$H" "$WORK/browser-roundtrip.md")" "Browser marker survives Linear rewrite"
+grep -q '^  - Browser B1: Refresh Cart and see two items\.$' "$WORK/browser-roundtrip.md" || fail "Browser marker retains its grammar"
+
 # --- 1. the golden round trip -------------------------------------------------
 lp materialize "$FX/EN19-readback.json" --out "$WORK/golden.md"; rc=$?
 assert_eq "0" "$rc" "materialize accepts the EN19 read-back"

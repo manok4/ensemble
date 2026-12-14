@@ -16,6 +16,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 
 2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit (peer subprocess shouldn't QA in CI).
 2a. **Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-qa`. Fire-and-forget; it never blocks a run, and `references/run-metrics.md` states the contract.
+2b. **Bind the checks.** Follow `references/browser-check.md`. Read the assessment for this plan and base, or trace and record the scope when missing or stale. Keep all required B IDs, adding any newly affected behaviour before `begin`. For required coverage run `begin` now, even on retry. A diagnostic `--system-only` or narrower `--flow` cannot satisfy required coverage. With no valid snapshot, continue standalone diagnostics only and report no proof.
 3. **Phase 1 — system checks.** With `--after-build ID` from Conductor, try the handoff below. Otherwise, including standalone QA, run in this order; stop on first failure:
    - Project lint (the lint command `AGENTS.md` declares).
    - Typecheck if applicable.
@@ -39,16 +40,16 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 
    **One driver for the whole run.** After the first flow is exercised, do not switch: element references, screenshots, session and auth state do not carry across drivers, and a run that mixes them produces a report where half the evidence describes a session that no longer exists. Falling back is allowed only before the first flow runs.
 6. **Bootstrap the project's test framework if absent.** If the project has no test suite at all and a person is driving, offer to set up the project's preferred framework; the bootstrap is its own commit. This is the project's own suite, installed with consent, and it is not the browser driver: step 5's rule against installing a stack to make this run possible still holds. When a caller drives, record `Skip — no test framework` and continue.
-6a. **Browser-phase detector.** Before running Phase 2, classify the change via `references/diff-signal-detection.md`. Run Phase 2 only when `needs_browser` is `true` (the diff can change what a user sees or does in a browser) **OR** the user passed `--browser`. When `needs_browser` is `false` AND `--browser` was not passed: skip Phase 2 with the one-line note *"Browser QA auto-skipped — no frontend files changed; pass --browser to force."* and proceed to the report. **Fail closed:** if the diff can't be classified (no base ref, detached HEAD), treat as `needs_browser: true` and run Phase 2. `--browser` always forces Phase 2; `--system-only` always skips it (and wins over `--browser`).
+6a. **Browser-phase detector.** Before running Phase 2, classify the change via `references/diff-signal-detection.md`. A nonempty required map sets `needs_browser` true. Run Phase 2 only when `needs_browser` is `true` (the diff can change what a user sees or does in a browser) **OR** the user passed `--browser`. When `needs_browser` is `false` AND `--browser` was not passed: skip Phase 2 with the one-line note *"Browser QA auto-skipped — no browser-visible effect; pass --browser to force."* and proceed to the report. **Fail closed:** if the diff can't be classified (no base ref, detached HEAD), treat as `needs_browser: true` and run Phase 2. `--browser` always forces Phase 2; `--system-only` always skips it (and wins over `--browser`).
 7. **Phase 2 — browser QA of what was implemented.**
 
-   **Scope first: map the change to flows.** Take the changed files and attribute each to the flows (foundation §6 F-IDs) it can reach, through routes, components, and the modules those import. **Exercise only those flows.** This is QA of a change, not a release regression sweep: walking twenty flows for a one-route edit spends most of the run re-proving things nobody touched, and buries the finding that matters in a wall of green.
+   **Scope first: map the change to flows.** Take the changed files and attribute each to the flows (foundation §6 F-IDs) it can reach, through routes, components, and the modules those import. **Exercise only those flows.** Include every B check, even without a catalogue entry. Use its B number as the ledger `id`, copy its text to `expected` and record what the browser actually showed under `observed`. For exact results set `expected_value` to the independently known string before testing and record the actual string in `observed`. For qualitative results explain the comparison in `comparison` instead. Compare the UI against independent expectations, including bindings, persistence and related screens where relevant. A missing data condition is a Skip. A mismatch is a Fail. For an explicit subset report omitted checks and withhold proof. This is QA of a change, not a release regression sweep: walking twenty flows for a one-route edit spends most of the run re-proving things nobody touched, and buries the finding that matters in a wall of green.
 
    **Write the flow ledger before the first flow runs.** `<run-id>` is the UTC time Phase 2 starts, as `YYYYMMDDTHHMMSSZ`, and `.test-output/qa/<run-id>/` is the run dir. Put every selected flow into `.test-output/qa/<run-id>/flows.json` with `outcome: pending`, as one object, `{"run_id": "<run-id>", "flows": [...]}`, each entry carrying `id`, `name`, `outcome`, `reason`, `video` and `screenshots`. `video` and each `screenshots` entry are file names relative to the run dir (`F3.mp4`, `F3-golden-1.png`), never repo-relative paths, because the run page resolves them from the run dir. Update the entry as each flow ends; print one line per flow as it completes. A Phase 2 run is long enough for the context to be compacted under it, and after that the only record of which flows were selected, which ran and what each found is this file. The report at step 9 is derived from it, never from memory.
 
    **When attribution is incomplete, say so — do not fall back to everything.** If a changed file cannot be attributed to any flow (a shared utility, a build-config change, no route map available), exercise the flows you *did* attribute, then list the unattributed files in the report under "impact undetermined". Expanding silently to the full catalogue trades a stated gap for an unstated cost, and the reader can no longer tell which flows were run because they were implicated and which were swept up. `--flow <name>` overrides attribution; `--all-flows` is the explicit way to ask for the sweep.
 
-   For each in-scope flow, exercise the golden path (navigate to the entry point, do what a user would, verify the end state), then these edge cases, capturing a screenshot at each decision point. Screenshots go to disk in the run dir, with whichever driver; only the path enters the report, so image bytes never sit in context. For a visual bug, capture the element or region at fault rather than the whole viewport, so the evidence shows the defect at a size a reader can judge:
+   For each in-scope flow, exercise the golden path (navigate to the entry point, do what a user would, verify the end state), then only the following edge cases relevant to the affected behaviour, capturing a screenshot at each decision point. Screenshots go to disk in the run dir, with whichever driver; only the path enters the report, so image bytes never sit in context. For a visual bug, capture the element or region at fault rather than the whole viewport, so the evidence shows the defect at a size a reader can judge:
 
    | Edge case | What to check |
    |---|---|
@@ -74,6 +75,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 8a. **Done means every in-scope flow has an outcome.** The run ends one of two ways: a report in which **every flow selected at step 7 is marked Pass, Fail, or Skip with its reason**, or a preflight blocker that stopped QA before any flow could run, named alongside what would clear it. Ending in neither, or dropping a flow from the report because nothing could reach it, is the failure this bar exists to prevent — an absent flow reads as a flow that passed.
 
 9. **Output QA report**, from the flow ledger: system-check status, flows exercised, bugs found and fixed, follow-ups recorded, regression tests added, screenshot paths, skipped flows with reasons. When Phase 2 ran, first render the run page with `bash "$SKILL_DIR/scripts/ensemble-qa-evidence" page --run-dir <run-dir>`, then `bash "$SKILL_DIR/scripts/ensemble-qa-evidence" link --run-dir <run-dir>`, and print its `link:` and `page:` lines in the report as `Evidence:`. A `link: none: <reason>` line is reported as it reads.
+9a. For required coverage run `pass --page PATH` per the browser check reference only on complete success, including system checks, all required observations and no undetermined impact. Never certify skips, diagnostics or failures. On rejection, report incomplete QA. After any fixes, reassess and run fresh QA on the reviewed tree before shipping.
 10. **Close the run.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" finish`. **Every terminal path closes the run**: a failed Phase 1, a lost driver and a pause for judgement each end here.
 
 ## Flags
@@ -83,7 +85,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 | `--after-build ID` | Optional immediate handoff from Conductor only |
 | `--url <url>` | Override URL detection |
 | `--system-only` | Skip Phase 2 (browser QA). Wins over `--browser`. |
-| `--browser` | Force Phase 2 even when the detector finds no frontend files changed. |
+| `--browser` | Force Phase 2 even when the detector finds no browser-visible effect. |
 | `--flow <name>` | Run only the named flow; overrides change attribution |
 | `--all-flows` | Exercise the whole §6 catalogue, not just flows the change reaches. The explicit way to ask for a regression sweep. |
 | `--no-fix` | Find bugs, don't fix; output as a list for triage |
@@ -97,7 +99,7 @@ Surface a one-line note in the report: "Browser QA skipped — <reason>." Reason
 - No URL provided and none detected.
 - No usable browser driver (host-native or Playwright MCP), or the driver `--driver` or `qa_driver` forced is missing, or `qa_driver` holds an unknown value.
 - Branch is doc-only (`git diff --name-only` shows only `docs/`).
-- **No frontend files changed** (detector `needs_browser: false`, no `--browser`) — per `references/diff-signal-detection.md`.
+- **No browser-visible effect** (detector `needs_browser: false`, no `--browser`) — per `references/diff-signal-detection.md`.
 - `--system-only` flag.
 
 ## Cross-review

@@ -23,7 +23,7 @@ The last line is exactly one of:
 | Last line | Meaning |
 |---|---|
 | `en-fix: shipped <pr-url> <exit-state>` | a PR exists; the exit state is `en-ship`'s |
-| `en-fix: ready <branch>` | reviewed and committed, nothing pushed |
+| `en-fix: ready <branch>` | reviewed and committed, browser gate satisfied, nothing pushed |
 | `en-fix: needs-plan clean <condition>` | a plan is needed and nothing was created |
 | `en-fix: needs-plan edited <condition>` | a plan is needed and edits stay on the branch |
 | `en-fix: needs-decision <question>` | one answer from the user lets it continue |

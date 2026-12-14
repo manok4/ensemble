@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 47
+total_entries: 52
 ---
 
 # Plans — index
@@ -63,3 +63,8 @@ _(none)_
 - [`EN46-improvement_small-fix.md`](../plans/completed/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (shipped 2026-12-14)
 - [`EN47-improvement_conductor-browser.md`](../plans/completed/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (shipped 2026-12-14)
 - [`EN48-improvement_application-trial.md`](../plans/completed/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (shipped 2026-12-14)
+- [`EN49-improvement_browser-impact.md`](../plans/completed/EN49-improvement_browser-impact.md) — **EN49** Assess browser impact through data consumers (shipped 2026-12-14)
+- [`EN50-improvement_browser-scenarios.md`](../plans/completed/EN50-improvement_browser-scenarios.md) — **EN50** Carry planned browser scenarios through Build (shipped 2026-12-14)
+- [`EN51-improvement_fix-browser.md`](../plans/completed/EN51-improvement_fix-browser.md) — **EN51** Check browser scenarios before Fix can ship (shipped 2026-12-14)
+- [`EN52-improvement_browser-evidence.md`](../plans/completed/EN52-improvement_browser-evidence.md) — **EN52** Require fresh browser evidence for every required scenario (shipped 2026-12-14)
+- [`EN53-improvement_browser-evaluation.md`](../plans/completed/EN53-improvement_browser-evaluation.md) — **EN53** Exercise backend browser impact with a live application (shipped 2026-12-14)

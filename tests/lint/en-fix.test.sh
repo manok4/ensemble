@@ -360,4 +360,13 @@ grep -E '^ *- \*\*Round 2\.\*\*' "$SK" | grep -qF 'When the run will not ship, c
   && pass "a run that will not ship commits round 2's edits before the Receipt gate" \
   || fail "round 2 must commit its safe_auto edits when no /en-ship will"
 
+if awk '/^10\. / {receipt=NR} /^10a\. / {gate=NR} /^11\. / {ship=NR} END {exit !(receipt && receipt<gate && gate<ship)}' "$SK"; then
+  pass "browser gate between receipt and Ship"
+else
+  fail "Fix must check browser coverage before Ship"
+fi
+for clause in '/en-qa --browser --no-fix' 'even under `--no-ship`' 'missing URL' 'observed' 'en-fix: stopped'; do
+  grep -qF -- "$clause" "$SK" && pass "browser gate: $clause" || fail "missing $clause"
+done
+
 report

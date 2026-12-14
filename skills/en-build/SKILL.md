@@ -96,8 +96,9 @@ Execute a plan, unit by unit. **The host implements every unit**: the session ru
     - **Linear mode:** move the parent to In Review here, after the audit, then touch it no further. A graceful stop or abort before this returns it to Agent Ready.
     - Summary: completion status per U-ID, deviations, branch-level simplifier + review verdict.
     - **Learning checkpoint** (structured, non-droppable - A3, D26). **The SOLE learning-capture point in the lifecycle**: it fires here, after the branch-level simplify, review and evidence audit, so capture reflects the fully reviewed build. No other skill prompts for learnings. **Deferral guard: deferred whenever the evidence audit failed**, which includes a `missing`/`failed` `simplify_pass` or `branch_review_pass`, with a one-line note naming the gate; the seven steps are in the reference. It emits one `learning_checkpoint:` outcome line in the build summary, one of `captured (N learnings)` / `intentionally_skipped` / `up_to_date` (zero commits since the last capture: idempotency, no prompt) / `ci_environment` (`CI=true` or `--orchestrated`: no prompt), never the bare word `skipped`.
+    - After a passing audit and learning checkpoint, use the plan's current path and trace the full reviewed branch, including remediation. Follow `references/browser-check.md` to record with `--plan` and return the required B checks or isolation reason. Stop on unresolved scope.
     - Close the run: `bash "$SKILL_DIR/scripts/ensemble-run-metrics" finish`.
-    - Suggest next, each in a fresh session (branch, receipt and trailers are the handoff): `/en-qa` when the change can alter what a user sees or does in a browser, then `/en-ship`, but only if the audit passed. Otherwise: `/en-review --peer <sha>` on the failing commits.
+    - Suggest next, each in a fresh session (branch, receipt and trailers are the handoff): `/en-qa` for nonempty required checks, then `/en-ship`, but only if the audit passed. Otherwise: `/en-review --peer <sha>` on the failing commits.
 
 ## Flags
 

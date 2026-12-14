@@ -1,0 +1,19 @@
+<!doctype html>
+<title>Cart</title>
+<p>Total: <output id="total"></output></p>
+<script>
+fetch("/total").then(r => r.json()).then(cart => {
+  const total = document.getElementById("total");
+  total.textContent = cart.total;
+  if (location.hash === "#reload") {
+    const initial = sessionStorage.getItem("initial");
+    if (initial === null) {
+      sessionStorage.setItem("initial", total.textContent);
+      location.reload();
+    } else {
+      document.body.dataset.initial = initial;
+      sessionStorage.removeItem("initial");
+    }
+  }
+});
+</script>

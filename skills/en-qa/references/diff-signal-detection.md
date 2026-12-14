@@ -1,6 +1,6 @@
 # Diff-signal detection
 
-Shared reading of a change's risk surface and frontend reach, consumed by `/en-fix` (risk surface at triage and on the real diff), `/en-qa` (browser-phase detector) and `/en-review` (what a conditional persona's keyword means). One definition so the skills can't drift apart. `ensemble-review-tier` owns review depth; this file does not decide it.
+Use this rule for proposed work and the full outgoing diff after review. Risk routing is independent of browser impact. `ensemble-review-tier` owns review depth.
 
 > **Fail-closed is the contract.** Every classification below defaults to the *safe, do-more* answer when any input is unknown. "No risk" and "no-frontend" are privileges a diff earns by being unambiguous; ambiguity revokes them.
 
@@ -49,8 +49,4 @@ A diff has a **risk signal** when changed paths or changed lines touch any of:
 
 ### `needs_browser` (en-qa Phase 2 eligibility)
 
-`true` when `FRONTEND_FILES > 0`. Otherwise `false` — **but** the caller's explicit `--browser` flag forces `true` regardless, and an undetermined diff (can't compute `FRONTEND_FILES`, e.g. no base ref) is treated as `true` (fail closed — run the browser pass rather than skip it).
-
-## Why fail-closed
-
-The cost asymmetry is the whole point. A false "no risk" skips a plan that a change needed; a false "no-frontend" skips QA that a change needed. Both ship a regression. A false "risk" / "needs-browser" only spends a few extra minutes. When unsure, spend the minutes.
+Use `references/browser-impact.md` when assessing browser coverage. Any direct or indirect effect, uncertainty, missing diff or `--browser` forces `true`. Only proven isolation permits `false`.

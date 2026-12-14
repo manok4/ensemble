@@ -9,6 +9,7 @@ never on `SKILL.md` internals and never on a file inside this directory.
 |---|---|
 | `/en-qa` | `en-loop`'s Morning Review, as independent verification of the loop's branch |
 | `/en-qa` | `en-conductor`, on the plan route, when the branch diff needs a browser |
+| `/en-qa --browser --no-fix` | `en-fix` or an orchestrated `en-resolve-pr` repair passes the base and required B checks in the request. Return observations without editing. |
 | `/en-qa --after-build ID` | `en-conductor` only, immediately after a successful Build. Verified proof may cover Phase 1. Browser and post-edit checks still run. |
 | `/en-qa [--url <url>] [--browser \| --system-only] [--flow <name> \| --all-flows] [--driver <auto\|host\|playwright>] [--no-fix]` | a person |
 
@@ -33,7 +34,7 @@ A QA report. Callers branch on these fields:
 |---|---|
 | system checks | `lint`, `typecheck`, `tests`: pass or fail; a failure stops the run before any flow |
 | per flow | `Pass` · `Fail` · `Skip — <reason>`; **every flow selected for the run has one**, none is absent |
-| Phase 2 | ran, or skipped with one named reason (no URL, no driver or the forced driver missing, no frontend files changed, `--system-only`) |
+| Phase 2 | ran, or skipped with one named reason (no URL, no driver or the forced driver missing, confirmed isolation, `--system-only`) |
 | bugs | each with root cause, fix commit, regression test; those past the per-run cap listed unfixed |
 | impact undetermined | changed files no flow could be attributed to |
 | evidence | `link: <url>` or `link: none: <reason>`, plus the run page's path; present whenever Phase 2 ran |
@@ -42,6 +43,8 @@ A QA report. Callers branch on these fields:
 exists to prevent; do not read absence as a pass.
 
 When Phase 2 runs, the local `.test-output/qa/<run-id>/` directory holds `index.html` and `flows.json`. The UTC directory name (`YYYYMMDDTHHMMSSZ`) matches `run_id`. The ledger lists each selected flow in `flows` with a distinct `id` and its `outcome`. Give Conductor the IDs selected before execution along with their results. Conductor requires a fresh page and a nonempty all-Pass ledger when browser work is required. Standalone QA still reports skips and reasons.
+
+For each mandatory B scenario preserve its ID and exact `expected` text. Record a concrete `observed` result from the browser. For exact checks `observed` must equal the predefined `expected_value` string. For qualitative results supply a `comparison` explaining why the observation satisfies the expectation. Supply proof only for the complete assessed tree. No diagnostic, skipped or partial run satisfies a caller. The caller treats a rejected proof as failure.
 
 ## Authority envelope
 

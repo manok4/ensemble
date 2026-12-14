@@ -230,6 +230,14 @@ cmd_log() {
   case "$1:$2:$3" in
     stage:qa:ok|stage:qa:skipped)
       check_qa_result "$3" "$4" || die 3 "cannot record QA result"
+      local helper base
+      helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ensemble-browser-check"
+      base=${ENSEMBLE_QA_BASE:-}
+      if [ "$3" = ok ]; then
+        "$helper" verify --base "$base" --page "${4##*; page: }" >/dev/null || die 3 "missing browser proof"
+      else
+        "$helper" verify --base "$base" --isolated >/dev/null || die 3 "missing isolation record"
+      fi
       if [ "$3" = ok ]; then set -- "$1" "$2" "$3" "browser-verified: $4"; fi
       ;;
   esac

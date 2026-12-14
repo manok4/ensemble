@@ -75,6 +75,7 @@ Handle incoming PR review feedback — triage, fix, reply, resolve. Pairs with `
    If `files_changed` is empty across all items (everything was `replied` / `not-addressing` / `declined` / `needs-human`), skip steps 8–9 and go to step 10.
 9. **Commit and push.**
    - Stage only files reported by the per-item work.
+   - For a Ship repair (`--orchestrated`), follow `references/browser-check.md` against the current PR base. Include the reviewed plan, now under completed if moved. Reassess the whole change and repair, retaining previous checks. Run `/en-qa --browser --no-fix` for outstanding checks. Require `verify --freeze` here and `verify --push` just before the final feedback refresh. Missing proof returns `needs-human` without pushing or resolving.
    - **Secret scan the staged diff before committing:** `bash "$SKILL_DIR/scripts/ensemble-secret-scan" --staged`. A fix written from a review comment introduces a credential exactly as any other edit can, and this step commonly runs `--orchestrated` with nobody watching. **Exit 1 → do not commit**; return the finding as `needs-human` naming the pattern and path, never the value (`references/secret-patterns.md`).
    - Commit message: `fix(review): address PR review feedback (#<PR>)` with a bullet list summarizing each addressed item.
    - Immediately before `git push`, refresh all feedback and run `scripts/ensemble-feedback-check` per the write checks in `references/resolve-pr-triage.md`. Stop on drift. After pushing verify the new remote head and refresh before replying.

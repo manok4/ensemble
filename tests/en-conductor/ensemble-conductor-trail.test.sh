@@ -53,9 +53,11 @@ AN="$SCRATCH/analytics"
   bash "$T" log decision plan started "$(basename "$path" .tsv)"
   bash "$T" log decision plan peer 'accepted' >/dev/null
   bash "$T" log stage plan ok 'plan.md' >/dev/null
+  qa_isolated
   bash "$T" log stage qa skipped 'needs_browser false' >/dev/null
   bash "$T" log decision qa started "$(basename "$path" .tsv)"
-  qa_fixture
+  qa_required
+  qa_check pass --page "$qa_page"
   bash "$T" log stage qa ok "$qa_summary" >/dev/null
   close_run stopped ship 'do-not-store-this-reason'
 )
@@ -449,7 +451,8 @@ decision '.action=="stop" and .requires==[]' 'failure ends this attempt'
 decision '.action=="check" and .stage=="qa"' 'explicit retry checks failed QA' --resume
 trail resume >/dev/null
 trail log decision qa started "$id"
-qa_fixture
+qa_required
+qa_check pass --page "$qa_page"
 trail log stage qa ok "$qa_summary"
 decision '.action!="stop"' 'later success clears the failure'
 for route in brainstorm foundation; do
@@ -486,6 +489,7 @@ decision '.action=="stop"' 'never bypass Build audit'
 begin plan remote_present
 trail log stage plan ok plan.md
 trail log stage build ok verified
+qa_isolated
 trail log stage qa skipped 'needs_browser false'
 decision '.stage=="learn" and .requires==["learn_signal"]' 'learn follows QA'
 trail log stage learn skipped quiet
@@ -502,6 +506,7 @@ before_ship() {
   begin plan "$1"
   trail log stage plan ok plan.md
   trail log stage build ok audited
+  qa_isolated
   trail log stage qa skipped 'needs_browser false'
   trail log stage learn skipped quiet
 }
@@ -540,7 +545,8 @@ commit_change build
 decision '.stage=="build" and .action=="check"' 'descendant of Plan may continue Build' --resume
 trail log stage build ok verified
 trail log decision qa started "$id"
-qa_fixture
+qa_required
+qa_check pass --page "$qa_page"
 trail log stage qa ok "$qa_summary"
 commit_change unexpected
 decision '.action=="stop" and .reason=="changed-head"' 'even a descendant after QA stops'

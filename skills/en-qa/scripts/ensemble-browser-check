@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+# Keep JSON stdin on fd 3 while Python reads this bundled program.
+exec python3 -I - "$@" 3<&0 <<'PYTHON'
+"""Worktree-local browser requirements. Run from the repository root."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def git(*args, refusal=None):
+    try:
+        return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+    except subprocess.CalledProcessError as error:
+        if refusal and error.returncode == 1:
+            raise ValueError(refusal) from error
+        raise
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate JSON key")
+    return obj
+
+
+def load(text):
+    obj = json.loads(text, object_pairs_hook=unique)
+    require(isinstance(obj, dict), "expected a JSON object")
+    return obj
+
+
+def nonblank(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate(data):
+    require(nonblank(data.get("reason")), "explain the consumer trace")
+    checks = data.get("required")
+    require(isinstance(checks, dict), "missing required map")
+    for key, expectation in checks.items():
+        require(re.fullmatch(r"B[1-9][0-9]*", key) and nonblank(expectation),
+                "expected B number and result")
+
+
+def merge(target, additions):
+    for key, value in additions.items():
+        require(target.setdefault(key, value) == value, f"conflicting scenario {key}")
+
+
+def markers(plan):
+    if plan is None:
+        return {}
+    path = Path(plan)
+    require(not path.is_absolute() and ".." not in path.parts, "use a repo-relative plan")
+    require(path.resolve() == path.absolute() and path.is_file(), "linked or missing plan")
+    result = {}
+    unit = None
+    approach = isolated = has_check = False
+    fence = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if fence:
+            if re.fullmatch(r"\s*" + fence[0] + "{%d,}" % len(fence) + r"\s*", line):
+                fence = None
+            continue
+        opening = re.match(r"\s*(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+            continue
+        if line.startswith("#"):
+            unit = line if re.match(r"### U[0-9]+\b", line) else None
+            approach = isolated = has_check = False
+        if line.startswith("- **"):
+            approach = line.startswith("- **Approach:**")
+        if not re.match(r"^\s*[-*+]\s+Browser\s+(?:B[0-9]|none\b|\S+:)", line, re.I):
+            continue
+        match = re.fullmatch(r"  - Browser (B[1-9][0-9]*|none): (.+)", line)
+        require(unit and approach and match and match[2].strip(), "invalid Browser marker")
+        key = match[1]
+        require(not isolated and not (has_check and key == "none"), "mixed Browser markers")
+        if key == "none":
+            isolated = True
+            result[unit] = match[2]
+        else:
+            require(key not in result, f"duplicate scenario {key}")
+            result[key] = match[2]
+            has_check = True
+    return result
+
+
+def snapshot(ref):
+    require(not git("rev-parse", "--show-prefix"), "run at repository root")
+    git("diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "--",
+        refusal="unstaged tracked edits, review the working tree first")
+    branch = git("symbolic-ref", "--quiet", "HEAD", refusal="detached HEAD, switch to a branch")
+    ref = ref or git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD",
+                     refusal="supply --base when origin/HEAD is unavailable")
+    return dict(version=1, branch=branch, base_ref=ref,
+                base=git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}"),
+                tree=git("write-tree"))
+
+
+def save(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as out:
+        json.dump(state, out)
+    os.replace(out.name, path)
+
+
+def record(args, scope, old):
+    with os.fdopen(3, encoding="utf-8") as source:
+        data = load(source.read())
+    require(set(data) == {"reason", "required"}, "supply only reason and required")
+    validate(data)
+    previous = old.get("plan")
+    plan = args.plan or previous
+    if previous and previous.startswith("docs/plans/active/") and not Path(previous).exists():
+        moved = previous.replace("/active/", "/completed/")
+        require(plan in (previous, moved) and markers(moved) == old["markers"],
+                "reconcile the moved plan manually")
+        plan = moved
+    else:
+        require(not previous or previous == plan, "plan changed, reconcile manually")
+    parsed = markers(plan)
+    required = old.get("required", {}).copy()
+    merge(required, {k: v for k, v in parsed.items() if k.startswith("B")})
+    merge(required, data["required"])
+    return dict(scope, plan=plan, markers=parsed, reason=data["reason"], required=required)
+
+
+def begin(state):
+    require(state["required"], "no browser requirements")
+    state.pop("proof", None)
+    state.pop("frozen", None)
+    now = time.time_ns()
+    # A run directory can only be new in this second or a later one.
+    stamp = utc(now)
+    state["started"] = now
+    if (Path(".test-output/qa") / stamp).exists():
+        state["used"] = stamp
+
+
+def utc(ns):
+    return datetime.fromtimestamp(ns // 10**9, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def evidence(state, page, start):
+    now = time.time_ns()
+    run = page.parent.name
+    require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", run) and utc(start) <= run <= utc(now),
+            "invalid or stale run")
+    datetime.strptime(run, "%Y%m%dT%H%M%SZ")
+    expected = Path.cwd() / ".test-output" / "qa" / run / "index.html"
+    require(page.absolute() == expected and ".." not in page.parts, "unexpected page")
+    ledger = expected.with_name("flows.json")
+    for item in (expected, ledger):
+        require(item.resolve() == item and item.is_file(), "linked or missing QA file")
+        stat = item.stat()
+        require(stat.st_size and start < stat.st_mtime_ns <= now, "empty or stale QA file")
+    raw = ledger.read_bytes()
+    data = load(raw)
+    flows = data.get("flows")
+    require(data.get("run_id") == run and isinstance(flows, list) and flows, "invalid ledger")
+    seen = set()
+    checks = state["required"]
+    for row in flows:
+        require(isinstance(row, dict) and row.get("outcome") == "Pass", "incomplete flow")
+        key = row.get("id")
+        require(nonblank(key) and key == key.strip() and key not in seen, "invalid flow ID")
+        seen.add(key)
+        if key in checks:
+            require(row.get("expected") == checks[key] and nonblank(row.get("observed")),
+                    f"missing observation or changed expectation for {key}")
+            if "expected_value" in row:
+                require(row["observed"] == row["expected_value"], f"value mismatch for {key}")
+            else:
+                require(nonblank(row.get("comparison")), f"explain the comparison for {key}")
+    require(checks.keys() <= seen, "missing required scenario")
+    return dict(run=run, ledger=hashlib.sha256(raw).hexdigest(),
+                page=hashlib.sha256(expected.read_bytes()).hexdigest())
+
+
+def lifecycle(state, tree):
+    """Allow just the reviewed plan's completion and generated index refresh."""
+    plan = state["plan"]
+    require(plan and re.fullmatch(r"docs/plans/active/[^/]+\.md", plan), "unexpected edit")
+    moved = plan.replace("/active/", "/completed/")
+    paths = git("diff", "--name-only", "--no-renames", "-z", state["tree"], tree, "--")
+    changed = set(paths.rstrip("\0").split("\0"))
+    require(changed - {"docs/generated/plan-index.md"} == {plan, moved}, "unexpected paths")
+    for action, name in (("D", plan), ("A", moved)):
+        require(git("diff", "--no-renames", "--name-status", state["tree"], tree, "--", name)
+                == action + "\t" + name, "expected a plan move")
+    before = git("show", state["tree"] + ":" + plan)
+    after = git("show", tree + ":" + moved)
+    front, body = before.split("\n---\n", 1)
+    front = re.sub(r"(?m)^status: (open|in_progress)$", "status: completed", front)
+    front = re.sub(r"(?m)^location: active$", "location: completed", front)
+    shipped = re.search(r"(?m)^shipped: (\d{4}-\d\d-\d\d)$", after.split("\n---\n", 1)[0])
+    require(shipped, "missing shipment date")
+    try:
+        datetime.strptime(shipped[1], "%Y-%m-%d")
+    except ValueError as error:
+        raise ValueError("invalid shipment date") from error
+    front = re.sub(r"(?m)^shipped: *$", shipped[0], front)
+    require(after == front + "\n---\n" + body, "unexpected plan edits")
+    return moved
+
+
+def current(args, state, scope):
+    require(state, "missing assessment")
+    require(state["base"] == scope["base"],
+            f"base changed: {state['base_ref']} {state['base']} vs {scope['base_ref']} {scope['base']}")
+    plan = state["plan"]
+    require(not args.plan or args.plan == plan, "wrong plan")
+    if args.push:
+        require(scope["tree"] == state.get("frozen") == git("rev-parse", "HEAD^{tree}"),
+                "push is not the frozen tree")
+    if state["tree"] != scope["tree"]:
+        require(args.freeze or args.push, "changed tree")
+        plan = lifecycle(state, scope["tree"])
+    require(state["markers"] == markers(plan), "plan markers changed")
+
+
+def verify(args, state, scope):
+    checks = state["required"]
+    if args.isolated:
+        require(not checks, "cannot skip required QA")
+    if checks:
+        require(state.get("proof"), "run browser QA first")
+        proof = state["proof"]
+        page = args.page or Path(".test-output/qa") / proof["run"] / "index.html"
+        require(proof == evidence(state, page, state["started"]), "QA evidence changed")
+    else:
+        require(not args.page, "no browser run for an isolated change")
+    if args.freeze:
+        state["frozen"] = scope["tree"]
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="ensemble-browser-check", description=__doc__)
+    parser.add_argument("action", choices=["record", "show", "begin", "pass", "verify"])
+    parser.add_argument("--base", help="target ref, defaults to origin/HEAD")
+    parser.add_argument("--plan")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--page", type=Path)
+    mode.add_argument("--isolated", action="store_true")
+    mode.add_argument("--freeze", action="store_true")
+    mode.add_argument("--push", action="store_true")
+    args = parser.parse_args()
+    if args.action != "verify":
+        require(not (args.freeze or args.push or args.isolated), "verification flags only")
+        require(bool(args.page) == (args.action == "pass"), "only pass requires --page")
+    scope = snapshot(args.base)
+    name = hashlib.sha256(scope["branch"].encode()).hexdigest() + ".json"
+    path = Path(git("rev-parse", "--git-path", "ensemble/browser")) / name
+    state = {}
+    if path.exists():
+        state = load(path.read_text())
+        validate(state)
+        require(state.get("version") == 1 and state.get("branch") == scope["branch"],
+                "invalid browser record")
+    if args.action == "record":
+        state = record(args, scope, state)
+    else:
+        current(args, state, scope)
+        if args.action == "begin":
+            begin(state)
+        elif args.action == "pass":
+            require("started" in state and "proof" not in state, "no pending QA attempt")
+            require(args.page.parent.name != state.get("used"), "reuse of QA directory")
+            state["proof"] = evidence(state, args.page, state["started"])
+            state["used"] = state["proof"]["run"]
+        elif args.action == "verify":
+            verify(args, state, scope)
+    if args.action in ("record", "begin", "pass") or args.freeze:
+        save(path, state)
+    print(json.dumps(state))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"browser-check: {error}")
+PYTHON
