@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 43
+total_entries: 44
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 43
 
 ## Active
 
-_(none)_
+- [`EN45-improvement_benchmark-reliability.md`](../plans/active/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (open)
 
 ## Completed
 
