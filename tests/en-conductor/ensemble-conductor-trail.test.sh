@@ -8,6 +8,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$REPO_ROOT/tests/lib/assert.sh"
+. "$SCRIPT_DIR/qa-fixture.sh"
 TEST_NAME="conductor trail"
 
 T="$REPO_ROOT/skills/en-conductor/scripts/ensemble-conductor-trail"
@@ -53,7 +54,9 @@ AN="$SCRATCH/analytics"
   bash "$T" log decision plan peer 'accepted' >/dev/null
   bash "$T" log stage plan ok 'plan.md' >/dev/null
   bash "$T" log stage qa skipped 'needs_browser false' >/dev/null
-  bash "$T" log stage qa ok 'reran' >/dev/null
+  bash "$T" log decision qa started "$(basename "$path" .tsv)"
+  qa_fixture
+  bash "$T" log stage qa ok "$qa_summary" >/dev/null
   close_run stopped ship 'do-not-store-this-reason'
 )
 ROLL=$(rollup "$AN" en-conductor)
@@ -444,7 +447,10 @@ cmp -s "$run" "$SCRATCH/snapshot" && pass 'two reads leave trail byte-identical'
 trail log stage qa failed 'cart'
 decision '.action=="stop" and .requires==[]' 'failure ends this attempt'
 decision '.action=="check" and .stage=="qa"' 'explicit retry checks failed QA' --resume
-trail log stage qa ok 'fixed'
+trail resume >/dev/null
+trail log decision qa started "$id"
+qa_fixture
+trail log stage qa ok "$qa_summary"
 decision '.action!="stop"' 'later success clears the failure'
 for route in brainstorm foundation; do
   begin "$route" local_only
@@ -480,7 +486,7 @@ decision '.action=="stop"' 'never bypass Build audit'
 begin plan remote_present
 trail log stage plan ok plan.md
 trail log stage build ok verified
-trail log stage qa skipped backend
+trail log stage qa skipped 'needs_browser false'
 decision '.stage=="learn" and .requires==["learn_signal"]' 'learn follows QA'
 trail log stage learn skipped quiet
 trail log decision ship started "$id"
@@ -496,7 +502,7 @@ before_ship() {
   begin plan "$1"
   trail log stage plan ok plan.md
   trail log stage build ok audited
-  trail log stage qa skipped backend
+  trail log stage qa skipped 'needs_browser false'
   trail log stage learn skipped quiet
 }
 before_ship none
@@ -533,7 +539,9 @@ git checkout -qb feature
 commit_change build
 decision '.stage=="build" and .action=="check"' 'descendant of Plan may continue Build' --resume
 trail log stage build ok verified
-trail log stage qa ok passed
+trail log decision qa started "$id"
+qa_fixture
+trail log stage qa ok "$qa_summary"
 commit_change unexpected
 decision '.action=="stop" and .reason=="changed-head"' 'even a descendant after QA stops'
 begin plan remote_present

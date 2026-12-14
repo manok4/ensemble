@@ -12,7 +12,7 @@ total_entries: 46
 
 ## Active
 
-- [`EN47-improvement_conductor-browser.md`](../plans/active/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (open)
+- [`EN47-improvement_conductor-browser.md`](../plans/active/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (in_progress)
 
 ## Completed
 

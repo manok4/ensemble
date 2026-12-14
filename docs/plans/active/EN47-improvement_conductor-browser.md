@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN47
 title: Require completed browser flows before Conductor advances
-status: open
+status: in_progress
 location: active
 created: 2026-12-14
 shipped:
