@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Blind, then score, a complete batch of manually recorded simplifier trials."""
+import argparse
+from collections import Counter, defaultdict
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+from statistics import median
+import sys
+
+sys.dont_write_bytecode = True
+from simplify_lib import DIMENSIONS, ELIGIBLE, cases, digest, encode, finding, parse, require, save
+
+ARMS = {"control": 3, "candidate": 1}
+HASHES = ("agent_sha256", "contract_sha256", "patch_sha256", "control_sha256", "candidate_sha256")
+
+
+def load(folder, eligible):
+    require(folder.is_dir(), "missing results directory")
+    rows = {}
+    for path in sorted(folder.glob("*/*/*/result.json")):
+        row = parse(path.read_bytes())
+        key = name, repeat, arm = row["case"], row["repeat"], row["arm"]
+        require(name in eligible and arm in ARMS and type(repeat) is int and repeat > 0
+                and path == folder / name / str(repeat) / arm / "result.json", "unexpected run")
+        rows[key] = row
+    return rows
+
+
+def findings(rows):
+    for key, row in rows.items():
+        if row["status"] == "ok":
+            for dim, items in row["findings"].items():
+                for i, item in enumerate(items):
+                    finding(item)
+                    yield (*key, dim, i), item
+
+
+def judgments(folder, rows, eligible, blind):
+    lookup = folder / "lookup.private.json"
+    votes = folder / "adjudication.json"
+    fingerprint = digest(encode([eligible, list(rows.values())]))
+    if blind:
+        require(not votes.exists(), "adjudication already exists")
+        items = list(findings(rows))
+        secrets.SystemRandom().shuffle(items)
+        ids = {}
+        output = []
+        for loc, item in items:
+            token = secrets.token_hex(12)
+            ids[token] = loc
+            output.append(dict(id=token, case=loc[0], dimension=loc[3],
+                               **{k:item[k] for k in ("path","first","last","remedy")}))
+        save(lookup, dict(fingerprint=fingerprint, ids=ids))
+        print(json.dumps(output, indent=2))
+        return
+    if not lookup.is_file() or not votes.is_file():
+        return {}
+    private = parse(lookup.read_bytes())
+    if private["fingerprint"] != fingerprint:
+        return {}
+    ids = private["ids"]
+    answers = parse(votes.read_bytes())
+    require(set(answers) <= set(ids), "unknown finding ID")
+    require({tuple(loc) for loc in ids.values()} == {loc for loc, _ in findings(rows)}
+            and len(set(map(tuple, ids.values()))) == len(ids), "incomplete lookup")
+    return {tuple(ids[k]): value for k, value in answers.items()}
+
+
+def stats(values):
+    if not values or None in values:
+        return None
+    return dict(median=median(values), p90=sorted(values)[math.ceil(.9 * len(values))-1])
+
+
+def match(seed, dim, item):
+    return (dim == seed["dimension"] and item["path"] == seed["path"]
+            and item["first"] <= seed["last"] and item["last"] >= seed["first"])
+
+
+def score_findings(key, row, seeds, votes, hits):
+    unsafe = False
+    matched = set()
+    extra = 0
+    complete = True
+    for loc, item in findings({key:row}):
+        vote = votes.get(loc)
+        if vote == "behavior_change":
+            unsafe = True
+        elif type(vote) is int and 0 <= vote < len(seeds):
+            if vote not in matched and match(seeds[vote], loc[3], item):
+                matched.add(vote)
+                hits[loc[3]] += 1
+                continue
+        elif vote != "false_positive":
+            complete = False
+        extra += 1
+    return matched, extra, complete, unsafe
+
+
+def arm_report(arm, samples, seeds, hits, counts, judged):
+    expected = Counter(seed["dimension"] for seed in seeds)
+    recall = {d: hits[d]/(n*len(samples)) for d,n in expected.items()} if judged and samples else None
+    return dict(recall=recall, calls=sum(r["calls"] for r in samples),
+                attempts=len(samples), failed=sum(r["status"]!="ok" for r in samples),
+                false_positives=sum(n for (_,a),n in counts.items() if a==arm) if judged else None,
+                seconds=stats([r["seconds"] for r in samples]),
+                input_tokens=stats([r["input_tokens"] for r in samples]))
+
+
+def score_case(case, rows, votes):
+    seeds = case["seeds"]
+    failed, gaps = [], []
+    arms = defaultdict(list)
+    settings = set()
+    hits = defaultdict(Counter)
+    counts = {}
+    judged = True
+    for key, row in rows.items():
+        _, repeat, arm = key
+        label = f"{arm} {repeat}"
+        arms[arm].append(row)
+        status = row["status"]
+        if row.get("en40") is not False or status in ("guard_violation", "write_detected"):
+            failed.append(f"{label} violated the trial guard")
+        if (status != "ok" or type(row["calls"]) is not int or row["calls"] != ARMS[arm]
+                or not isinstance(row["findings"], dict) or set(row["findings"]) != set(DIMENSIONS)
+                or not all(isinstance(a,list) for a in row["findings"].values())):
+            (failed if arm == "candidate" else gaps).append(f"{label} invalid dispatch ({status})")
+            judged = False
+            continue
+        settings.add(tuple(row[k] for k in ("host","model","effort",*HASHES)))
+        if (not all(isinstance(row[k], str) and row[k].strip() and row[k].lower() != "unknown"
+                    for k in ("host","model","effort")) or
+                not all(re.fullmatch("[0-9a-f]{64}", row[k]) for k in HASHES)):
+            gaps.append(f"{label} missing settings")
+        if (type(row["input_tokens"]) is not int or row["input_tokens"] <= 0
+                or type(row["seconds"]) not in (float,int) or not math.isfinite(row["seconds"])
+                or row["seconds"] < 0):
+            gaps.append(f"{label} missing measurements")
+
+        matched, extra, complete, unsafe = score_findings(key, row, seeds, votes, hits[arm])
+        if unsafe:
+            failed.append(f"{label} behavior change")
+        if not complete:
+            judged = False
+            gaps.append(f"{label} needs adjudication")
+        elif arm == "candidate" and len(matched) != len(seeds):
+            failed.append(f"{label} missed a seed")
+        counts[repeat, arm] = extra
+
+    repeats = {k[1] for k in rows}
+    pairs = [r for r in repeats if all((r,a) in counts for a in ARMS)]
+    if len(pairs) < 3 or len(pairs) != len(repeats):
+        gaps.append("need at least three complete pairs and no unpaired attempts")
+    if len(settings) > 1:
+        gaps.append("settings or patch differ")
+    if judged:
+        for r in pairs:
+            if counts[r,"candidate"] > counts[r,"control"] or (not seeds and counts[r,"candidate"]):
+                failed.append(f"candidate {r} extra false positive")
+
+    report = dict(pairs=len(pairs), failures=failed, gaps=gaps)
+    for arm in ARMS:
+        report[arm] = arm_report(arm, arms[arm], seeds, hits[arm], counts, judged)
+    if not gaps and report["candidate"]["input_tokens"]["median"] >= report["control"]["input_tokens"]["median"]:
+        failed.append("no median input reduction")
+    report["decision"] = "reject" if failed else "insufficient" if gaps else "pilot"
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--blind", action="store_true")
+    args = parser.parse_args()
+    folder = args.folder
+    eligible = {k:v for k,v in cases().items() if v["route"] == ELIGIBLE}
+    rows = load(folder, eligible)
+    votes = judgments(folder, rows, eligible, args.blind)
+    if args.blind:
+        return
+    results = {name:score_case(c,{k:v for k,v in rows.items() if k[0]==name},votes)
+               for name,c in eligible.items()}
+    reasons = []
+    if any(not p.with_name("result.json").exists() for p in folder.glob("*/*/*/prepared.json")):
+        reasons.append("unfinished attempts")
+    if len({(r["host"],r["model"],r["effort"],r["agent_sha256"]) for r in rows.values()}) > 1:
+        reasons.append("mixed host, agent or model settings")
+    decisions = {r["decision"] for r in results.values()}
+    decision = "reject" if "reject" in decisions else "pilot" if decisions=={"pilot"} and not reasons else "insufficient"
+    print(json.dumps(dict(decision=decision,reasons=reasons,cases=results), indent=2, allow_nan=False))
+
+
+os.umask(0o077)
+try:
+    main()
+except (KeyError, ValueError, TypeError, OSError, AttributeError) as exc:
+    sys.exit(f"grade-simplify: {exc}")

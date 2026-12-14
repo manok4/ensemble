@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN41
 title: Compare one simplifier with three on routine changes
-status: draft
-location: active
+status: completed
+location: completed
 created: 2026-12-13
-shipped:
+shipped: 2026-12-13
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -15,7 +15,7 @@ resolves: []
 peer_review_verdict: revise
 peer_review_iterations: 2
 peer_review_last_run: 2026-12-13
-peer_review_plan_hash:
+peer_review_plan_hash: 97ce798b21345010533c060ddadfdb9eeea1bfd0f7dbcaa09e12af111e0fe5ef
 peer_review_resolutions:
   - finding_id: 1-1
     iteration: 1
@@ -228,3 +228,7 @@ None claimed.
 - 2-2 Defined provider input across all simplifier calls and an insufficient outcome.
 - 2-3 Distinguished control and candidate failure.
 - 2-4 Specified the shared response and adjudication fixture.
+
+### Acceptance on 2026-12-13
+
+The user accepted the revised plan after two review passes and 11 applied findings. The review verdict remains revise.

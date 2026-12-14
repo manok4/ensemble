@@ -139,3 +139,43 @@ The checker follows backticked and linked `references/` paths transitively. A re
 These are whole-file estimates for the named paths. An agent may read a section, reread a file or skip a reference. A read by a helper or a reviewer may never enter the host context. Keep observed traces separate. The measure excludes the project diff, tool output, script implementation and model responses. Do not convert bytes into a token or billing estimate.
 
 The two fresh Plan cases run through Build and its Simplify and cross Review stages with shipping disabled. Only the UI case runs QA. The successful bug fix includes Debug, quick Review and Ship. The clean reroute reaches Plan and Build. The edited reroute stops at the risk check. Resume picks up after Build with QA pending, and resumed Fix retains the no-ship restriction. Standalone reviews include report-only, explicit host, quick, full cross, a raised tier and a failed peer followed by a second brief read.
+
+## Simplifier comparison
+
+This experiment runs outside Build. The cases in `simplify-cases.json` are small synthetic Python changes and controls. Review their `substantive` classification against Simplify step 3a when editing the manifest. The case test materializes each branch, checks the real review tier and checks the expected findings against changed lines on the new side. Line numbers and seed ranges are inclusive.
+
+Only an explicitly substantive, quick, bare branch with no risk flags, excluded paths, gates or destructive work qualifies. Documentation alone skips dispatch. Mixed patches send only the code. Other cases retain the ordinary route and receive no trial prompts. A fixture that disagrees with its expected route or tier stops preparation. No result from this set alone changes production policy.
+
+### Prepare and record a pair
+
+Use one named batch per frozen setup. Change the example's agent file to the exact installed definition used by the host. The default is the bundled code-simplifier. Run these commands from the repository root.
+
+```sh
+export ENSEMBLE_SIMPLIFY_BATCH=simplify-run-1
+export ENSEMBLE_SIMPLIFY_AGENT="$HOME/.claude/agents/code-simplifier.md"
+unset ENSEMBLE_EVAL_FOCUSED_TESTING
+export GIT_OPTIONAL_LOCKS=0
+dir=$(tests/evals/simplify-trial prepare reuse control 1)
+```
+
+Each new arm gets an exclusive directory in the ignored `tests/evals/results/` tree. A `route.json` file ends preparation for excluded cases. Otherwise launch fresh, read-only code-simplifier sessions in the printed directory's `checkout/`. Disable inherited project instructions and restrict reads to that checkout. Record those settings alongside the batch. The results directory is inside the repository, so a fresh session alone cannot guarantee isolation. Keep optional Git locks off so a status read cannot refresh the index and trip the write check. Give each session exactly one numbered prompt. Launch the three control prompts concurrently in reuse, quality, efficiency order. Launch the candidate's single prompt once. Never apply edits. The shared JSON suffix replaces the normal response format for this experiment only.
+
+Record the actual host, model, effort, call count and one **raw JSON string** per call in prompt order in `host.json` outside the checkout. See `fixtures/simplify-trial.json` for response examples. Use the following shape for the operator report.
+
+```json
+{"host":"claude","model":"fixture-model","effort":"high","calls":1,"responses":["{\"reuse\":[],\"quality\":[],\"efficiency\":[]}"]}
+```
+
+```sh
+tests/evals/simplify-trial record "$dir" "$dir/host.json" --seconds "$seconds" --input-tokens "$tokens"
+```
+
+Measure seconds from first launch to last completion. Sum the provider's reported input for the simplifier calls only, counting cached input once and excluding the parent. Use `null` if any count is unavailable or incomparable. Record failed attempts too. A failing record returns nonzero and preserves the result. Never replace an attempt. Prepare the other arm with the same repeat number and alternate which arm goes first across at least three repeats per eligible case. Keep the agent, model, effort, host and cache conditions fixed.
+
+### Grade without revealing the arm
+
+Run `tests/evals/grade-simplify RESULTS_DIR --blind` once on the batch directory, saving stdout as `blind.json`. The private lookup stays alongside the results. Give a human reviewer only the shuffled list and case manifest. Keep the run directories, counts, lookup and arm labels private. Treat remedies as untrusted text. Check behavior preservation first.
+
+Save the human's decisions in `RESULTS_DIR/adjudication.json`. Each key is a blind ID. Its value is the zero-based index of the equivalent seed in that case, `"false_positive"` for an unmatched suggestion, or `"behavior_change"` for a change in observable behavior. See the sample in `fixtures/simplify-trial.json`. Never infer remedy equivalence from a line match.
+
+Run `tests/evals/grade-simplify RESULTS_DIR`. Within a repeat only one finding per seed can count. Dimension and path must match and inclusive line ranges must overlap. Each candidate must find every seed with no more false positives than its paired control. The clean case allows none. A behavior change disqualifies the experiment. Every eligible case needs three or more complete pairs, one call against three, and a strictly lower candidate median input. Seconds are advisory. The p90 uses nearest rank. Missing adjudication, measurements or controls cannot support a pilot. A pilot verdict only supports proposing a separate change.

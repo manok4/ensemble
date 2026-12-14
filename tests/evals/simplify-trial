@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Prepare and record one manual simplifier arm. Never launch a model."""
+import argparse
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+from simplify_lib import (CONTRACT, DIMENSIONS, ELIGIBLE, HERE, SKILL, cases, digest,
+                          encode, finding, materialize, parse, prompts, require, save, tree)
+
+
+def focused():
+    return os.getenv("ENSEMBLE_EVAL_FOCUSED_TESTING", "") not in ("", "0")
+
+
+def agent():
+    source = SKILL.parent / "agents/code-simplifier.md"
+    return digest(Path(os.environ.get("ENSEMBLE_SIMPLIFY_AGENT", source)).read_bytes())
+
+
+def prepare(args, batch):
+    require(not focused(), "disable EN40 first")
+    require(args.repeat > 0, "positive repeat required")
+    item = cases()[args.case]
+    folder = batch / args.case / str(args.repeat) / args.arm
+    folder.mkdir(parents=True, exist_ok=False)
+    checkout = folder / "checkout"
+    checkout.mkdir()
+    route, patch = materialize(item, checkout)
+    if route != ELIGIBLE:
+        save(folder / "route.json", dict(case=args.case, route=route, calls=0,
+             reason="no substantive code" if route == "skip" else "outside quick ungated branch scope"))
+    else:
+        arms = prompts(patch)
+        for i, text in enumerate(arms[args.arm]):
+            (folder / f"{i}.prompt").write_text(text)
+        (folder / "diff.patch").write_bytes(patch)
+        save(folder / "prepared.json", dict(case=args.case, arm=args.arm, repeat=args.repeat,
+             en40=False, patch_sha256=digest(patch), before_tree=tree(checkout),
+             agent_sha256=agent(), control_sha256=digest(encode(arms["control"])),
+             candidate_sha256=digest(encode(arms["candidate"])),
+             contract_sha256=digest(CONTRACT.encode())))
+    print(folder)
+
+
+def merge(responses, arm):
+    findings = {}
+    for number, text in enumerate(responses):
+        require(isinstance(text, str), "raw JSON strings required")
+        result = parse(text)
+        assigned = {DIMENSIONS[number]} if arm == "control" else set(DIMENSIONS)
+        require(isinstance(result, dict) and set(result) == assigned, "wrong dimensions")
+        for rows in result.values():
+            require(isinstance(rows, list), "missing findings array")
+            for row in rows:
+                finding(row)
+                require(set(row) == {"path","first","last","remedy"}, "wrong finding keys")
+        findings.update(result)
+    return findings
+
+
+def record(args, batch):
+    folder = args.folder.resolve()
+    row = parse((folder / "prepared.json").read_bytes())
+    arm = row["arm"]
+    require(folder == batch / row["case"] / str(row["repeat"]) / arm, "wrong trial directory")
+    target = folder / "result.json"
+    require(not target.exists(), "already recorded")
+    row.update(status="dispatch_failed", calls=0, findings={}, seconds=args.seconds,
+               input_tokens=args.input_tokens, host=None, model=None, effort=None)
+    try:
+        raw = args.response.read_bytes()
+        report = parse(raw)
+        for key in ("host", "model", "effort"):
+            require(isinstance(report[key], str) and report[key].strip(), "missing setting")
+            row[key] = report[key]
+        calls = report["calls"]
+        require(type(calls) is int and calls >= 0, "invalid call count")
+        row["calls"] = calls
+        require(calls == (3 if arm == "control" else 1) and
+                isinstance(report["responses"], list) and len(report["responses"]) == calls,
+                "incomplete dispatch")
+        row["status"] = "missing_dimension"
+        row["findings"] = merge(report["responses"], arm)
+        row["status"] = "ok"
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        print(f"simplify-trial: {exc}", file=sys.stderr)
+
+    try:
+        row["en40"] = focused()
+        patch = (folder / "diff.patch").read_bytes()
+        arms = prompts(patch)
+        actual = [p.read_text() for p in sorted(folder.glob("*.prompt"))]
+        if (row["en40"] or row["agent_sha256"] != agent() or
+                row["patch_sha256"] != digest(patch) or actual != arms[arm] or
+                any(row[a+"_sha256"] != digest(encode(v)) for a, v in arms.items())):
+            row["status"] = "guard_violation"
+    except (OSError, ValueError):
+        row["status"] = "guard_violation"
+    try:
+        if tree(folder / "checkout") != row["before_tree"]:
+            row["status"] = "write_detected"
+    except (OSError, ValueError):
+        row["status"] = "write_detected"
+    save(target, row)
+    print(target)
+    return int(row["status"] != "ok")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(required=True)
+    start = sub.add_parser("prepare")
+    start.add_argument("case", choices=cases())
+    start.add_argument("arm", choices=("control", "candidate"))
+    start.add_argument("repeat", type=int)
+    start.set_defaults(run=prepare)
+    end = sub.add_parser("record")
+    end.add_argument("folder", type=Path)
+    end.add_argument("response", type=Path)
+    end.add_argument("--seconds", required=True, type=float)
+    end.add_argument("--input-tokens", required=True, type=lambda v: None if v == "null" else int(v))
+    end.set_defaults(run=record)
+    args = parser.parse_args()
+    if args.run == record:
+        require(math.isfinite(args.seconds) and args.seconds >= 0
+                and (args.input_tokens is None or args.input_tokens > 0), "invalid measurement")
+    name = os.getenv("ENSEMBLE_SIMPLIFY_BATCH", "simplify")
+    require(re.fullmatch(r"[\w-]+", name), "invalid batch")
+    batch = HERE / "results" / name
+    require(batch.resolve() == batch, "unsafe output directory")
+    return args.run(args, batch)
+
+
+try:
+    sys.exit(main())
+except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+    sys.exit(f"simplify-trial: {exc}")
