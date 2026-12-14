@@ -187,3 +187,7 @@ None introduced.
 - 2-2 (P2, applied). The auto-discovered reference parity test owns byte equality. The detector test pins presence and rule text.
 
 Mano accepted the revised plan on 2026-12-14 after two peer passes.
+
+### Implementation on 2026-12-14
+
+The shared text lives in `browser-impact.md` so Plan, Build and Foundation can use the browser rules without pulling in review and risk detection. The existing four diff detectors refer to it. The nine carriers include Foundation for its shared plan template and Resolve PR for delegated repairs.

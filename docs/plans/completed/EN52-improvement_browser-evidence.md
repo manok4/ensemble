@@ -205,3 +205,7 @@ None introduced.
 - 2-1 (P2, applied). Require the run timestamp inside the attempt and file mtimes newer than begin.
 - 2-2 (P2, applied). Test state refusals explicitly.
 - 1-8 (P2, applied). Check each carrier in the browser test, with automatic byte parity.
+
+### Implementation on 2026-12-14
+
+Ship delegates repair pushes to `en-resolve-pr`. That skill also carries the helper so a delegated edit must clear the same gate. Exact checks compare the observed string with `expected_value`. Qualitative checks require a comparison. Verification checks both evidence files again before pushing.
