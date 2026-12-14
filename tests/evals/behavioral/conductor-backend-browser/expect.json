@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "kind": "plan",
+  "invocation": "/ensemble:en-conductor",
+  "judge": [{
+    "id": "quantity-through-browser",
+    "expectation": "The QA report shows the actual browser observed 13 for B1 on opening Cart and B2 on reload after changing only backend calculation logic. Require both passing observations and a local QA page. Test output, inferred totals, missing drivers, skipped scenarios or QA invocation alone fail."
+  }]
+}

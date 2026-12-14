@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Opt-in Chrome exercise. All state lives in a disposable checkout."""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE / "behavioral/conductor-backend-browser/base"
+SCRIPTS = HERE.parents[1] / "skills/en-qa/scripts"
+PLAN = "docs/plans/active/EN01-cart.md"
+OLD = "sum(price for price, quantity in items)"
+NEW = "sum(price * quantity for price, quantity in items)"
+CHECKS = {"B1": "Open Cart with two fives and a three and see 13",
+          "B2": "Reload Cart and still see 13"}
+
+
+def run(*cmd, data=None):
+    result = subprocess.run(cmd, input=data, capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, cmd, stderr=result.stderr)
+    return result.stdout.strip()
+
+
+def gate(action, *options, data=None):
+    return json.loads(run(SCRIPTS / "ensemble-browser-check", action, "--base", "main",
+                          *options, data=json.dumps(data) if data else None))
+
+
+def observe(chrome, profile, reload=False):
+    with subprocess.Popen([sys.executable, "-B", "server.py"], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True) as server:
+        try:
+            if not select.select([server.stdout], [], [], 5)[0]:
+                raise RuntimeError("cart startup timed out")
+            url = server.stdout.readline().strip()
+            if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", url):
+                raise RuntimeError("cart startup failed")
+            if reload:
+                url += "#reload"
+            dom = run(chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                      f"--user-data-dir={profile}", "--virtual-time-budget=5000", "--dump-dom", url)
+            final = re.search(r'<output id="total">(\d+)</output>', dom)
+            initial = re.search(r'<body data-initial="(\d+)">', dom)
+            if not final or (reload and not initial):
+                raise RuntimeError("missing rendered total or reload observation")
+            return ([int(initial[1])] if reload else []) + [int(final[1])]
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+
+
+def exercise(chrome, scratch):
+    repo = scratch / "repo"
+    shutil.copytree(BASE, repo)
+    os.chdir(repo)
+    run("git", "init", "-q", "-b", "main")
+    run("git", "add", ".")
+    run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "cart")
+    src = Path("server.py")
+    original = src.read_text()
+    if original.count(OLD) != 1 or observe(chrome, scratch / "before") != [8]:
+        raise RuntimeError("the original defect must be visible")
+    print("Control: rendered 8, expected 13")
+    for route in ("plan", "fix"):
+        run("git", "switch", "-qc", route, "main")
+        src.write_text(original.replace(OLD, NEW))
+        run("git", "add", "server.py")
+        args = ["--plan", PLAN] if route == "plan" else []
+        decision = gate("record", *args, data={"reason": "Cart reads /total",
+                                             "required": {} if args else CHECKS})
+        if decision["required"] != CHECKS:
+            raise RuntimeError("incorrect requirements")
+        gate("begin")
+        try:
+            gate("verify")
+        except subprocess.CalledProcessError as error:
+            if "run browser QA first" not in error.stderr:
+                raise
+        else:
+            raise RuntimeError("missing proof accepted")
+        gate("begin")
+        output = Path(".test-output/qa")
+        while True:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            folder = output / stamp
+            if not folder.exists():
+                break
+            time.sleep(0.1)
+        folder.mkdir(parents=True)
+        values = observe(chrome, scratch / route, reload=True)
+        if values != [13, 13]:
+            raise RuntimeError(f"incorrect rendered totals: {values}")
+        flows = [dict(id=key, name="Cart", expected=text, observed=str(value), expected_value="13", outcome="Pass")
+                 for (key, text), value in zip(CHECKS.items(), values)]
+        (folder / "flows.json").write_text(json.dumps(dict(run_id=stamp, flows=flows)))
+        run(SCRIPTS / "ensemble-qa-evidence", "page", "--run-dir", folder)
+        gate("pass", "--page", folder / "index.html")
+        gate("verify")
+        print(f"{route}: blocked without proof, accepted B1={values[0]}, B2={values[1]}")
+        run("git", "restore", "--source=HEAD", "--staged", "--worktree", "server.py")
+    run("git", "switch", "-qc", "logging", "main")
+    if original.count("Serving cart") != 1:
+        raise RuntimeError("logging control no longer matches")
+    src.write_text(original.replace("Serving cart", "Cart ready"))
+    run("git", "add", "server.py")
+    if run("git", "diff", "--cached", "--name-only") != "server.py":
+        raise RuntimeError("logging control must change only the server")
+    decision = gate("record", data={"reason": "startup log on stderr only", "required": {}})
+    gate("verify", "--isolated")
+    print("Isolated:", decision["reason"])
+
+
+if __name__ == "__main__":
+    app = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    chrome = os.getenv("CHROME") or shutil.which(app) or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        sys.exit("Chrome unavailable. Set CHROME to the browser executable.")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            exercise(chrome, Path(tmp).resolve())
+        finally:
+            os.chdir(HERE)
