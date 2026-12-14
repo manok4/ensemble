@@ -24,7 +24,8 @@ def confirmed(args, live):
     original, = [row["node"] for row in prior["review_threads"]
                  if row["node"]["id"] == args.expected]
     seen = {c["id"] for c in original["comments"]["nodes"]}
-    body = args.body.read_bytes().decode()
+    # Match reply-to-pr-thread's BODY=$(cat) without trimming other whitespace.
+    body = args.body.read_bytes().decode().rstrip("\n")
     matches = [c for c in live["comments"]["nodes"]
                if c["id"] and c["id"] not in seen and c["author"]["login"] == args.author
                and c["body"] == body]

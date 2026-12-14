@@ -80,7 +80,7 @@ def exercise(control):
         visible += refresh(feedback,post,pushed,pushed,after_push=True)
         visible += refresh(post,call("gh","target"),pushed,pushed,target="T")
         counts["targets"] += 1
-    call(scripts/"reply-to-pr-thread","T",data=reply["body"].encode())
+    call(scripts/"reply-to-pr-thread","T",data=reply["body"].encode()+b"\n\n")
     answered = copy.deepcopy(thread)
     answered["comments"]["nodes"].append(reply)
     write_fixture(answered)
@@ -185,14 +185,14 @@ else:
     next_item["pr_author_replies"].append(dict(reply,id="unexpected"))
     refresh(raw(batch),raw(next_item),target="P2",ok=False)
     confirm = scripts/"ensemble-feedback-confirm"
-    def reconcile(kind, live, ok=True):
+    def reconcile(kind, live, ok=True, suffix=b""):
         args = [confirm,kind]
         if kind=="push":
             args.append(pushed)
         else:
             args.append("T")
         if kind=="reply":
-            Path("body").write_bytes(reply["body"].encode())
+            Path("body").write_bytes(reply["body"].encode()+suffix)
             args.extend(["--author","user","--body","body","--prior","before"])
         response = call(*args,data=raw(live),ok=ok)
         assert response == (b"confirmed\n" if ok else b"")
@@ -202,6 +202,10 @@ else:
     reconcile("push",sha,False)
     answered = dict(thread,comments=dict(nodes=[comment,reply]))
     reconcile("reply",answered)
+    # The sender trace above shows that Bash strips only trailing line feeds.
+    reconcile("reply",answered,suffix=b"\n")
+    reconcile("reply",answered,suffix=b"\n\n")
+    reconcile("reply",answered,False,suffix=b" \n")
     reconcile("reply",dict(answered,id="another"),False)
     reconcile("reply",thread,False)
     reconcile("reply",dict(thread,comments=dict(nodes=[comment,dict(reply,author={"login":"other"})])),False)
