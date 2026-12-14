@@ -12,7 +12,7 @@ total_entries: 47
 
 ## Active
 
-- [`EN48-improvement_application-trial.md`](../plans/active/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (in_progress)
+_(none)_
 
 ## Completed
 
@@ -62,3 +62,4 @@ total_entries: 47
 - [`EN45-improvement_benchmark-reliability.md`](../plans/completed/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (shipped 2026-12-14)
 - [`EN46-improvement_small-fix.md`](../plans/completed/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (shipped 2026-12-14)
 - [`EN47-improvement_conductor-browser.md`](../plans/completed/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (shipped 2026-12-14)
+- [`EN48-improvement_application-trial.md`](../plans/completed/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (shipped 2026-12-14)
