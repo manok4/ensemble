@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 46
+total_entries: 47
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 46
 
 ## Active
 
-_(none)_
+- [`EN48-improvement_application-trial.md`](../plans/active/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (open)
 
 ## Completed
 
