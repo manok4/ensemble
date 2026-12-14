@@ -36,11 +36,11 @@ rm -f "$(git rev-parse --git-dir)/ensemble/receipt.json"
 ## 1. Ask whether another layer already proved this exact tree
 
 ```bash
-bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --json
+bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --project-checks --json
 ```
 
 On `check-not-recorded` alone, ask once more with
-`--requires lint,typecheck,targeted_tests`. Two questions are not partial
+`--requires lint,typecheck,targeted_tests --project-checks`. Two questions are not partial
 credit: each names a complete set, and the second is exactly the set this check
 would run itself, so a receipt `/en-ship --preflight` or an earlier `/en-review`
 wrote against the identical tree is the same evidence.
@@ -58,7 +58,7 @@ verification-receipt reference and is not repeated here.
 
 ## 2. Run
 
-- The project's `lint` command from `AGENTS.md`.
+- The project's `lint` command from `AGENTS.md`, if configured.
 - Its `typecheck` command, if applicable.
 - Tests: the set `ensemble-test-select` resolves against the review's base,
   the same helper `/en-build` and `/en-ship` call, so `{base}` and `{files}` in
@@ -93,7 +93,8 @@ branch's tests in the simplify pass, again here, and again at 10.4 (D131).
   leave it and `review_fixes:` reflects what actually stands.
 - **Failure with nothing applied.** The fault is pre-existing. Surface it as a
   P1 finding at the failing test's location and write no receipt.
-- **Success on the bare branch diff.** Write a receipt for what this run proved:
+- **Success on the bare branch diff.** Write a receipt for what this run proved.
+  In the example below, omit each unset or skipped check.
 
   ```bash
   bash "$SKILL_DIR/scripts/ensemble-verification-receipt" write --check lint=passed --check typecheck=passed --check targeted_tests=passed --base origin/<base> --by en-review

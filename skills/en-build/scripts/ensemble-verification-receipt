@@ -23,7 +23,7 @@
 # Usage:
 #   ensemble-verification-receipt write --check <name>=passed [--check ...]
 #                                       [--base <ref>] [--dep <path>]... [--by <who>]
-#   ensemble-verification-receipt verify [--requires <a,b>] [--since <sha>] [--ttl <minutes>] [--json]
+#   ensemble-verification-receipt verify [--requires <a,b>] [--project-checks] [--since <sha>] [--ttl <minutes>] [--json]
 #   For immediate QA only, add --qa-run ID --base origin/<default> to write and verify.
 #   ensemble-verification-receipt red --test <path> --since <sha> -- <cmd...>
 #   ensemble-verification-receipt show [--json]
@@ -214,7 +214,10 @@ def project_checks():
     # Accept the project-shape bullets only. Never execute a project command here.
     path = Path(root) / "AGENTS.md"
     require(path.is_file() and not path.is_symlink())
-    lines = path.read_text(encoding="utf-8").splitlines()
+    raw = path.read_bytes()
+    if operation == "preflight":
+        require(raw == git("show", ":AGENTS.md"))
+    lines = raw.decode("utf-8").splitlines()
     def command(label):
         prefix = "- **" + label + ":**"
         matches = [line[len(prefix):].strip() for line in lines if line.startswith(prefix)]
@@ -223,10 +226,13 @@ def project_checks():
         require(field and field[1].strip())
         return field[1].strip()
 
-    needed = {"full_suite"}
+    needed = set()
     for label in ("Lint", "Typecheck"):
         if command(label) != "<unset>":
             needed.add(label.lower())
+    if operation == "preflight":
+        return needed
+    needed.add("full_suite")
     tests = command("Test").split("&&")
     for item in tests:
         item = item.strip()
@@ -244,6 +250,9 @@ def project_checks():
     return needed
 
 try:
+    if operation == "preflight":
+        print(",".join(sorted(project_checks()) + [supplied]))
+        sys.exit(0)
     if operation == "write":
         keys = [check.split("=", 1)[0] for check in supplied.split()]
     else:
@@ -539,11 +548,12 @@ PY
 
 # --- verify ------------------------------------------------------------------
 cmd_verify() {
-  requires=""; ttl="$TTL_DEFAULT_MINUTES"; as_json=0; since=""; qa_run=""; expected_base=""; qa=""
+  project_checks=0; requires=""; ttl="$TTL_DEFAULT_MINUTES"; as_json=0; since=""; qa_run=""; expected_base=""; qa=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --qa-run) [ -z "$qa_run" ] && [ -n "${2:-}" ] || die "--qa-run needs one ID"; qa_run="$2"; shift 2 ;;
       --base) [ $# -ge 2 ] || die "--base needs a ref"; expected_base="$2"; shift 2 ;;
+      --project-checks) project_checks=1; shift ;;
       --requires) [ $# -ge 2 ] || die "--requires needs a list"; requires="$2"; shift 2 ;;
       --since)    [ $# -ge 2 ] || die "--since needs a sha";     since="$2";    shift 2 ;;
       --ttl)      [ $# -ge 2 ] || die "--ttl needs minutes";     ttl="$2";      shift 2 ;;
@@ -553,6 +563,16 @@ cmd_verify() {
   done
 
   [ -z "$expected_base" ] || [ -n "$qa_run" ] || die "--base requires --qa-run"
+  # Ordinary Review and Ship only. A failed map read leaves all checks required.
+  if [ "$project_checks" -eq 1 ]; then
+    case "$qa_run:$since:$requires" in
+      ::lint,typecheck,full_suite|::lint,typecheck,targeted_tests)
+        if resolved=$(qa_snapshot "" "" preflight "${requires##*,}") && [ -n "$resolved" ]; then
+          requires=$resolved
+        fi ;;
+      *) die "--project-checks requires an ordinary full or targeted preflight" ;;
+    esac
+  fi
   red_reason=""
   case ",$(printf '%s' "$requires" | tr ' ' ','),"  in
     *,red_test,*)

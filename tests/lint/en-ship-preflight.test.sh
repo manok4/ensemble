@@ -127,7 +127,8 @@ done
 # --- receipt consumption (EN15 U3) -------------------------------------------
 # The unit that can skip verification. A wrong rule here ships untested code, so
 # these clauses are about what en-ship must REFUSE to do, not what it may do.
-has "$S" 'verify --requires lint,typecheck,full_suite' "preflight asks the receipt what it covers"
+has "$S" 'omit each unset' "the example never records checks that did not run"
+has "$S" 'verify --requires lint,typecheck,full_suite --project-checks' "preflight asks the receipt what it covers"
 has "$S" "surface the refusal reason verbatim" "a refusal is reported, never silent"
 has "$S" "There is no partial credit" "an invalid receipt means run everything"
 has "$S" "The secret scan and \`git diff --check\` always run" \
