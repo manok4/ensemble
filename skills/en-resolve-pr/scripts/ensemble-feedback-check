@@ -65,6 +65,8 @@ def main():
                 check(type(node["isOutdated"]) is bool)
                 for key in ("isOutdated", "line", "startLine", "originalLine", "originalStartLine"):
                     node.pop(key, None)
+            for row in response["cross_invocation"]["resolved_threads"]:
+                row.pop("line")
     if args.target:
         own = json.loads(args.own_reply.read_bytes()) if args.own_reply else None
         check(not args.own_reply or isinstance(own, dict))

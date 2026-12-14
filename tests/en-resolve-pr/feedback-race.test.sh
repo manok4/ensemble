@@ -157,6 +157,23 @@ else:
     refresh(feedback,raw(remapped),pushed,pushed,after_push=True)
     refresh(feedback,raw(changed),pushed,pushed,after_push=True,ok=False)
     refresh(raw(remapped),raw(remapped["review_threads"][0]["node"]),pushed,pushed,target="T")
+    history = json.loads(feedback)
+    resolved = dict(thread_id="R", path="src/app.py", line=7,
+                    first_comment_body="Prior finding", last_comment_at=comment["createdAt"])
+    history["cross_invocation"] = dict(signal=True, resolved_threads=[resolved])
+    remapped_history = copy.deepcopy(history)
+    remapped_history["cross_invocation"]["resolved_threads"][0]["line"] = 9
+    refresh(raw(history),raw(remapped_history),ok=False)
+    refresh(raw(history),raw(remapped_history),pushed,pushed,after_push=True)
+    for key,value in (("thread_id","R2"), ("path","src/other.py"),
+                      ("first_comment_body","Edited"), ("last_comment_at","2026-12-14T00:00:00Z")):
+        changed_history = copy.deepcopy(remapped_history)
+        changed_history["cross_invocation"]["resolved_threads"][0][key] = value
+        refresh(raw(history),raw(changed_history),pushed,pushed,after_push=True,ok=False)
+    reopened = copy.deepcopy(remapped_history)
+    reopened["cross_invocation"] = dict(signal=False, resolved_threads=[])
+    reopened["review_threads"].append(dict(node=dict(thread,id="R",line=9)))
+    refresh(raw(history),raw(reopened),pushed,pushed,after_push=True,ok=False)
     batch = json.loads(feedback)
     one,two = dict(comment,id="P1"),dict(comment,id="P2")
     batch["pr_comments"] = [one,two]
