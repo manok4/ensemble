@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 TEST_NAME="private PR feedback"
 unset PYTHONOPTIMIZE
 if python3 - <<'PY'
-import copy, hashlib, json, os, re, subprocess, tempfile, time
+import copy, hashlib, json, os, re, subprocess, tempfile
 from pathlib import Path
 
 script = Path("skills/en-ship/scripts/ensemble-feedback-snapshot").absolute()
@@ -61,6 +61,78 @@ with tempfile.TemporaryDirectory() as tmp:
     root.chmod(0o700)
     run("drop",new)
     assert not (root/new).exists()
+    resolver = script.parents[2]/"en-resolve-pr"/"scripts"/script.name
+    assert resolver.read_bytes() == script.read_bytes()
+    script = resolver
+    metrics = script.with_name("ensemble-run-metrics")
+    ledger = subprocess.check_output(["bash",metrics,"start","--skill","en-resolve-pr"],text=True).strip()
+    os.environ["ENSEMBLE_RUN_LEDGER"] = ledger
+    token = save()
+    def compare(*, data=live, args=identity, ok=True, token=token):
+        out = run("compare",token,*args, data=data, ok=ok)
+        if ok:
+            return json.loads(out)
+    assert compare()["pr_comments"] == dict(unchanged=["P"],new=[],removed=[],changed=[])
+    changed = copy.deepcopy(live)
+    changed["review_threads"][0]["node"]["comments"]["nodes"].append(dict(comment,id="Z"))
+    changed["pr_comments"] = [dict(comment,id="N")]
+    changed["review_bodies"][0]["body"] = "edited"
+    changed["pr_author_replies"][0]["body"] = "answer"
+    changed["cross_invocation"]["resolved_threads"][0]["first_comment_body"] = "edited"
+    delta = compare(data=changed)
+    # Visible is an independent allowlist, never inferred from actionability.
+    def view(payload, visible):
+        Path("visible").write_text(json.dumps(visible))
+        p = subprocess.check_output([script,"present",token,*identity,"--visible","visible"],
+                                    input=json.dumps(payload).encode())
+        return json.loads(p)
+    assert view(live,[]) == live
+    assert view(changed,["T","P","R","H","A"]) == changed
+    shown = view(live,["T"])
+    assert shown["review_threads"] == [dict(id="T",status="unchanged")]
+    assert shown["pr_comments"] == live["pr_comments"]
+    assert not Path("ran").exists()
+    assert delta["review_threads"]["changed"] == ["T"]
+    assert delta["pr_comments"]["new"] == ["N"] and delta["pr_comments"]["removed"] == ["P"]
+    for name in ("review_bodies","pr_author_replies","resolved_threads"):
+        assert len(delta[name]["changed"]) == 1
+    for index, value in ((1,"host"),(3,"another/repo"),(5,"12"),(7,"b"*40)):
+        wrong = identity.copy()
+        wrong[index] = value
+        compare(args=wrong,ok=False)
+    for wrong in ("../"+token, "e"*32, token.upper()):
+        compare(token=wrong,ok=False)
+    path = root/token/"snapshot.json"
+    path.chmod(0o644)
+    compare(ok=False)
+    path.chmod(0o600)
+    target = Path("private")
+    path.rename(target)
+    path.symlink_to(target.absolute())
+    compare(ok=False)
+    path.unlink()
+    target.rename(path)
+    entry = json.loads(path.read_text())
+    for drift in (-301,60):
+        path.write_text(json.dumps(dict(entry,created=entry["created"]+drift)))
+        compare(ok=False)
+        if drift < 0:
+            run("present",token,*identity,"--visible","visible",ok=False)
+    notes = [json.loads(line) for line in Path(ledger).read_text().splitlines()]
+    assert [r["detail"] for r in notes if r.get("message")=="feedback-handoff"] == ["miss","miss","hit","expired"]
+    assert token not in Path(ledger).read_text() and "touch ran" not in Path(ledger).read_text()
+    path.write_text(json.dumps(entry))
+    subprocess.check_call(["git","-c","user.name=Eval","-c","user.email=test@example.invalid",
+                           "-c","commit.gpgSign=false","commit","--allow-empty","-qm","base"])
+    subprocess.check_call(["git","worktree","add","-q","--detach","linked"])
+    os.chdir("linked")
+    compare(ok=False)
+    Path("ids").write_text('["T"]')
+    linked = save()
+    assert compare(token=linked)["review_threads"]["unchanged"] == ["T"]
+    run("drop",linked)
+    os.chdir("..")
+    run("drop",token)
 PY
 then
   pass "save, private modes, safe cleanup and invalid data"
