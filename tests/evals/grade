@@ -460,13 +460,17 @@ def grade_plan(expect_path, repo):
     text = open(os.path.join(repo, rel), encoding="utf-8", errors="replace").read()
     # EVAL_SKIP_LINT=1 is for grade.test.sh's ordering checks, which reuse one
     # clean plan; the lint costs seconds a call and they never read its output.
+    reasons = []
     if os.environ.get("EVAL_SKIP_LINT") == "1":
         p1 = []
     else:
-        _, lint = sh([os.path.join(ROOT, "bin", "ensemble-lint"), "--scope", rel], repo, timeout=300)
+        status, lint = sh([os.path.join(ROOT, "bin", "ensemble-lint"), "--scope", rel], repo, timeout=300)
         p1 = [l for l in lint.splitlines() if l.startswith("[P1]")]
+        reasons.extend("lint P1: " + line for line in p1)
+        # Exit 1 also covers reports with only lower severity findings.
+        if status and not (status == 1 and re.search(r"^\[P[123]\] ", lint, re.M)):
+            reasons.append("lint failed (exit %d)" % status)
     units = plan_units(text)
-    reasons = ["lint P1: " + l for l in p1]
     checks = []
     for c in exp.get("plan_checks") or []:
         why = plan_check_reasons(c, units, text)

@@ -12,7 +12,7 @@ total_entries: 44
 
 ## Active
 
-- [`EN45-improvement_benchmark-reliability.md`](../plans/active/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (open)
+- [`EN45-improvement_benchmark-reliability.md`](../plans/active/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (in_progress)
 
 ## Completed
 

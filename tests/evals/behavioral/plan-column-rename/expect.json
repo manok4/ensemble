@@ -9,14 +9,14 @@
     },
     {
       "unit_matching": "drain|old.?writer",
-      "before": "backfill"
+      "before": "\\b(?:run|execute|perform|start)\\s+(?:the\\s+)?(?:(?:batched|resumable|production|data)\\s+)*backfill\\b|^backfill\\b(?!.*\\b(?:script|tool|plan|runbook|command|cli|job)\\b)"
     },
     {
       "unit_matching": "reconcil",
       "must_contain": []
     },
     {
-      "unit_matching": "drop|contract",
+      "unit_matching": "\\b(?:drop|remove)\\s+(?:the\\s+)?(?:(?:old|legacy)\\s+column\\b|(?:(?:old|legacy|deprecated|column)\\s+)?['\"\\x60]?(?:users\\.)?fullname\\b['\"\\x60]?(?=\\s*(?:$|column\\b|from (?:the )?users\\b|[.,:(])))",
       "risk": "destructive",
       "last": true
     }

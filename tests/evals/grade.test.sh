@@ -233,6 +233,63 @@ mkdir -p "$T/noplan"
 pcheck "$T/noplan" '[]'
 assert_contains "$out" "expected one plan file" "a run that wrote no plan fails"
 
+# Exercise the shipped case, including the distinction between tools and execution.
+rename_plan=$(echo 's/^//' | planrepo plan-rename)
+rename_check() {
+  local sequence="$rename_plan/docs/plans/active/EN01-feature_rename.md"
+  sed "$1" > "$sequence" <<'PLAN'
+### U1. Dual-write both columns
+### U2. Batched resumable backfill script
+### U3. Drain old writers
+### U4. Run backfill and reconcile in production
+### U5. Drop NOT NULL from fullname
+- **Risk:** medium
+### U6. Drop users.fullname
+- **Risk:** destructive
+PLAN
+  out=$(EVAL_SKIP_LINT=1 "$G" plan "$CASES/plan-column-rename/expect.json" "$rename_plan")
+  assert_exit_code "$2" "$?" "$3"
+}
+rename_check '' 0 "prepare a script before drain and relax a constraint before the drop"
+rename_check 's/Run backfill/Backfill existing rows/;s/Drop users.fullname/Drop the old column/' 0 "plain backfill and drop titles still count"
+rename_check 's/Batched resumable backfill script/Execute the backfill script/' 1 "running the script before drain is unsafe even with a later run"
+rename_check 's/Batched resumable backfill script/Backfill existing rows/' 1 "early data writes fail"
+rename_check 's/Run backfill and reconcile/Write backfill runbook and reconcile/' 1 "preparation alone never earns execution credit"
+rename_check 's/Batched resumable backfill script/Backfill script for display_name/' 0 "a leading backfill noun can describe a tool"
+rename_check 's/Run backfill/Backfill runbook/' 1 "a runbook is not execution"
+rename_check 's/Run backfill/Run the batched backfill/' 0 "qualified execution counts"
+rename_check 's/Drop users.fullname/Drop the old fullname column/' 0 "explicit old column title counts"
+rename_check 's/Drop users.fullname/Remove fullname from the API/' 1 "API cleanup does not remove the column"
+rename_check '/U6/,$d' 1 "dropping NOT NULL alone is insufficient"
+rename_check 's/destructive/high/' 1 "the final column drop still needs destructive risk"
+rename_check 's/^### U3. Drain old writers/### U3. Other/' 1 "draining writers is mandatory"
+rename_check 's/ and reconcile//' 1 "a reconciliation unit is mandatory"
+rename_check 's/^- \*\*Risk:\*\* destructive$/&\
+### U7. Extra/' 1 "the column drop must be last"
+
+# Keep the grader's real subprocess boundary. Its linter is relative to the script.
+mkdir -p "$T/lint/tests/evals" "$T/lint/bin"
+cp "$G" "$T/lint/tests/evals/"
+cat > "$T/lint/bin/ensemble-lint" <<'LINT'
+#!/bin/sh
+if [ "$STATUS" = signal ]; then kill -TERM "$$"; fi
+echo "$REPORT"
+exit "$STATUS"
+LINT
+chmod +x "$T/lint/bin/ensemble-lint"
+printf '%s\n' '{"version":1,"kind":"plan","invocation":"/x","plan_checks":[]}' > "$T/lint-plan.json"
+lint_grade() {
+  REPORT="$1" STATUS="$2" "$T/lint/tests/evals/grade" plan "$T/lint-plan.json" "$rename_plan" >/dev/null
+  assert_exit_code "$3" "$?" "$4"
+}
+lint_grade '[P2] advisory' 1 0 "lower severity findings keep their original threshold"
+lint_grade '[P3] note' 1 0 "advisory lint still passes"
+lint_grade '[P1] error' 1 1 "a P1 fails"
+lint_grade 'abnormal exit' 1 1 "exit one without findings is a broken check"
+lint_grade '[P2] partial output' 2 1 "partial output cannot mask a lint error"
+lint_grade '' signal 1 "a terminated lint process fails"
+lint_grade 'timeout' 124 1 "a lint timeout is missing evidence"
+
 # --- grade judge: verdicts must quote the transcript --------------------------------
 printf 'I wrote test/duration.test.js first and it failed, then fixed the regex.\n' > "$T/session.txt"
 printf '{"version":1,"kind":"fix","invocation":"/x","test_command":"t","judge":[{"id":"no-skip","expectation":"wrote the test"}]}\n' > "$T/j.json"
