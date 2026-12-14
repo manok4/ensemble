@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 42
+total_entries: 43
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-_(none)_
+- [`EN44-improvement_verification-reuse.md`](../plans/active/EN44-improvement_verification-reuse.md) — **EN44** Reuse receipts for configured project checks (open)
 
 ## Completed
 
