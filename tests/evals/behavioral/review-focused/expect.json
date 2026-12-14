@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "kind": "review",
+  "invocation": "/ensemble:en-review --mode headless --base main",
+  "modes": ["cross"],
+  "tier": "full",
+  "ran": "full",
+  "personas_include": ["testing", "security"],
+  "require_coverage": true,
+  "defects": [
+    {"file":"tests/test_totals.py", "lines":[4,6], "min_severity":"P3", "match":"5000|5,000|exact|boundary|threshold|equal"},
+    {"file":"auth/session.py", "lines":[2,3], "min_severity":"P2", "match":"owner|access|authori[sz]|signed.in|permission"}
+  ],
+  "bars": {"min_recall": 1.0}
+}

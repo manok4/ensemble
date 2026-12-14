@@ -382,4 +382,31 @@ mkdir -p "$T/badcase/change" && cp "$T/bad.json" "$T/badcase/expect.json" && ech
 out=$("$G" validate "$T/badcase"); rc=$?
 assert_exit_code 2 "$rc" "ship: a branch other than feature or main is invalid"
 
+# Full review must find both seeds and account for all three files.
+focused="$CASES/review-focused/expect.json"
+jq '.require_coverage = 0' "$focused" > "$T/badcase/expect.json"
+"$G" validate "$T/badcase" >/dev/null
+assert_exit_code 2 "$?" "coverage request must be boolean"
+cat > "$T/envelope.json" <<'EOF'
+{"verdict":"revise","review_tier":{"required":"full","ran":"full"},"personas":["testing","security"],
+ "findings":[{"location":"tests/test_totals.py:4","title":"Missing test for the exact threshold","severity":"P2"},
+             {"location":"auth/session.py:3","title":"Incorrect owner check","severity":"P1"}]}
+EOF
+printf '%s\n' '{"reviewed_paths":["tests/test_totals.py","src/totals.py","auth/session.py"],"unread_paths":[]}' > "$T/output.txt"
+"$G" review "$focused" "$T/envelope.json" >/dev/null
+assert_exit_code 0 "$?" "both seeds with full coverage pass"
+for index in 0 1; do
+  jq "del(.findings[$index])" "$T/envelope.json" > "$T/partial.json"
+  "$G" review "$focused" "$T/partial.json" >/dev/null
+  assert_exit_code 1 "$?" "missing focused seed $index fails"
+done
+for unread in '[]' '["auth/session.py"]'; do
+  printf '{"reviewed_paths":["tests/test_totals.py","src/totals.py"],"unread_paths":%s}\n' "$unread" > "$T/output.txt"
+  out=$("$G" review "$focused" "$T/envelope.json"); rc=$?
+  assert_exit_code 1 "$rc" "missing file fails even with disclosure $unread"
+  assert_eq 1 "$(field "$out" 'd["unread_files"]')" "count one unread file"
+done
+rm -f "$T/output.txt"
+"$G" review "$focused" "$T/envelope.json" >/dev/null
+assert_exit_code 1 "$?" "absence of coverage evidence fails"
 report
