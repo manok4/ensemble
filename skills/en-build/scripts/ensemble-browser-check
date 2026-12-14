@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Keep JSON stdin on fd 3 while Python reads this bundled program.
+exec python3 -I - "$@" 3<&0 <<'PYTHON'
+"""Worktree-local browser requirements. Run from the repository root."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate JSON key")
+    return obj
+
+
+def load(text):
+    obj = json.loads(text, object_pairs_hook=unique)
+    require(isinstance(obj, dict), "expected a JSON object")
+    return obj
+
+
+def nonblank(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate(data):
+    require(nonblank(data.get("reason")), "explain the consumer trace")
+    checks = data.get("required")
+    require(isinstance(checks, dict), "missing required map")
+    for key, expectation in checks.items():
+        require(re.fullmatch(r"B[1-9][0-9]*", key) and nonblank(expectation),
+                "expected B number and result")
+
+
+def merge(target, additions):
+    for key, value in additions.items():
+        require(target.setdefault(key, value) == value, f"conflicting scenario {key}")
+
+
+def markers(plan):
+    if plan is None:
+        return {}
+    path = Path(plan)
+    require(not path.is_absolute() and ".." not in path.parts, "use a repo-relative plan")
+    result = {}
+    unit = None
+    approach = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            unit = line if re.match(r"### U[0-9]+\b", line) else None
+            approach = isolated = has_check = False
+        if line.startswith("- **"):
+            approach = line.startswith("- **Approach:**")
+        if not re.match(r"^\s*[-*+]\s+Browser\b", line, re.I):
+            continue
+        match = re.fullmatch(r"  - Browser (B[1-9][0-9]*|none): (.+)", line)
+        require(unit and approach and match and match[2].strip(), "invalid Browser marker")
+        key = match[1]
+        require(not isolated and not (has_check and key == "none"), "mixed Browser markers")
+        if key == "none":
+            isolated = True
+            result[unit] = match[2]
+        else:
+            require(key not in result, f"duplicate scenario {key}")
+            result[key] = match[2]
+            has_check = True
+    return result
+
+
+def snapshot(ref):
+    require(not git("rev-parse", "--show-prefix"), "run at repository root")
+    git("diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "--")
+    return dict(version=1, branch=git("symbolic-ref", "HEAD"),
+                base=git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}"),
+                tree=git("write-tree"))
+
+
+def save(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as out:
+        json.dump(state, out)
+    os.replace(out.name, path)
+
+
+def record(args, scope, old):
+    with os.fdopen(3, encoding="utf-8") as source:
+        data = load(source.read())
+    require(set(data) == {"reason", "required"}, "supply only reason and required")
+    validate(data)
+    plan = args.plan or old.get("plan")
+    require(not old.get("plan") or old["plan"] == plan, "plan changed, reconcile manually")
+    parsed = markers(plan)
+    required = old.get("required", {}).copy()
+    merge(required, {k: v for k, v in parsed.items() if k.startswith("B")})
+    merge(required, data["required"])
+    return dict(scope, plan=plan, markers=parsed, reason=data["reason"], required=required)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="ensemble-browser-check", description=__doc__)
+    parser.add_argument("action", choices=["record", "show"])
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--plan")
+    args = parser.parse_args()
+    scope = snapshot(args.base)
+    name = hashlib.sha256(scope["branch"].encode()).hexdigest() + ".json"
+    path = Path(git("rev-parse", "--git-path", "ensemble/browser")) / name
+    state = {}
+    if path.exists():
+        state = load(path.read_text())
+        validate(state)
+        require(state.get("version") == 1 and state.get("branch") == scope["branch"],
+                "invalid browser record")
+    if args.action == "record":
+        state = record(args, scope, state)
+        save(path, state)
+    else:
+        require(all(state.get(k) == v for k, v in scope.items()), "missing or stale assessment")
+        require(not args.plan or args.plan == state.get("plan"), "wrong plan")
+        require(state["markers"] == markers(state["plan"]), "plan markers changed")
+    print(json.dumps(state))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"browser-check: {error}")
+PYTHON

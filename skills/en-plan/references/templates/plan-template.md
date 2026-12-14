@@ -90,6 +90,8 @@ data_scale: {{DATA_SCALE}}
 
 Each unit has a stable U-ID. Never renumbered after assignment.
 
+Trace proposed effects with `references/browser-impact.md`. Under each Approach use one two-space Browser line per result, numbered uniquely across the plan. For a unit with no browser effect replace the example with `  - Browser none: <consumer and reason>`. Keep the lines inside Approach so the reviewed hash protects them.
+
 ### U1. <Goal title>
 
 - **Goal:** <one-line outcome>
@@ -100,6 +102,7 @@ Each unit has a stable U-ID. Never renumbered after assignment.
   - *Consumes:* <exact names this unit calls from earlier units>
 - **Files:** <repo-relative paths the unit will touch, each marked (create|modify|delete)>
 - **Approach:** <how this unit will be implemented>
+  - Browser B1: <screen, inputs, action and independently expected result>
 - **Risk:** low | medium | high | destructive
 - **Category:** feature | observability | diagnostics | api-additive | migration-additive | migration | backfill | schema-evolution | deletion | drop | removal | other
 - **Reversibility:** trivial | reversible | rollback-required | irreversible
