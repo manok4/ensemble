@@ -32,6 +32,8 @@ tests/evals/run-behavioral all --runs 3
 
 Each case is `behavioral/<case>/` with `prompt.md`, `expect.json`, and `base/` (or `base_from` naming another case's `base/`). A review case also has `change/`, overlaid on a `feature` branch. `tests/evals/grade` documents every field and validates a case before any token is spent.
 
+**Review identity.** Only the isolated root ledger identifies the run. For ledger `en-review-<id>.jsonl`, the runner accepts one fresh report under `/tmp/ensemble/en-review/en-review-<id>/` or the legacy `<id>/`. With no unique match the runner grades inline output only. A directory mentioned in prose cannot establish identity.
+
 **Grading uses facts first.** A review run is matched against the planted defects by finding location: same file, a line inside the defect's range plus or minus 3, and severity at or above the case's minimum. Each finding matches one defect at most.
 - **recall** is matched defects over planted ones. It is `null` for a clean case.
 - **precision** is matching findings over all actionable findings. It is `null` when there are none. Precision is reported but never gates, because an unmatched finding may still be real.

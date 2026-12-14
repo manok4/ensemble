@@ -149,4 +149,10 @@ lifecycle_check "$(fixture en-copied "$copied")"
   && pass "a start line naming another skill is rejected" \
   || fail "a mismatched --skill name should be rejected" "wrong=$LC_WRONG"
 
+# Behavioral evaluation binds Review reports to the isolated metrics run.
+startup=$(grep 'start --skill en-review' "$REPO_ROOT/skills/en-review/SKILL.md")
+assert_contains "$startup" 'en-review-<id>.jsonl' 'Review identifies its own ledger filename'
+assert_contains "$startup" '/tmp/ensemble/en-review/en-review-<id>/' 'Review names its report directory after the ledger'
+assert_contains "$startup" 'mktemp -d /tmp/ensemble/en-review/unlinked.XXXXXXXX' 'without a ledger Review uses a fresh directory'
+
 report

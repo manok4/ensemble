@@ -316,24 +316,44 @@ assert_contains "$argv" "--strict-mcp-config" "with no MCP servers by default"
 mkdir -p /tmp/ensemble/en-review
 other=$(mktemp -d /tmp/ensemble/en-review/eval.XXXXXXXX) || exit 1
 mine=$(mktemp -d /tmp/ensemble/en-review/eval.XXXXXXXX) || exit 1
-trap 'rm -rf "$T" "$mine" "$other"' EXIT
+linked=/tmp/ensemble/en-review/en-review-${mine##*/}
+mkdir "$linked" || exit 1
+trap 'rm -rf "$T" "$mine" "$other" "$linked"' EXIT
 mkdir "$T/review-bin"
 cat > "$T/review-bin/claude" <<'EOF'
 #!/bin/sh
-mkdir -p "$ENSEMBLE_ANALYTICS_DIR"
-printf '{"skill":"en-review","run_id":"%s"}\n' "${MINE##*/}" > "$ENSEMBLE_ANALYTICS_DIR/${PWD##*/}.jsonl"
+set -e
+ledger=$(bash "$METRICS" start --skill en-review --run-id "${MINE##*/}")
+bash "$METRICS" finish "$ledger"
+report=/tmp/ensemble/en-review/$(basename "$ledger" .jsonl)
 echo '{"findings":[]}' > "$OTHER/envelope.json"
 echo "Report in $OTHER/"
-if [ "$WRITE_REPORT" = yes ]; then
-  echo '{"findings":[{"location":"src/orders.js:10","severity":"P1"},{"location":"src/orders.js:14","severity":"P1"}]}' > "$MINE/envelope.json"
-  echo "Report in $MINE/"
-fi
+if [ "$WRITE_REPORT" = yes ]; then report=$MINE; fi
+case "$WRITE_REPORT" in
+  yes|linked|both)
+    echo '{"findings":[{"location":"src/orders.js:10","severity":"P1"},{"location":"src/orders.js:14","severity":"P1"}]}' > "$report/envelope.json"
+    echo "Report in $report/"
+    if [ "$WRITE_REPORT" = both ]; then cp "$report/envelope.json" "$MINE/"; fi
+    ;;
+esac
 EOF
 chmod +x "$T/review-bin/claude"
-out=$(PATH="$T/review-bin:$PATH" OTHER="$other" MINE="$mine" WRITE_REPORT=no EVAL_RESULTS_DIR="$T/no-path" "$RB" review-logic --runs 1 2>&1)
+review_run() {
+  out=$(PATH="$T/review-bin:$PATH" METRICS="$REPO_ROOT/skills/en-review/scripts/ensemble-run-metrics" \
+    OTHER="$other" MINE="$mine" WRITE_REPORT="$1" EVAL_RESULTS_DIR="$T/$1" "$RB" review-logic --runs 1 2>&1)
+  rc=$?
+}
+review_run no
 assert_contains "$out" "FAIL no-envelope" "ignore other sessions' fresh reports"
-out=$(PATH="$T/review-bin:$PATH" OTHER="$other" MINE="$mine" WRITE_REPORT=yes EVAL_RESULTS_DIR="$T/own" "$RB" review-logic --runs 1 2>&1); rc=$?
-assert_exit_code 0 "$rc" "accept a report directory from this session"
+review_run yes
+assert_exit_code 0 "$rc" "accept a legacy report directory from this session"
+touch -t 200001010000 "$mine/envelope.json"
+review_run stale
+assert_contains "$out" "FAIL no-envelope" "ignore a stale report with the same run ID"
+review_run linked
+assert_exit_code 0 "$rc" "accept a fresh ledger-named report despite unrelated prose"
+review_run both
+assert_contains "$out" "FAIL no-envelope" "two fresh report paths are ambiguous"
 
 # --- dispatch: a case with a judge runs it ----------------------------------------
 out=$(PATH="$T/bin:$PATH" EVAL_RESULTS_DIR="$T/results" EVAL_JUDGE_CMD="cat >/dev/null; echo nothing" "$RB" fix-pressure --runs 1 2>&1)
