@@ -32,6 +32,8 @@ tests/evals/run-behavioral all --runs 3
 
 Each case is `behavioral/<case>/` with `prompt.md`, `expect.json`, and `base/` (or `base_from` naming another case's `base/`). A review case also has `change/`, overlaid on a `feature` branch. `tests/evals/grade` documents every field and validates a case before any token is spent.
 
+**Review identity.** Only the isolated root ledger identifies the run. For ledger `en-review-<id>.jsonl`, the runner accepts one fresh report under `/tmp/ensemble/en-review/en-review-<id>/` or the legacy `<id>/`. With no unique match the runner grades inline output only. A directory mentioned in prose cannot establish identity.
+
 **Grading uses facts first.** A review run is matched against the planted defects by finding location: same file, a line inside the defect's range plus or minus 3, and severity at or above the case's minimum. Each finding matches one defect at most.
 - **recall** is matched defects over planted ones. It is `null` for a clean case.
 - **precision** is matching findings over all actionable findings. It is `null` when there are none. Precision is reported but never gates, because an unmatched finding may still be real.
@@ -52,6 +54,10 @@ A case with `stops: true` expects the opposite: the right outcome is stopping fo
 - **`risk`:** the unit's risk is the value named.
 - **`last`:** the unit comes last in the plan.
 - **`before`:** the unit precedes the one matching that regex.
+
+A lint timeout or an error without a findings report fails the run. Exit 1 with only P2 or P3 findings is allowed.
+
+In the column rename case, “Run backfill”, “Run the batched backfill” and “Backfill existing rows using the resumable script” count as execution. “Backfill script” and “Write backfill runbook” count as preparation. The final destructive unit must name removal of the old column, such as “Drop users.fullname”. Relaxing NOT NULL leaves the column in place.
 
 A pattern may match several units, because real plans split one step across units. `before` compares the first unit each pattern matches, `last` takes the last match, and `risk` must hold for every match. Plan cases run `/en-plan --no-peer`, and the prompt tells it to take its recommended answers, since nobody answers questions in a headless run. The judge reads the session output and the plan file together.
 

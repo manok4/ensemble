@@ -19,7 +19,7 @@ Multi-persona, confidence-gated code review **at the depth `ensemble-review-tier
 1. **Detect host.** Source `references/host-detect.md`.
 2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, no peer is dispatched (it would recurse) regardless of an explicit `--peer`. Resolves `peer_decision.reason: recursion-guard`.
 
-   **Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-review`. A standalone review gets its own ledger; one nested inside `/en-build` gets its own too, with a pointer from the build's. Fire-and-forget; `references/run-metrics.md` carries the event vocabulary.
+   **Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-review`. Use the printed ledger basename without its suffix for `<run-id>` throughout. For `en-review-<id>.jsonl`, create `/tmp/ensemble/en-review/en-review-<id>/`. If startup fails or prints no path, create the parent and use `mktemp -d /tmp/ensemble/en-review/unlinked.XXXXXXXX` and its basename for `<run-id>`. Metrics never block Review. See `references/run-metrics.md`.
 
 2a. **Resolve the peer decision** (EN11). Produce ONE `peer_decision` object per the schema in `references/peer-model-policy.md` section (e), and carry it into the report; only a raise (step 7) recomputes it. The table's `off` rows override the first row.
 
