@@ -12,7 +12,7 @@ total_entries: 43
 
 ## Active
 
-- [`EN44-improvement_verification-reuse.md`](../plans/active/EN44-improvement_verification-reuse.md) — **EN44** Reuse receipts for configured project checks (open)
+- [`EN44-improvement_verification-reuse.md`](../plans/active/EN44-improvement_verification-reuse.md) — **EN44** Reuse receipts for configured project checks (in_progress)
 
 ## Completed
 
