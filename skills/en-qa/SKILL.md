@@ -39,7 +39,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 
    **One driver for the whole run.** After the first flow is exercised, do not switch: element references, screenshots, session and auth state do not carry across drivers, and a run that mixes them produces a report where half the evidence describes a session that no longer exists. Falling back is allowed only before the first flow runs.
 6. **Bootstrap the project's test framework if absent.** If the project has no test suite at all and a person is driving, offer to set up the project's preferred framework; the bootstrap is its own commit. This is the project's own suite, installed with consent, and it is not the browser driver: step 5's rule against installing a stack to make this run possible still holds. When a caller drives, record `Skip — no test framework` and continue.
-6a. **Browser-phase detector.** Before running Phase 2, classify the change via `references/diff-signal-detection.md`. Run Phase 2 only when `needs_browser` is `true` (the diff can change what a user sees or does in a browser) **OR** the user passed `--browser`. When `needs_browser` is `false` AND `--browser` was not passed: skip Phase 2 with the one-line note *"Browser QA auto-skipped — no frontend files changed; pass --browser to force."* and proceed to the report. **Fail closed:** if the diff can't be classified (no base ref, detached HEAD), treat as `needs_browser: true` and run Phase 2. `--browser` always forces Phase 2; `--system-only` always skips it (and wins over `--browser`).
+6a. **Browser-phase detector.** Before running Phase 2, classify the change via `references/diff-signal-detection.md`. Run Phase 2 only when `needs_browser` is `true` (the diff can change what a user sees or does in a browser) **OR** the user passed `--browser`. When `needs_browser` is `false` AND `--browser` was not passed: skip Phase 2 with the one-line note *"Browser QA auto-skipped — no browser-visible effect; pass --browser to force."* and proceed to the report. **Fail closed:** if the diff can't be classified (no base ref, detached HEAD), treat as `needs_browser: true` and run Phase 2. `--browser` always forces Phase 2; `--system-only` always skips it (and wins over `--browser`).
 7. **Phase 2 — browser QA of what was implemented.**
 
    **Scope first: map the change to flows.** Take the changed files and attribute each to the flows (foundation §6 F-IDs) it can reach, through routes, components, and the modules those import. **Exercise only those flows.** This is QA of a change, not a release regression sweep: walking twenty flows for a one-route edit spends most of the run re-proving things nobody touched, and buries the finding that matters in a wall of green.
@@ -83,7 +83,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 | `--after-build ID` | Optional immediate handoff from Conductor only |
 | `--url <url>` | Override URL detection |
 | `--system-only` | Skip Phase 2 (browser QA). Wins over `--browser`. |
-| `--browser` | Force Phase 2 even when the detector finds no frontend files changed. |
+| `--browser` | Force Phase 2 even when the detector finds no browser-visible effect. |
 | `--flow <name>` | Run only the named flow; overrides change attribution |
 | `--all-flows` | Exercise the whole §6 catalogue, not just flows the change reaches. The explicit way to ask for a regression sweep. |
 | `--no-fix` | Find bugs, don't fix; output as a list for triage |
@@ -97,7 +97,7 @@ Surface a one-line note in the report: "Browser QA skipped — <reason>." Reason
 - No URL provided and none detected.
 - No usable browser driver (host-native or Playwright MCP), or the driver `--driver` or `qa_driver` forced is missing, or `qa_driver` holds an unknown value.
 - Branch is doc-only (`git diff --name-only` shows only `docs/`).
-- **No frontend files changed** (detector `needs_browser: false`, no `--browser`) — per `references/diff-signal-detection.md`.
+- **No browser-visible effect** (detector `needs_browser: false`, no `--browser`) — per `references/diff-signal-detection.md`.
 - `--system-only` flag.
 
 ## Cross-review

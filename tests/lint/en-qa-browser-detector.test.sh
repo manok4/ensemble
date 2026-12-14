@@ -52,10 +52,10 @@ else
 fi
 
 # --- auto-skip reason listed in skip section ---
-if grep -qiE "[Nn]o frontend files changed" "$EN_QA"; then
-  pass "no-frontend auto-skip reason documented"
+if grep -qiE "[Nn]o browser-visible effect" "$EN_QA"; then
+  pass "no-impact auto-skip reason documented"
 else
-  fail "no-frontend auto-skip reason must be documented"
+  fail "no-impact auto-skip reason must be documented"
 fi
 
 # --- driver policy: en-qa was locked to one stack (2026-09-02) ---------------

@@ -83,4 +83,13 @@ else
   fail "must define needs_browser"
 fi
 
+grep -qF 'references/browser-impact.md' "$REF" && pass "detector uses shared browser assessment" || fail "browser assessment disconnected"
+for skill in plan build fix qa review ship conductor resolve-pr foundation; do
+  carrier="$REPO_ROOT/skills/en-$skill/references/browser-impact.md"
+  [ -s "$carrier" ] && pass "$skill carries the detector" || fail "$skill missing detector"
+done
+for rule in 'calculated values' 'role changes' 'logging' 'unresolved' 'independently expected'; do
+  grep -qF "$rule" "$REPO_ROOT/skills/en-qa/references/browser-impact.md" && pass "browser impact: $rule" || fail "missing browser rule: $rule"
+done
+
 report

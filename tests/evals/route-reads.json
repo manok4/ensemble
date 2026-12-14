@@ -415,6 +415,10 @@
     ]
   },
   "conditional_edges": [
+    {"source": "skills/en-review/references/diff-signal-detection.md", "target": "skills/en-review/references/browser-impact.md", "cases": []},
+    {"source": "skills/en-conductor/references/diff-signal-detection.md", "target": "skills/en-conductor/references/browser-impact.md", "cases": []},
+    {"source": "skills/en-fix/references/diff-signal-detection.md", "target": "skills/en-fix/references/browser-impact.md", "cases": []},
+    {"source": "skills/en-qa/references/diff-signal-detection.md", "target": "skills/en-qa/references/browser-impact.md", "cases": []},
     {"source": "skills/en-conductor/SKILL.md", "target": "skills/en-conductor/references/resume.md", "cases": ["resume", "resumed-fix"]},
     {"source": "skills/en-conductor/SKILL.md", "target": "skills/en-conductor/references/route-linear-issue.md", "cases": []},
     {"source": "skills/en-conductor/SKILL.md", "target": "skills/en-conductor/references/plan-or-fix.md", "cases": ["fresh-plan", "fresh-plan-ui", "fix-success", "clean-reroute", "edited-reroute"]},
