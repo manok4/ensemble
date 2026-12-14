@@ -154,6 +154,22 @@ This experiment runs outside Build. The cases in `simplify-cases.json` are small
 
 Only an explicitly substantive, quick, bare branch with no risk flags, excluded paths, gates or destructive work qualifies. Documentation alone skips dispatch. Mixed patches send only the code. Other cases retain the ordinary route and receive no trial prompts. A fixture that disagrees with its expected route or tier stops preparation. No result from this set alone changes production policy.
 
+### Application comparison
+
+The default `original` suite preserves the EN41 cases. Choose `--suite application` on both prepare and grade for the [application manifest](simplify-application.json). Use a fresh batch per suite. The runner and grader refuse mixed case directories, even for unfinished attempts. Record uses the prepared directory.
+
+The examples adapt duration parsing, cart selection and order handling from `behavioral/` to the existing Python eligibility rules. The clean pagination case tests restraint. Each patch includes the surrounding helpers so the model needs no tools. These are controlled examples, not production patches. For this suite use a fresh empty working directory outside the repository per session, disable all tools and inherited instructions, and send only the prepared prompt with the same simplifier agent instructions. Record the exact settings with the batch. The paired evidence and human grading rules below still apply.
+
+```sh
+export ENSEMBLE_SIMPLIFY_BATCH=application-trial
+export ENSEMBLE_EVAL_FOCUSED_TESTING=0
+tests/evals/simplify-trial prepare app-duration control 1 --suite application
+# After recording all pairs, create the blind packet once.
+batch="tests/evals/results/$ENSEMBLE_SIMPLIFY_BATCH"
+(set -C; tests/evals/grade-simplify "$batch" --suite application --blind > "$batch/blind.json")
+tests/evals/grade-simplify "$batch" --suite application
+```
+
 ### Prepare and record a pair
 
 Use one named batch per frozen setup. Change the example's agent file to the exact installed definition used by the host. The default is the bundled code-simplifier. Run these commands from the repository root.
@@ -166,7 +182,7 @@ export GIT_OPTIONAL_LOCKS=0
 dir=$(tests/evals/simplify-trial prepare reuse control 1)
 ```
 
-Each new arm gets an exclusive directory in the ignored `tests/evals/results/` tree. A `route.json` file ends preparation for excluded cases. Otherwise launch fresh, read-only code-simplifier sessions in the printed directory's `checkout/`. Disable inherited project instructions and restrict reads to that checkout. Record those settings alongside the batch. The results directory is inside the repository, so a fresh session alone cannot guarantee isolation. Keep optional Git locks off so a status read cannot refresh the index and trip the write check. Give each session exactly one numbered prompt. Launch the three control prompts concurrently in reuse, quality, efficiency order. Launch the candidate's single prompt once. Never apply edits. The shared JSON suffix replaces the normal response format for this experiment only.
+Each new arm gets an exclusive directory in the ignored `tests/evals/results/` tree. A `route.json` file ends preparation for excluded cases. For the original suite launch fresh, read-only code-simplifier sessions in the printed directory's `checkout/`. Disable inherited project instructions and restrict reads to that checkout. Record those settings alongside the batch. The results directory is inside the repository, so a fresh session alone cannot guarantee isolation. Keep optional Git locks off so a status read cannot refresh the index and trip the write check. Give each session exactly one numbered prompt. Launch the three control prompts concurrently in reuse, quality, efficiency order. Launch the candidate's single prompt once. Never apply edits. The shared JSON suffix replaces the normal response format for this experiment only.
 
 Record the actual host, model, effort, call count and one **raw JSON string** per call in prompt order in `host.json` outside the checkout. See `fixtures/simplify-trial.json` for response examples. Use the following shape for the operator report.
 

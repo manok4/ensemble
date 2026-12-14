@@ -38,6 +38,19 @@ with tempfile.TemporaryDirectory(dir='results') as batch:
     os.environ["ENSEMBLE_EVAL_FOCUSED_TESTING"] = "0"
     os.environ.pop("ENSEMBLE_SIMPLIFY_AGENT", None)
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+
+    with tempfile.TemporaryDirectory(dir='results') as app:
+        os.environ["ENSEMBLE_SIMPLIFY_BATCH"] = Path(app).name
+        run("prepare","app-cart","control","1",success=False)
+        run("prepare","clean","control","1","--suite","application",success=False)
+        run("prepare","clean","control","1","--suite","other",success=False)
+        for arm, calls in (("control",3), ("candidate",1)):
+            folder=run("prepare","app-cart",arm,"1","--suite","application")
+            assert len(list(folder.glob("*.prompt"))) == calls
+            record(folder, [json.dumps({d:[]}) for d in DIMENSIONS] if calls == 3 else
+                   [json.dumps({d:[] for d in DIMENSIONS})], "ok")
+        run("prepare","reuse","control","2",success=False)
+    os.environ["ENSEMBLE_SIMPLIFY_BATCH"] = Path(batch).name
     for case in ("gated","security","docs"):
         folder = prepare(case, "candidate", 1)
         assert not list(folder.glob("*.prompt")) and (folder/"route.json").is_file()
