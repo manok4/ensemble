@@ -167,6 +167,33 @@ else:
     refresh(raw(batch),raw(next_item),target="P2")
     next_item["pr_author_replies"].append(dict(reply,id="unexpected"))
     refresh(raw(batch),raw(next_item),target="P2",ok=False)
+    confirm = scripts/"ensemble-feedback-confirm"
+    def reconcile(kind, live, ok=True):
+        args = [confirm,kind]
+        if kind=="push":
+            args.append(pushed)
+        else:
+            args.append("T")
+        if kind=="reply":
+            Path("body").write_bytes(reply["body"].encode())
+            args.extend(["--author","user","--body","body","--prior","before"])
+        response = call(*args,data=raw(live),ok=ok)
+        assert response == (b"confirmed\n" if ok else b"")
+    writes = Path("calls").read_bytes()
+    Path("before").write_bytes(feedback)
+    reconcile("push",pushed)
+    reconcile("push",sha,False)
+    answered = dict(thread,comments=dict(nodes=[comment,reply]))
+    reconcile("reply",answered)
+    reconcile("reply",dict(answered,id="another"),False)
+    reconcile("reply",thread,False)
+    reconcile("reply",dict(thread,comments=dict(nodes=[comment,dict(reply,author={"login":"other"})])),False)
+    reconcile("reply",dict(thread,comments=dict(nodes=[comment,dict(reply,body="similar")])),False)
+    reconcile("resolve",dict(thread,isResolved=True))
+    reconcile("resolve",thread,False)
+    reconcile("resolve",None,False)
+    assert Path("calls").read_bytes()==writes
+
 PY
 then
   pass "matched effects, measured reads and stop on drift"

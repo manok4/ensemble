@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Keep the caller's JSON on fd 3 while Python reads the program from stdin.
+exec python3 -I - "$0" "$@" 3<&0 <<'PY'
+"""Reconcile a single uncertain write from a verified remote read. Never retry."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.argv.pop(0)
+sys.stdin = open(3, encoding="utf-8")
+
+
+def confirmed(args, live):
+    if args.kind == "push":
+        return re.fullmatch("[0-9a-f]{40}", args.expected) and live == args.expected
+    if live["id"] != args.expected:
+        return False
+    if args.kind == "resolve":
+        return live["isResolved"] is True
+
+    prior = json.loads(args.prior.read_bytes())
+    original, = [row["node"] for row in prior["review_threads"]
+                 if row["node"]["id"] == args.expected]
+    seen = {c["id"] for c in original["comments"]["nodes"]}
+    body = args.body.read_bytes().decode()
+    matches = [c for c in live["comments"]["nodes"]
+               if c["id"] and c["id"] not in seen and c["author"]["login"] == args.author
+               and c["body"] == body]
+    return args.author and body and len(matches) == 1
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+actions = parser.add_subparsers(dest="kind", required=True)
+reply = actions.add_parser("reply")
+for sub in (actions.add_parser("push"), actions.add_parser("resolve"), reply):
+    sub.add_argument("expected")
+reply.add_argument("--author", required=True)
+reply.add_argument("--body", type=Path, required=True)
+reply.add_argument("--prior", type=Path, required=True)
+try:
+    if not confirmed(parser.parse_args(), json.load(sys.stdin)):
+        sys.exit("needs-human")
+except (KeyError, TypeError, ValueError, OSError, RecursionError):
+    sys.exit("needs-human")
+print("confirmed")
+PY
