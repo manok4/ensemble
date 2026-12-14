@@ -179,3 +179,9 @@ Run `tests/evals/grade-simplify RESULTS_DIR --blind` once on the batch directory
 Save the human's decisions in `RESULTS_DIR/adjudication.json`. Each key is a blind ID. Its value is the zero-based index of the equivalent seed in that case, `"false_positive"` for an unmatched suggestion, or `"behavior_change"` for a change in observable behavior. See the sample in `fixtures/simplify-trial.json`. Never infer remedy equivalence from a line match.
 
 Run `tests/evals/grade-simplify RESULTS_DIR`. Within a repeat only one finding per seed can count. Dimension and path must match and inclusive line ranges must overlap. Each candidate must find every seed with no more false positives than its paired control. The clean case allows none. A behavior change disqualifies the experiment. Every eligible case needs three or more complete pairs, one call against three, and a strictly lower candidate median input. Seconds are advisory. The p90 uses nearest rank. Missing adjudication, measurements or controls cannot support a pilot. A pilot verdict only supports proposing a separate change.
+
+### Compare paired attempts
+
+Run `tests/evals/compare-efficiency SET/attempts.jsonl --json`. Grouping uses the recorder's pairing key without repeat. A case needs at least three passed pairs and no stopped, failed, unavailable or unmatched attempts to qualify. An explicit false gate overrides status, even without a partner. Exit 1 reports that quality failure, exit 2 rejects malformed data, duplicate attempts and mixed revisions within a group arm. Exit 0 includes insufficient evidence.
+
+Each counter uses only pairs where both values are known. The three distributions show sample count, median and nearest-rank p90 for control, candidate and candidate minus control per pair. A zero is an observation. A null is unknown. Descriptive statistics with fewer than three samples cannot justify retention. Root duration already includes child work. Never add cached tokens to input.
