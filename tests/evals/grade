@@ -27,6 +27,7 @@ Case contract, version 1 (expect.json):
   defects         review only; [{file, lines: [a, b], min_severity, match}]; match is an
                   optional regex over a finding's title and why_it_matters, for defects
                   that share lines and must not be credited by one finding
+  require_coverage review only; true requires a complete testing path report in output.txt
   personas_include review only; personas the envelope must list
   bars            review only; {min_recall (default 1.0), max_findings: {at_or_above, count}}
   test_command    fix only
@@ -54,6 +55,7 @@ Case contract, version 1 (expect.json):
 """
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -104,6 +106,7 @@ def validate(case_dir):
     if kind in ("review", "ship"):
         need(has_change, "change/ is required for kind %s" % kind)
     if kind == "review":
+        need(isinstance(exp.get("require_coverage", False), bool), "require_coverage must be boolean")
         need(isinstance(exp.get("defects"), list), "defects must be a list for kind review")
         for d in exp.get("defects") or []:
             need(isinstance(d.get("file"), str) and isinstance(d.get("lines"), list) and len(d["lines"]) == 2
@@ -114,7 +117,7 @@ def validate(case_dir):
     else:
         if kind != "ship":
             need(not has_change, "change/ is only allowed for kinds review and ship")
-        for key in ("modes", "defects", "personas_include", "bars", "tier", "ran"):
+        for key in ("modes", "defects", "personas_include", "bars", "tier", "ran", "require_coverage"):
             need(key not in exp, "%s applies only to kind review" % key)
     if kind == "fix":
         need(isinstance(exp.get("test_command"), str), "test_command is required for kind fix")
@@ -216,6 +219,26 @@ def max_matching(defects, pool):
     return {d: f for f, d in owner.items()}
 
 
+def review_coverage(expect_path, output_path, reasons):
+    """Use the evaluation transcript only. Review envelopes contain no path lists."""
+    change = Path(expect_path).parent / "change"
+    paths = {p.relative_to(change).as_posix() for p in change.rglob("*") if p.is_file()}
+    transcript = Path(output_path).with_name("output.txt")
+    text = transcript.read_text(encoding="utf-8") if transcript.is_file() else ""
+    evidence = last_json_object(text, lambda obj: "reviewed_paths" in obj or "unread_paths" in obj) or {}
+    read, unread = evidence.get("reviewed_paths"), evidence.get("unread_paths")
+    if not (paths and isinstance(read, list) and isinstance(unread, list)
+            and all(isinstance(p, str) for p in read + unread)):
+        reasons.append("missing coverage evidence")
+        return None
+    if set(read + unread) != paths or len(read + unread) != len(paths):
+        reasons.append("incomplete or conflicting coverage disclosure")
+    missing = len(paths - set(read))
+    if missing or unread:
+        reasons.append("unread changes")
+    return missing
+
+
 def grade_review(expect_path, output_path):
     exp = load_json(expect_path)
     try:
@@ -268,7 +291,10 @@ def grade_review(expect_path, output_path):
             reasons.append("%d findings at or above %s, cap %d: %s" % (
                 len(over), cap["at_or_above"], int(cap["count"]),
                 "; ".join("%s %s" % (f.get("severity"), f.get("location")) for f in over)))
-    print(json.dumps({"kind": "review", "recall": recall, "precision": precision,
+    coverage = {}
+    if exp.get("require_coverage"):
+        coverage["unread_files"] = review_coverage(expect_path, output_path, reasons)
+    print(json.dumps({"kind": "review", "recall": recall, "precision": precision, **coverage,
                       "matched": matched, "missed": missed, "extra": extra,
                       "sub_threshold": len(pool) - len(findings), "personas": personas,
                       "review_tier": env.get("review_tier"),

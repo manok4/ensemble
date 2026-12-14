@@ -184,12 +184,30 @@ PY
     fi
     secs=$(( $(date +%s) - start ))
     if [ "$kind" = review ]; then
-      # Headless /en-review prints a summary and writes its JSON envelope to a
-      # file. Take the path the output names, else the newest envelope written
-      # during this run; grade the output itself only when neither exists.
-      env_path=$(grep -oE '/tmp/ensemble/en-review/[^ `]+/envelope\.json' "$out/output.txt" | tail -1)
-      [ -n "$env_path" ] && [ -f "$env_path" ] || env_path=$(find /tmp/ensemble/en-review -name envelope.json -newer "$out/.started" 2>/dev/null | head -1)
-      if [ -n "$env_path" ] && [ -f "$env_path" ]; then cp "$env_path" "$out/envelope.json"; else cp "$out/output.txt" "$out/envelope.json"; fi
+      # Only the isolated root rollup identifies this run. Concurrent reviews
+      # share a temp root and the transcript can mention unrelated reports.
+      review_id=$(jq -sr '
+        map(select(.skill == "en-review" and .parent_run_id == null))
+        | select(length == 1) | .[0].run_id | strings
+        | select(test("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$"))
+      ' "$out/analytics/${scratch##*/}.jsonl" 2>/dev/null)
+      reports=()
+      if [ -n "$review_id" ]; then
+        for name in "$review_id" "en-review-$review_id"; do
+          report="/tmp/ensemble/en-review/$name"
+          file="$report/envelope.json"
+          # Bash 3 compares whole seconds with -nt. Use find for subsecond runs.
+          if [ ! -L "$report" ] && [ ! -L "$file" ] && [ -f "$file" ] &&
+              [ -n "$(find "$file" -newer "$out/.started" -print)" ]; then
+            reports+=("$file")
+          fi
+        done
+      fi
+      if [ "${#reports[@]}" -eq 1 ]; then
+        cp "${reports[0]}" "$out/envelope.json"
+      else
+        cp "$out/output.txt" "$out/envelope.json"
+      fi
     fi
     # Facts first, then the judge when the case has one. A run passes only when
     # both do; each part is kept separately so a judge failure never hides

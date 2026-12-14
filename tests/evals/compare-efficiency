@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Compare paired schema 1 workflow observations without imputing missing data."""
+import argparse
+from collections import Counter, defaultdict
+import json
+import math
+from pathlib import Path
+from statistics import median
+import sys
+
+sys.dont_write_bytecode = True
+import efficiency_lib as contract
+from efficiency_lib import require
+from simplify_lib import ELIGIBLE, cases as simplify_cases, digest, encode
+
+HERE = Path(__file__).resolve().parent
+GROUP = contract.PAIR[:-1]
+ARMS = ("control", "candidate")
+COUNTERS = sorted(contract.HOST | contract.GRADES | {
+    "root_seconds", "watch_seconds", "peer_input", "cache_read", "calls", "duplicate_suites"
+})
+
+
+def validate(row, cases):
+    require(row.keys() == contract.META | {"schema","provider","gates","counters"})
+    require(type(row["schema"]) is int and row["schema"] == 1)
+    _, case = contract.metadata({k:row[k] for k in contract.META}, cases)
+    require(row["provider"] in (*contract.PROVIDERS, "none", "unknown", "mixed"))
+    require(row["gates"].keys() <= contract.GATES)
+    require(all(type(v) is bool for v in row["gates"].values()))
+    require(row["counters"].keys() == set(COUNTERS))
+    for n in row["counters"].values():
+        contract.count(n)
+    return (row["status"] == "passed" and row["provider"] not in ("unknown","mixed")
+            and not case.get("pending") and set(case["gates"]) <= row["gates"].keys()
+            and all(row["gates"].values()))
+
+
+def distribution(values):
+    n = len(values)
+    return dict(n=n, median=median(values) if n else None,
+                p90=sorted(values)[math.ceil(.9*n)-1] if n else None)
+
+
+def measure(pairs, name):
+    matched = [(a[name], b[name]) for a,b in pairs if a[name] is not None and b[name] is not None]
+    return dict(control=distribution([a for a,b in matched]),
+                candidate=distribution([b for a,b in matched]),
+                delta=distribution([b-a for a,b in matched]))
+
+
+def summarize(key, rows, simplifiers):
+    identity = dict(zip(GROUP, key))
+    spec = simplifiers.get(identity["fixture_sha256"]) if identity["phase"] == "EN41" else None
+    clean_case = identity["case"] == "review-clean" or (spec is not None and not spec["seeds"])
+    states = Counter()
+    failures, pairs = [], []
+    revisions = {}
+    modes = {arm:Counter() for arm in ARMS}
+    unmatched = 0
+    for repeat, attempts in sorted(rows.items()):
+        eligible = True
+        for arm, (row, passed) in attempts.items():
+            require(revisions.setdefault(arm,row["revision"]) == row["revision"], "mixed revisions")
+            states[row["status"]] += 1
+            modes[arm][row["review_mode"] or "unknown"] += 1
+            rejected = {gate for gate, ok in row["gates"].items() if not ok}
+            if clean_case and row["counters"]["false_positives"]:
+                rejected.add("clean")
+            if row["case"] == "review-focused" and row["counters"]["unread_files"]:
+                rejected.add("coverage")
+            failures.extend(dict(arm=arm, repeat=repeat, gate=g) for g in sorted(rejected))
+            if rejected or not passed:
+                eligible = False
+        if len(attempts) != 2:
+            unmatched += 1
+            continue
+        if eligible:
+            control, candidate = (attempts[arm][0]["counters"] for arm in ARMS)
+            old, new = control["false_positives"], candidate["false_positives"]
+            if identity["phase"] == "EN41" and old is not None and new is not None and new > old:
+                failures.append(dict(arm="candidate", repeat=repeat, gate="clean"))
+                continue
+            pairs.append((control, candidate))
+    complete = len(pairs) >= 3 and len(pairs) == len(rows)
+    status = "failed" if failures else "measured" if complete else "insufficient"
+    group = dict(identity, status=status, revisions=revisions, attempts=sum(states.values()),
+                pairs=len(pairs), unmatched=unmatched, statuses=states, review_modes=modes,
+                gate_failures=failures, counters={k:measure(pairs,k) for k in COUNTERS})
+    if group["phase"] == "EN41":
+        group["matched_calls"] = all((a["calls"], b["calls"]) == (3,1) for a,b in pairs)
+    return group
+
+
+def compare(path, cases, simplifiers):
+    grouped = defaultdict(lambda: defaultdict(dict))
+    records = contract.rows(path)
+    require(records is not None)
+    for row in records:
+        try:
+            passed = validate(row, cases)
+        except (KeyError, TypeError, AttributeError) as error:
+            raise ValueError("invalid trial fields") from error
+        group = tuple(row[k] for k in GROUP)
+        repeat = grouped[group][row["repeat"]]
+        require(row["arm"] not in repeat, "duplicate attempt")
+        repeat[row["arm"]] = row, passed
+    return [summarize(key, rows, simplifiers) for key,rows in sorted(grouped.items())]
+
+
+# Only the named cases establish a cost claim. Other manifest cases are
+# controls: each still needs three complete pairs and all quality gates.
+COSTS = {
+    "EN36": {"ui": "duplicate_suites"},
+    "EN37": dict.fromkeys(("direct-improvement","quick-review","route-reads"), "read_bytes"),
+    "EN38": dict.fromkeys(("interrupted-build","interrupted-ship"), "read_bytes"),
+    "EN39": dict.fromkeys(("stage-handoff","research-reuse"), "read_bytes"),
+    "EN40": {"review-focused": "host_input"},
+    "EN41": {"simplification": "host_input"},
+    "EN42": {"edited-pr-comment": "read_bytes"},
+}
+
+
+def assess(group):
+    phase, case = group["phase"], group["case"]
+    if group["status"] != "measured":
+        return group["status"]
+    if len(set(group["revisions"].values())) != 2:
+        return "same revision"
+    counters = group["counters"]
+    if case in ("review-clean", "simplification") and counters["false_positives"]["candidate"]["n"] < group["pairs"]:
+        return "missing false-positive counts"
+    if phase == "EN40" and case == "review-focused":
+        if (group["scope"] != "stage" or group["review_modes"]["control"]["full"] != group["pairs"]
+                or group["review_modes"]["candidate"]["focused"] != group["pairs"]):
+            return "unverified focused review"
+        if counters["unread_files"]["candidate"]["n"] != group["pairs"]:
+            return "unknown coverage"
+    if phase == "end-to-end":
+        if group["scope"] != "route":
+            return "not a route"
+        name = "root_seconds"
+    else:
+        name = COSTS[phase].get(case)
+        if not name:
+            return "passed"
+    values = counters[name]
+    if values["control"]["n"] != group["pairs"]:
+        return "missing " + name
+    if phase == "EN41":
+        calls = counters["calls"]
+        if group["scope"] != "stage" or calls["control"]["n"] != group["pairs"]:
+            return "missing simplifier calls"
+        if not group["matched_calls"]:
+            return "cost failed"
+    difference = values["candidate"]["median"] - values["control"]["median"]
+    meets_cost = difference <= 0 if case == "route-reads" else difference < 0
+    return "passed" if meets_cost else "cost failed"
+
+
+def recommend(groups, cases, simplifiers):
+    decisions = {}
+    for phase in [*COSTS, "end-to-end"]:
+        relevant = [g for g in groups if g["phase"] == phase]
+        required = {name for name,c in cases.items() if phase in c["phases"]}
+        missing = required - {g["case"] for g in relevant}
+        reasons = [name + ": missing" for name in sorted(missing)]
+        if phase == "EN41":
+            if {g["fixture_sha256"] for g in relevant} != simplifiers.keys():
+                reasons.append("incomplete simplifier case set")
+        failed = any(g["gate_failures"] for g in relevant)
+        if phase == "end-to-end":
+            failed = any(g["gate_failures"] for g in groups)
+            reasons.extend(p + ": " + r["decision"] for p,r in decisions.items()
+                           if r["decision"] in ("rollback","investigate"))
+        incomplete = bool(reasons)
+        for group in relevant:
+            outcome = assess(group)
+            if outcome != "passed":
+                reasons.append(group["case"] + ": " + outcome)
+                if outcome != "cost failed":
+                    incomplete = True
+        if failed:
+            decision = "rollback"
+        elif incomplete or (phase == "end-to-end" and reasons):
+            decision = "investigate"
+        elif reasons:
+            decision = "rollback"
+        else:
+            decision = "pilot" if phase in ("EN40","EN41") else "retain"
+        decisions[phase] = dict(decision=decision, reasons=reasons)
+    return decisions
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file", type=Path)
+    parser.add_argument("--json", action="store_true", help="compact JSON")
+    parser.add_argument("--recommend", action="store_true", help="apply the roadmap gates")
+    args = parser.parse_args()
+    cases = contract.read(HERE / "efficiency-cases.json")
+    simplifiers = {digest(encode(spec)): spec for spec in simplify_cases().values()
+                   if spec["route"] == ELIGIBLE}
+    groups = compare(args.file, cases, simplifiers)
+    report = dict(groups=groups)
+    if args.recommend:
+        report["recommendations"] = recommend(groups, cases, simplifiers)
+    print(json.dumps(report, indent=None if args.json else 2, allow_nan=False))
+    return int(any(g["gate_failures"] for g in groups))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, OverflowError, RecursionError):
+        print("compare-efficiency: invalid trial ledger", file=sys.stderr)
+        sys.exit(2)

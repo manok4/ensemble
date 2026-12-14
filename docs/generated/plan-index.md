@@ -2,7 +2,7 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-13
+updated: 2026-12-14
 total_entries: 42
 ---
 
@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-- [`EN43-improvement_workflow-benchmarks.md`](../plans/active/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (in_progress)
+_(none)_
 
 ## Completed
 
@@ -57,3 +57,4 @@ total_entries: 42
 - [`EN40-improvement_focused-review-inputs.md`](../plans/completed/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (shipped 2026-12-13)
 - [`EN41-improvement_simplifier-experiment.md`](../plans/completed/EN41-improvement_simplifier-experiment.md) — **EN41** Compare one simplifier with three on routine changes (shipped 2026-12-13)
 - [`EN42-improvement_pr-feedback-handoff.md`](../plans/completed/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (shipped 2026-12-13)
+- [`EN43-improvement_workflow-benchmarks.md`](../plans/completed/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (shipped 2026-12-14)
