@@ -1,0 +1,15 @@
+{
+  "host": "claude",
+  "model": "fixture-model",
+  "effort": "high",
+  "control": [
+    "{\"reuse\":[{\"path\":\"catalog.py\",\"first\":6,\"last\":6,\"remedy\":\"Use label(item.name).\"}]}",
+    "{\"quality\":[]}",
+    "{\"efficiency\":[]}"
+  ],
+  "candidate": [
+    "{\"reuse\":[{\"path\":\"catalog.py\",\"first\":6,\"last\":6,\"remedy\":\"Use label(item.name).\"}],\"quality\":[],\"efficiency\":[]}"
+  ],
+  "clean_control": ["{\"reuse\":[]}", "{\"quality\":[]}", "{\"efficiency\":[]}"],
+  "clean_candidate": ["{\"reuse\":[],\"quality\":[],\"efficiency\":[]}"]
+}

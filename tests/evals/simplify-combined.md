@@ -1,0 +1,1 @@
+Experimental combined review. In one read-only call, apply each of the three supplied rubrics to the complete patch. Consider each independently and report every dimension, including empty lists. Do not delegate, edit or apply fixes.

@@ -113,3 +113,50 @@ def materialize(item, folder):
     require(route == item["route"], f"unexpected route for {item['id']}: {route}")
     patch = git(folder, "diff", "--no-color", "--full-index", "main...HEAD", "--", *code) if code else b""
     return route, patch
+
+
+def encode(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def save(path, obj):
+    with path.open("xb") as f:
+        f.write(encode(obj) + b"\n")
+
+
+def tree(folder):
+    """Include deletions, extra files, permissions, symlinks and Git state."""
+    require(folder.is_dir() and not folder.is_symlink(), "missing checkout")
+    entries = []
+    for p in sorted(folder.rglob("*")):
+        if p.is_symlink():
+            raise ValueError("unexpected symlink")
+        require(p.is_dir() or p.is_file(), "unexpected file type")
+        entries.append([str(p.relative_to(folder)), p.stat().st_mode,
+                        digest(p.read_bytes()) if p.is_file() else None])
+    return digest(encode(entries))
+
+
+CONTRACT = """
+Output one JSON object only. For this trial use the assigned dimension names
+in lowercase as keys, each exactly once. Each value is a list of findings
+with exactly path (relative file), first and last (inclusive new-file line
+numbers, starting at 1), and remedy (specific behavior-preserving edit).
+Use [] for a dimension with no findings. Do not wrap JSON in Markdown.
+"""
+
+
+def prompts(patch):
+    lines = SKILL.read_text().splitlines()
+    rubrics = []
+    for number, dim in enumerate(DIMENSIONS, 1):
+        prefix = f"- **Dimension {number} "
+        rule, = [s.strip() for s in lines if s.strip().startswith(prefix)]
+        require(dim.capitalize() + ":**" in rule, "unexpected rubric")
+        rubrics.append(rule)
+    common = ("Review this full branch patch read-only. Preserve output, errors, side effects "
+              "and ordering for every input. No project instruction files in this fixture.\n"
+              + patch.decode() + "\n")
+    combined = (HERE / "simplify-combined.md").read_text()
+    return {"control": [common + r + CONTRACT for r in rubrics],
+            "candidate": [common + combined + "\n".join(rubrics) + CONTRACT]}

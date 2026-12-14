@@ -144,4 +144,30 @@ The two fresh Plan cases run through Build and its Simplify and cross Review sta
 
 This experiment runs outside Build. The cases in `simplify-cases.json` are small synthetic Python changes and controls. Review their `substantive` classification against Simplify step 3a when editing the manifest. The case test materializes each branch, checks the real review tier and checks the expected findings against changed lines on the new side. Line numbers and seed ranges are inclusive.
 
-Only an explicitly substantive, quick, bare branch with no risk flags, excluded paths, gates or destructive work qualifies. Documentation changes skip dispatch. Other cases retain the ordinary route and receive no trial prompts. A fixture that disagrees with its expected route or tier stops preparation. No result from this set alone changes production policy.
+Only an explicitly substantive, quick, bare branch with no risk flags, excluded paths, gates or destructive work qualifies. Documentation alone skips dispatch. Mixed patches send only the code. Other cases retain the ordinary route and receive no trial prompts. A fixture that disagrees with its expected route or tier stops preparation. No result from this set alone changes production policy.
+
+### Prepare and record a pair
+
+Use one named batch per frozen setup. Change the example's agent file to the exact installed definition used by the host. The default is the bundled code-simplifier. Run these commands from the repository root.
+
+```sh
+export ENSEMBLE_SIMPLIFY_BATCH=simplify-run-1
+export ENSEMBLE_SIMPLIFY_AGENT="$HOME/.claude/agents/code-simplifier.md"
+unset ENSEMBLE_EVAL_FOCUSED_TESTING
+export GIT_OPTIONAL_LOCKS=0
+dir=$(tests/evals/simplify-trial prepare reuse control 1)
+```
+
+Each new arm gets an exclusive directory in the ignored `tests/evals/results/` tree. A `route.json` file ends preparation for excluded cases. Otherwise launch fresh, read-only code-simplifier sessions in the printed directory's `checkout/`. Disable inherited project instructions and restrict reads to that checkout. Record those settings alongside the batch. The results directory is inside the repository, so a fresh session alone cannot guarantee isolation. Keep optional Git locks off so a status read cannot refresh the index and trip the write check. Give each session exactly one numbered prompt. Launch the three control prompts concurrently in reuse, quality, efficiency order. Launch the candidate's single prompt once. Never apply edits. The shared JSON suffix replaces the normal response format for this experiment only.
+
+Record the actual host, model, effort, call count and one **raw JSON string** per call in prompt order in `host.json` outside the checkout. See `fixtures/simplify-trial.json` for response examples. Use the following shape for the operator report.
+
+```json
+{"host":"claude","model":"fixture-model","effort":"high","calls":1,"responses":["{\"reuse\":[],\"quality\":[],\"efficiency\":[]}"]}
+```
+
+```sh
+tests/evals/simplify-trial record "$dir" "$dir/host.json" --seconds "$seconds" --input-tokens "$tokens"
+```
+
+Measure seconds from first launch to last completion. Sum the provider's reported input for the simplifier calls only, counting cached input once and excluding the parent. Use `null` if any count is unavailable or incomparable. Record failed attempts too. A failing record returns nonzero and preserves the result. Never replace an attempt. Prepare the other arm with the same repeat number and alternate which arm goes first across at least three repeats per eligible case. Keep the agent, model, effort, host and cache conditions fixed.
