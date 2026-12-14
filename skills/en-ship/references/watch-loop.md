@@ -54,3 +54,6 @@ widen** it. If resolving something would require an excluded action, it comes
 back as `needs-human` instead of being done. Reject a result that performed an
 excluded action rather than accepting the work and noting the breach.
 
+## Private feedback handoff
+
+Keep the complete successful response in private temporary storage for this cycle. Stop on an incomplete live read. For immediate same-session feedback repair, put the trusted actionable IDs in a private JSON array and run `scripts/ensemble-feedback-snapshot save --host HOST --repo OWNER/REPO --pr N --head SHA --cycle N --ids FILE` with the response on stdin. Bind to the GitHub host and verified remote head. Pass only the returned token to the synchronous resolver as `--feedback-token TOKEN` alongside `--orchestrated`. Never forward it to a new session or cycle. On save failure use ordinary resolution. In a finally step, including handled interruptions, run `scripts/ensemble-feedback-snapshot drop TOKEN` for this cycle and remove the raw response and ID file. Never log bodies or tokens.

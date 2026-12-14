@@ -33,6 +33,7 @@ Handle incoming PR review feedback — triage, fix, reply, resolve. Pairs with `
 | `--enable-auto-merge` | After addressing comments and pushing, enable auto-merge on the PR (`gh pr merge --auto --squash`) if not already enabled. Requires the repo to allow auto-merge. |
 | `--merge-method <method>` | When `--enable-auto-merge` is set, choose `squash` (default), `merge`, or `rebase`. |
 | `--orchestrated` | Another skill is driving this run, not a human. **Never blocks**: a `needs-human` item is returned as a result for the caller to surface, and no question tool is called. Runs **exactly one pass** — the caller owns the retry budget. Refuses `--enable-auto-merge`. Passed by `/en-ship`'s watch loop. |
+| `--feedback-token TOKEN` | Optional hint for an immediate `--orchestrated` call only. Ignore without opening it in standalone mode. |
 | `--yes` | Standing consent to drive the whole run without checking back: `needs-human` items are decided and fixed rather than escalated. **Only when the user has actually said so.** Meaningless with `--orchestrated`, which has no user to have consented — the two are mutually exclusive and combining them is a usage error. |
 
 ## Process
@@ -44,7 +45,7 @@ Handle incoming PR review feedback — triage, fix, reply, resolve. Pairs with `
 2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit — peer subprocesses don't run this skill.
 2a. **Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-resolve-pr`. Under `/en-ship` it records as a child of the ship. Fire-and-forget; `references/run-metrics.md` states the contract.
 3. **Resolve PR number.** No arg → `gh pr view --json number -q .number`. URL → parse owner/repo/PR + comment ID; use `$SKILL_DIR/scripts/get-thread-for-comment` to map to a thread.
-4. **Fetch comments.** Run `$SKILL_DIR/scripts/get-pr-comments <PR>`. Returns three buckets plus a `cross_invocation` envelope:
+4. **Fetch comments.** Run `$SKILL_DIR/scripts/get-pr-comments <PR>` once into private temporary storage. Stop on failed or incomplete live reads. With a handoff, follow `references/resolve-pr-triage.md` before displaying results. Returns three buckets plus a `cross_invocation` envelope:
    - `review_threads` — unresolved inline threads (with `isOutdated` flag)
    - `pr_comments` — top-level PR conversation comments (excludes PR author + CI bots)
    - `review_bodies` — review submissions with non-empty body text
@@ -76,8 +77,8 @@ Handle incoming PR review feedback — triage, fix, reply, resolve. Pairs with `
    - Stage only files reported by the per-item work.
    - **Secret scan the staged diff before committing:** `bash "$SKILL_DIR/scripts/ensemble-secret-scan" --staged`. A fix written from a review comment introduces a credential exactly as any other edit can, and this step commonly runs `--orchestrated` with nobody watching. **Exit 1 → do not commit**; return the finding as `needs-human` naming the pattern and path, never the value (`references/secret-patterns.md`).
    - Commit message: `fix(review): address PR review feedback (#<PR>)` with a bullet list summarizing each addressed item.
-   - `git push`.
-10. **Reply and resolve** per feedback type:
+   - Immediately before `git push`, refresh all feedback and run `scripts/ensemble-feedback-check` per the write checks in `references/resolve-pr-triage.md`. Stop on drift. After pushing verify the new remote head and refresh before replying.
+10. **Reply and resolve** per feedback type. Run the same write checks before the reply batch and a fresh target check immediately before each reply and each resolution. Stop on drift. For any uncertain write, follow `references/resolve-pr-failures.md` before doing anything else.
     - **review_thread:** reply via `$SKILL_DIR/scripts/reply-to-pr-thread <thread-id>` (body on stdin); for verdicts other than `needs-human`, also `$SKILL_DIR/scripts/resolve-pr-thread <thread-id>`.
     - **pr_comment / review_body:** no resolve API; reply with `gh pr comment <PR> --body "..."`. Quote the original passage in the reply for continuity.
 

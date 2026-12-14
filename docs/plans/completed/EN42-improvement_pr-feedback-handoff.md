@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN42
 title: Pass PR feedback by reference and recheck it before acting
-status: draft
+status: completed
 location: active
 created: 2026-12-13
-shipped:
+shipped: 2026-12-13
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -15,7 +15,7 @@ resolves: []
 peer_review_verdict: revise
 peer_review_iterations: 2
 peer_review_last_run: 2026-12-13
-peer_review_plan_hash:
+peer_review_plan_hash: 6de860aba1eea491c689387348ed9fbfdaf2c255978021b4067b054011767965
 peer_review_resolutions:
   - finding_id: 1-1
     iteration: 1
@@ -268,3 +268,7 @@ None claimed.
 - 2-2 Recorded the conservative expiry assumption and miss control.
 - 2-3 Defined bucket arrays and success exit status.
 - 2-4 Tested confirmed resolution and verified absence.
+
+### Acceptance on 2026-12-13
+
+The user accepted the revised plan for implementation after two review passes and 13 applied findings. The recorded verdict remains revise.

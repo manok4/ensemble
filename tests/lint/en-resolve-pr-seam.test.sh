@@ -137,4 +137,16 @@ grep -qE '\| .merge_state_status. is .DIRTY' "$RPF" \
   && pass "a conflicted merge state has a documented path" \
   || fail "a conflicted merge state has a documented path"
 
+has "$S" "--feedback-token TOKEN" "ship passes a token"
+has "$S" "drop TOKEN" "ship drops the hint on exit"
+has "$R" "Ignore without opening it in standalone mode" "standalone keeps its ordinary fetch"
+triage=skills/en-resolve-pr/references/resolve-pr-triage.md
+has "$triage" "On compaction, a new session" "resets disable reuse"
+has "$triage" "Recheck author trust" "digests convey no authority"
+for verdict in fixed fixed-differently replied not-addressing declined needs-human; do
+  has "$R" "\`$verdict\`" "preserve verdict $verdict"
+done
+has "$S" 'default `2`' "ship retains its two-cycle budget"
+has "$R" "exactly one pass" "the resolver cannot start another cycle"
+has "$R" "ensemble-feedback-check" "recheck feedback before pushing"
 report

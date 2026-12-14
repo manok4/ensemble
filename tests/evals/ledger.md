@@ -183,3 +183,16 @@ Each row covers three alternating pairs. Cells show median / nearest-rank p90. W
 All 30 reports passed dispatch and write checks. Both arms returned empty lists on the clean case. The other four cases require blind human adjudication of 38 findings. Recall, false positives and behavior preservation remain unknown. The shuffled export and private lookup stay in the local ignored batch. A separate timing smoke test is excluded.
 
 Both arms used the same installed code-simplifier in fresh Claude Code sessions with `claude-sonnet-5-5`, high effort, Read only, no MCP servers and EN40 off. The checkouts were nested under the repository. Inherited project instructions and access outside each checkout were not independently ruled out. Repeat with those controls before generalizing. Input includes provider-reported uncached input, cache reads and cache creation once per call. It excludes parent overhead. These totals cannot establish billing or whole-workflow savings.
+
+## EN42 repeated PR feedback, 2026-12-13
+
+The local repeated-thread fixture showed 14,377 UTF-8 bytes of feedback with the frozen EN35 reader at `5f2278d` and 9,740 with the handoff, a 32.3% reduction. EN41 at `73f1fa9` had the same reader and resolver instructions as EN35. Both scripted paths recorded the same simulated push, reply and resolution. No live writes occurred.
+
+Run `tests/en-resolve-pr/feedback-race.test.sh` with `EN42_CONTROL_READER` pointing to an executable copy of the frozen `skills/en-ship/scripts/get-pr-comments`. The default test checks the local control against the exact byte count and SHA256 of the frozen output, including on shallow clones. Count Ship, the token argument, the resolver view, check results and final verification. Raw responses redirected into local comparisons stay outside model input. One synchronous hit and one deliberate expiry miss exercised the five-minute limit. These are fixture observations, not a live hit rate.
+
+| Path | Entry reads across both skills | Extra full checks | Target reads | Final reads |
+|---|---:|---:|---:|---:|
+| EN35 | 2 | 0 | 0 | 1 |
+| EN42 | 2 | 2 | 2 | 1 |
+
+Each full fixture read made four CLI queries. Head and trust checks were supplied as fixture inputs. This measures feedback visibility under a scripted verdict, not total API traffic, latency, token cost or live model behavior. Standalone resolution pays the same cost for write checks without any context savings. The verdict and cycle rules have text checks only. A change after the last read can still race a write. A fresh session or uncertain visibility requires full feedback.
