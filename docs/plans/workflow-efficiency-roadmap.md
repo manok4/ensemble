@@ -17,7 +17,7 @@ Read only the current plan and its prerequisites when building. Keep one change 
 | Order | Plan | Dependency and deliverable | Evidence for keeping it |
 |---|---|---|---|
 | 1 | [EN35](completed/EN35-improvement_efficiency-baseline.md) | Local baseline, schema 1 and four reports | Existing reports agree on historical data. New fields distinguish zero from unknown. |
-| Before the first change | [EN43](active/EN43-improvement_workflow-benchmarks.md) U1 | Freeze the EN35 control, case list and record format | A trial can be reproduced and incomplete measurements stay visible. |
+| Before the first change | [EN43](completed/EN43-improvement_workflow-benchmarks.md) U1 | Freeze the EN35 control, case list and record format | A trial can be reproduced and incomplete measurements stay visible. |
 | 2 | [EN36](completed/EN36-improvement_qa-verification-reuse.md) | After EN35, pass one eligible Build result directly to QA | One fewer suite on an unchanged eligible UI case. Every stale control runs the original checks. |
 | 3 | [EN37](completed/EN37-improvement_progressive-skill-loading.md) | After EN36, measure reading paths and move conditional instructions | Fresh plan and quick review both read fewer bytes. Equal-weight case totals do not grow. |
 | 4 | [EN38](completed/EN38-improvement_conductor-next-stage.md) | After EN37, derive the next action from the existing trail | Resume reads fewer bytes, preserves restrictions and repeats no completed effect. |
@@ -25,7 +25,7 @@ Read only the current plan and its prerequisites when building. Keep one change 
 | 6 | [EN40](completed/EN40-improvement_focused-review-inputs.md) | After EN37, pilot focused testing input. Keep a separate estimate for identical patch copies | Reduce median measured reviewer input on the same host and tier without hiding gaps. If only bytes are measurable, report a byte result and hold any token claim. |
 | 7 | [EN41](completed/EN41-improvement_simplifier-experiment.md) | Compare one simplifier with three. Disable EN40 experiments | One call instead of three, lower median input per eligible case, all seeds found and no extra false positives. A pass permits a pilot proposal only. |
 | 8 | [EN42](completed/EN42-improvement_pr-feedback-handoff.md) | After EN35, pass feedback by reference within one Ship repair cycle | Lower total model-visible feedback bytes including rechecks. Preserve the same authorized effects. Keep freshness checks even if the shortcut fails. |
-| 9 | [EN43](active/EN43-improvement_workflow-benchmarks.md) U2 to U4 | Compare each phase to its immediate control, then the combined route to EN35 | Publish an individual decision for each phase, including failures, unknowns and any proposed rollback. |
+| 9 | [EN43](completed/EN43-improvement_workflow-benchmarks.md) U2 to U4 | Compare each phase to its immediate control, then the combined route to EN35 | Publish an individual decision for each phase, including failures, unknowns and any proposed rollback. |
 
 The delivery order keeps overlapping edits together. EN40 and EN42 can be evaluated even if a Conductor change is held. EN43 U1 is an early prerequisite. Its final report never blocks collection of its own inputs.
 

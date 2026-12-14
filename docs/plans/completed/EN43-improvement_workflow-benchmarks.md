@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN43
 title: Decide which workflow changes earn their cost
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-13
-shipped:
+shipped: 2026-12-14
 deepened:
 covers_requirements: []
 requirements_pending: true
