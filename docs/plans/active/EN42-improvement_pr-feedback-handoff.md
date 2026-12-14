@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN42
 title: Pass PR feedback by reference and recheck it before acting
-status: open
+status: in_progress
 location: active
 created: 2026-12-13
 shipped:

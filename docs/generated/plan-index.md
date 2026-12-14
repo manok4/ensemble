@@ -12,7 +12,7 @@ total_entries: 42
 
 ## Active
 
-- [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (open)
+- [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (in_progress)
 - [`EN43-improvement_workflow-benchmarks.md`](../plans/active/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (in_progress)
 
 ## Completed

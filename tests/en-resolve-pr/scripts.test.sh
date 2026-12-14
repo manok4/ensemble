@@ -367,4 +367,41 @@ else
   fail "/en-setup does not check allow_auto_merge"
 fi
 
+# A broken page must never look like an empty feedback set.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cat > "$scratch/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *reviewThreads*) key=reviewThreads; field=edges ;;
+  *'comments(first:'*) key=comments; field=nodes ;;
+  *'reviews(first:'*) key=reviews; field=nodes ;;
+  *) [ "$MODE" = author ] && exit 1; echo author; exit 0 ;;
+esac
+if [ "$key" = reviewThreads ]; then
+  case "$MODE" in
+    failure) exit 1 ;;
+    missing) echo '{}'; exit 0 ;;
+    partial) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"edges":[]}}}}}'; exit 0 ;;
+    nested) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"edges":[{"node":{"id":"T","isResolved":false,"comments":{"totalCount":2,"nodes":[{"id":"one"}]}}}]}}}}}'; exit 0 ;;
+  esac
+fi
+if [ "$key" = comments ]; then
+  echo '{"data":{"repository":{"pullRequest":{"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"more"},"nodes":[{"id":"P","author":{"login":"alice"},"body":"hello"}]}}}}}'
+fi
+printf '{"data":{"repository":{"pullRequest":{"%s":{"pageInfo":{"hasNextPage":false},"%s":[]}}}}}\n' "$key" "$field"
+SH
+chmod +x "$scratch/gh"
+for mode in author failure missing partial nested; do
+  if PATH="$scratch:$PATH" MODE="$mode" "$SCRIPTS_DIR/get-pr-comments" 3 owner/repo > "$scratch/out" 2>/dev/null || [ -s "$scratch/out" ]; then
+    fail "no partial feedback on $mode"
+  else
+    pass "no partial feedback on $mode"
+  fi
+done
+if PATH="$scratch:$PATH" MODE=valid "$SCRIPTS_DIR/get-pr-comments" 3 owner/repo | jq -e '.pr_comments[0].id == "P"' >/dev/null; then
+  pass "live reader joins complete pages"
+else
+  fail "live reader joins complete pages"
+fi
 report

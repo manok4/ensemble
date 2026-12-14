@@ -31,7 +31,7 @@
 #     PRs with more than one page of feedback are NOT silently truncated
 #     (issue #798). Nested per-thread comments are fetched at first:100.
 
-set -e
+set -eo pipefail
 
 if [ $# -lt 1 ]; then
     cat <<USAGE >&2
@@ -74,7 +74,26 @@ fi
 AUTHOR_LOGIN=$(gh api graphql \
     -f owner="$OWNER" -f repo="$REPO" -F pr="$PR_NUMBER" \
     -f query='query($owner:String!,$repo:String!,$pr:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$pr){author{login}}}}' \
-    --jq '.data.repository.pullRequest.author.login' 2>/dev/null || true)
+    --jq '.data.repository.pullRequest.author.login')
+[[ -n "$AUTHOR_LOGIN" && "$AUTHOR_LOGIN" != null ]] || exit 1
+
+# Validate before flattening. A partial result cannot be distinguished later
+# from an empty page, a deleted comment or an already resolved thread.
+pages() {
+    jq -es --arg key "$1" --arg field "$2" '
+      if length == 0 or any(.[]; (.errors | length) > 0) then error("missing feedback") else . end
+      | map(.data.repository.pullRequest[$key])
+      | if .[-1].pageInfo.hasNextPage != false or
+           any(.[:-1][]; .pageInfo.hasNextPage != true or (.pageInfo.endCursor | not)) or
+           any(.[]; (.[$field] | type) != "array")
+        then error("incomplete feedback") else map(.[$field]) | add end
+      | if $key == "reviewThreads" then
+          map(if (.node.isResolved | type) != "boolean" or
+                 (.node.comments.nodes | type) != "array" or
+                 .node.comments.totalCount != (.node.comments.nodes | length)
+              then error("incomplete thread") else del(.node.comments.totalCount) end)
+        else . end'
+}
 
 # reviewThreads — paginated; nested comments raised to first:100.
 read -r -d '' Q_THREADS <<'GRAPHQL' || true
@@ -85,7 +104,7 @@ query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
         pageInfo{ hasNextPage endCursor }
         edges{ node{
           id isResolved isOutdated path line originalLine startLine originalStartLine
-          comments(first:100){ nodes{ id author{login} body createdAt url } }
+          comments(first:100){ totalCount nodes{ id author{login} body createdAt url } }
         } }
       }
     }
@@ -94,7 +113,7 @@ query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
 GRAPHQL
 THREAD_EDGES=$(gh api graphql --paginate \
     -f owner="$OWNER" -f repo="$REPO" -F pr="$PR_NUMBER" -f query="$Q_THREADS" \
-    | jq -s 'map(.data.repository.pullRequest.reviewThreads.edges) | add // []')
+    | pages reviewThreads edges)
 
 # comments — paginated.
 read -r -d '' Q_COMMENTS <<'GRAPHQL' || true
@@ -111,7 +130,7 @@ query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
 GRAPHQL
 COMMENT_NODES=$(gh api graphql --paginate \
     -f owner="$OWNER" -f repo="$REPO" -F pr="$PR_NUMBER" -f query="$Q_COMMENTS" \
-    | jq -s 'map(.data.repository.pullRequest.comments.nodes) | add // []')
+    | pages comments nodes)
 
 # reviews — paginated.
 read -r -d '' Q_REVIEWS <<'GRAPHQL' || true
@@ -128,16 +147,13 @@ query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
 GRAPHQL
 REVIEW_NODES=$(gh api graphql --paginate \
     -f owner="$OWNER" -f repo="$REPO" -F pr="$PR_NUMBER" -f query="$Q_REVIEWS" \
-    | jq -s 'map(.data.repository.pullRequest.reviews.nodes) | add // []')
+    | pages reviews nodes)
 
 # Reassemble into the same shape the single-query version produced, so the
 # partition jq below is unchanged.
-RAW=$(jq -n \
-    --arg author "$AUTHOR_LOGIN" \
-    --argjson threads "$THREAD_EDGES" \
-    --argjson comments "$COMMENT_NODES" \
-    --argjson reviews "$REVIEW_NODES" \
-    '{data:{repository:{pullRequest:{
+RAW=$(printf '%s\n' "$THREAD_EDGES" "$COMMENT_NODES" "$REVIEW_NODES" | jq -s --arg author "$AUTHOR_LOGIN" '
+    . as [$threads, $comments, $reviews]
+    | {data:{repository:{pullRequest:{
         author:{login:$author},
         reviewThreads:{edges:$threads},
         comments:{nodes:$comments},
