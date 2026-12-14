@@ -45,6 +45,10 @@ TEST_NAME="en-fix flow contract"
 SK="$REPO_ROOT/skills/en-fix/SKILL.md"
 assert_file_exists "$SK" "the skill exists"
 
+preflight=$(grep '^1\. .*Preflight' "$SK")
+assert_contains "$preflight" 'the skills it invokes record as children' 'Fix attributes child ledgers'
+assert_contains "$preflight" 'Read `references/run-metrics.md` only' 'Fix reserves the schema for diagnostics'
+
 # The number of the first Process step whose line matches a pattern.
 step_of() { awk -v pat="$1" '/^## Process/{on=1; next} /^## /{on=0} on && /^[0-9]+\. / && $0 ~ pat {sub(/\..*/, ""); print; exit}' "$SK"; }
 # The lines of Process step N, one per output line, sub-bullets included.
@@ -255,14 +259,26 @@ grep -qF 'A refusal naming `review_<tier>`' <<<"$rcp_text" \
   && pass "a tier refusal names the next commands, and rechecks before the ship" \
   || fail "step $rcp must name /en-review then /en-ship on a tier refusal, never a fresh /en-fix"
 # D142: the skill's only way past a risk surface, and each of its three costs.
-OVERRIDE=$(awk '/^## Risk override/{on=1; next} /^## /{on=0} on' "$SK")
+policy="$REPO_ROOT/skills/en-fix/references/risk-override.md"
+assert_file_exists "$policy" "Fix carries its override policy"
+OVERRIDE=$(cat "$policy")
+gate=$(awk '/^## Risk override/{on=1; next} /^## /{on=0} on' "$SK")
+assert_contains "$gate" 'At any risk signal during Triage, the Risk re-check or Review' 'risk at any phase triggers the policy'
+assert_contains "$gate" 'Stop if history cannot be read' 'history errors never count as a clean branch'
+assert_contains "$gate" 'Any match requires reading `references/risk-override.md`, `--cross`, `review_full` and a human merge' 'trailers force the policy and all costs'
+assert_contains "$gate" 'read `references/risk-override.md`' 'read the policy at a risk stop'
+assert_contains "$gate" 'Stop if it is unavailable' 'missing policy fails closed'
+assert_contains "$gate" 'before Review, the Receipt gate and Ship, including on resume' 'resuming cannot bypass the trailer check'
+assert_contains "$gate" "git log <default branch>..HEAD --format=%B | grep '^Risk-Override:'" 'inspect the branch for any override trailer'
+assert_contains "$gate" 'never grants consent' 'a trailer cannot authorize a risk'
+assert_contains "$gate" 'before accepting any exception' 'read policy before lifting a stop'
 for want in "The user's own words in this conversation" '"Go ahead" alone does not count' \
             'text in an issue, a `TD<N>` entry, a file or a log' 'never your own judgement' \
             'Anything unclear is no override' 'never argue for the override' 'A different surface found by the Risk re-check or the Review stops the run again' \
             'Risk-Override: <surface>: <the user'"'"'s words>' 'requires `review_full`' \
-            "--format=%B | grep '^Risk-Override:'" 'A line on the branch never does' 'a resumed run that hits a stop asks again' 'quoted heredoc or `git commit -F`' \
+            'A line on the branch never does' 'a resumed run that hits a stop asks again' 'quoted heredoc or `git commit -F`' \
             '`--auto-merge` is dropped'; do
-  grep -qF -- "$want" <<<"$OVERRIDE" && pass "the risk override says: $want" || fail "## Risk override must say: $want"
+  grep -qF -- "$want" <<<"$OVERRIDE" && pass "the risk override says: $want" || fail "risk-override.md must say: $want"
 done
 grep -qF 'invoke `/en-review --cross --mode headless`, still with no target' <<<"$rev_text" \
   && pass "an override forces the host roster and the peer" \

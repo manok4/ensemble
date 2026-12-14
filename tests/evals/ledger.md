@@ -261,3 +261,35 @@ Three combined cases qualified for timing on `claude-opus-5-5`. The focused test
 | Small bug | None | 94 / 103 | 103 / 127 | +14 / +24 |
 
 The backend medians moved down even though two individual pairs took longer. The small bug failed the median cost test. Do not claim an overall speedup.
+
+## EN46 small fixes, 2026-12-14
+
+Ran `tests/evals/route-bytes --json` on EN45 at `07a5b41`, after moving the schema read behind a diagnostic condition, and after moving the override policy. Values are UTF-8 bytes in the declared reads. The other nine routes and every nested skill read outside Fix stayed identical.
+
+| Route | Before | After metrics change | Final | Fix before | Fix final | Bytes saved |
+|---|---:|---:|---:|---:|---:|---:|
+| fix-success | 366,849 | 351,028 | 349,824 | 44,323 | 27,298 | 17,025 |
+| clean-reroute | 541,660 | 525,839 | 524,635 | 40,135 | 23,110 | 17,025 |
+| edited-reroute | 121,297 | 105,476 | 106,031 | 44,323 | 29,057 | 15,266 |
+| resumed-fix | 280,570 | 264,749 | 263,545 | 44,323 | 27,298 | 17,025 |
+
+The edited reroute reads the policy because the change revealed a risk. The clean reroute encounters a different reason to plan. Neither successful control has an override or a trailer. A diagnostic read still costs the full 15,895 bytes of the metrics reference. These are modeled reads. The benchmark does not measure actual input tokens, billed cost or elapsed time.
+
+## EN48 application comparison, 2026-12-14
+
+**Keep the current default pending better evidence.** The application grader returned `reject`. The combined reviewer used 61.6% fewer input tokens across all attempts. Its median elapsed time was 8.308 seconds versus 8.168 for the concurrent specialists. This sample gives no reason to promise a speedup.
+
+The [application suite](simplify-application.json) adapts duration parsing, cart filtering and order reports to Python and includes a clean pagination change. All four qualified for quick review. Three repeats per case alternated which arm went first, reversing the starting order on successive cases. Each specialist attempt launched three concurrent sessions, each combined attempt one. The table shows median / nearest-rank p90 over all attempts per arm, including invalid responses. Valid pairs require two usable reports.
+
+| Case | Valid pairs | Specialist input | Combined input | Specialist seconds | Combined seconds |
+|---|---:|---:|---:|---:|---:|
+| app-duration | 3 | 7,462 / 7,462 | 2,852 / 2,852 | 9.127 / 9.955 | 8.892 / 10.545 |
+| app-cart | 3 | 7,093 / 7,093 | 2,729 / 2,731 | 7.729 / 8.137 | 6.39 / 8.355 |
+| app-orders | 3 | 7,201 / 7,202 | 2,766 / 2,767 | 11.379 / 12.833 | 14.499 / 14.82 |
+| app-page | 0 | 7,003 / 7,004 | 2,700 / 2,700 | 5.262 / 6.003 | 4.156 / 4.368 |
+
+The specialists made 36 calls using 86,274 input and 23,878 output tokens. The combined arm made 12 calls using 33,140 input and 12,026 output tokens. Input sums uncached, cache-read and cache-creation tokens once per call. The nine valid pairs alone used 65,264 and 25,041 input tokens respectively. These figures exclude the parent and do not establish billing or end-to-end savings.
+
+Three pagination attempts returned tool-call text in place of the required JSON, two specialist attempts and one combined attempt. Tools were disabled. Under the existing grading rules a single invalid combined response disqualifies the proposed change. Invalid specialist reports instead create gaps in the comparison. The specialist arm failed more often here, so the decision does not establish that specialists are more reliable. The grader retained all three failures. No attempt was replaced. The remaining cases need human adjudication of 31 blinded findings. Recall, false positives and behavior preservation remain unknown. Neither a favorable human grade nor lower input would repair the failed dispatch in this batch.
+
+The operator used Claude Code 2.1.346, `claude-sonnet-5-5`, high effort, the bundled code-simplifier instructions and fresh empty directories outside the repository. Safe mode, project-only settings, disabled tools and slash commands, empty strict MCP and no session persistence kept the prompts isolated. Managed policy may still apply. EN40 was off for every recorded attempt. Before the trial a separate readiness prompt checked that the CLI accepted the isolation flags and selected the requested model. It contributed no measurements. The bundled agent file had SHA256 `8165905285d6457975f11d84281d168af8705906c04576c7e86048a87c8ea61b`. The raw replies, usage, shuffled packet and private lookup stay in the ignored batch. The earlier EN41 batch still grades as insufficient under the original suite.

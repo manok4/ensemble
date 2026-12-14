@@ -126,6 +126,96 @@ cmd_start() {
   printf '%s\n' "$path"
 }
 
+# Verify once, before recording success. Replay uses the stamped row because
+# the ignored run directory may have been cleaned up since the check.
+check_qa_result() {
+  local top branch
+  top=$(git rev-parse --show-toplevel) || return 1
+  branch=$(git symbolic-ref --short -q HEAD) || return 1
+  python3 -I - "$TRAIL" "$top" "$branch" "$1" "$2" <<'PY'
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+trail, root = map(Path, sys.argv[1:3])
+branch, status, evidence = sys.argv[3:]
+
+
+def require(condition, reason):
+    if not condition:
+        sys.exit("ensemble-conductor-trail: " + reason)
+
+
+def verify():
+    last, attempted = None, False
+    with trail.open(encoding="utf-8") as stream:
+        for line in stream:
+            last = line.rstrip("\n").split("\t")
+            require(len(last) == 7 and line.endswith("\n"), "invalid trail")
+            if last[1] in ("decision", "stage") and last[2] == "qa" and last[5] in ("started", "failed", "fallback"):
+                attempted = True
+    require(last, "empty trail")
+    if status == "skipped":
+        require(not attempted and evidence == "needs_browser false", "invalid QA skip")
+        return
+
+    stamp, event, stage, row_branch, _, what, run = last
+    require((event, stage, row_branch, what, run) == ("decision", "qa", branch, "started", trail.stem),
+            "fresh QA dispatch required")
+    report = re.fullmatch(
+        r"([1-9][0-9]*) flows: \1 Pass, 0 Fail, 0 Skip; [0-9]+ bugs fixed; checks: pass; "
+        r"selected: (\[.*\]); link: (.+); page: (.+)",
+        evidence)
+    require(report and not re.search(r"[\r\n\t]", evidence), "incomplete QA report")
+    count, selected, link, page = report.groups()
+    selected = json.loads(selected)
+    require(isinstance(selected, list) and len(selected) == int(count)
+            and all(isinstance(item, str) and item.strip() for item in selected), "invalid selection")
+    if link.startswith("none: "):
+        require(link[6:].strip(), "missing link reason")
+    else:
+        url = urlsplit(link)
+        require(url.scheme in ("https", "http") and url.hostname and not re.search(r"\s", link),
+                "invalid QA link")
+
+    page = Path(page)
+    run_id = page.parent.name
+    require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", run_id), "invalid QA run ID")
+    start = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
+    require(start <= datetime.strptime(run_id, "%Y%m%dT%H%M%SZ") <= datetime.now(timezone.utc).replace(tzinfo=None),
+            "stale QA run")
+    expected = root.resolve() / ".test-output" / "qa" / run_id / "index.html"
+    require(".." not in page.parts and page.parts[-4:] == expected.parts[-4:]
+            and page.resolve() == expected,
+            "unexpected QA page")
+    ledger = expected.with_name("flows.json")
+    for item in (expected, ledger):
+        require(item.resolve() == item and item.is_file() and item.stat().st_size > 0
+                and item.stat().st_mtime_ns > trail.stat().st_mtime_ns,
+                "missing, linked or stale QA file")
+    data = json.loads(ledger.read_text(encoding="utf-8"))
+    require(isinstance(data, dict) and data.get("run_id") == run_id, "wrong QA run")
+    flows = data.get("flows")
+    require(isinstance(flows, list) and len(flows) == int(count), "wrong QA flow count")
+    ids = set()
+    for flow in flows:
+        require(isinstance(flow, dict) and flow.get("outcome") == "Pass", "unverified flow")
+        name = flow.get("id")
+        require(isinstance(name, str) and name.strip() and name.strip() not in ids, "invalid flow ID")
+        ids.add(name.strip())
+    require(ids == {item.strip() for item in selected}, "wrong selected flow IDs")
+
+
+try:
+    verify()
+except (ValueError, OSError, RuntimeError) as exc:
+    sys.exit(f"ensemble-conductor-trail: invalid QA evidence ({exc})")
+PY
+}
+
 cmd_log() {
   [ $# -eq 4 ] || die 2 "log <event> <stage> <what> <why-or-evidence>"
   case "$1" in stage|decision|question) ;; *) die 2 "unknown event: $1" ;; esac
@@ -137,6 +227,12 @@ cmd_log() {
   if [ "$1:$3" = decision:started ]; then
     [ "$TRAIL" = "$DIR/$4.tsv" ] || die 3 "run-mismatch"
   fi
+  case "$1:$2:$3" in
+    stage:qa:ok|stage:qa:skipped)
+      check_qa_result "$3" "$4" || die 3 "cannot record QA result"
+      if [ "$3" = ok ]; then set -- "$1" "$2" "$3" "browser-verified: $4"; fi
+      ;;
+  esac
   row "$TRAIL" "$1" "$2" "$3" "$4"
   case "$1:$2:$3" in stage:*|decision:*:redispatch|decision:*:fallback|decision:route:plan) close_stale_runs ;; esac
 }
@@ -343,9 +439,14 @@ def fold(rows):
     remaining = list(routes[route])
     raw = anchor = blocked = retry = None
     fallbacks = set()
+    qa_attempted = qa_pending = False
     fix_retries = 0
     rerouted = stopped = resumed = legacy_local = False
     for event, stage, branch, head, what, why in rows:
+        after_dispatch = qa_pending
+        qa_pending = (event, stage, what) == ("decision", "qa", "started")
+        if qa_pending or (event, stage, what) in (("stage", "qa", "failed"), ("decision", "qa", "fallback")):
+            qa_attempted = True
         if event == "resume":
             resumed = True
             stopped = False
@@ -404,6 +505,12 @@ def fold(rows):
             blocked = "failed"
             continue
         require(why.strip() not in ("", "-"), "missing-evidence")
+        if stage == "qa":
+            if what == "skipped":
+                require(not qa_attempted and why == "needs_browser false", "unverified-qa")
+            else:
+                require(after_dispatch and why.startswith("browser-verified: "),
+                        "unverified-qa")
         if what == "skipped":
             require(stage in ("plan", "qa", "learn", "ship"), "invalid-skip")
         if stage == "plan":

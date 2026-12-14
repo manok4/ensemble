@@ -60,8 +60,17 @@ def validate_cases(rows):
     return result
 
 
-def cases():
-    return validate_cases(parse((HERE / "simplify-cases.json").read_text()))
+SUITES = {"original": "simplify-cases.json", "application": "simplify-application.json"}
+
+
+def cases(suite="original", batch=None):
+    items = validate_cases(parse((HERE / SUITES[suite]).read_text()))
+    if batch is not None:
+        # Include excluded routes and unfinished attempts, even before recording.
+        for arm in batch.glob("*/*/*"):
+            if arm.is_dir():
+                require(arm.parent.parent.name in items, "attempt outside selected suite")
+    return items
 
 
 def git(folder, *args):
@@ -70,7 +79,7 @@ def git(folder, *args):
                                     "-c", "user.email=eval@example.invalid", *args], cwd=folder)
 
 
-def materialize(item, folder):
+def materialize(item, folder, *, suite="original"):
     """Create only a disposable repo. Fixture paths are validated before writing."""
     validate_cases([item])
     require(not any(folder.iterdir()), "checkout must be empty")
@@ -111,7 +120,10 @@ def materialize(item, folder):
     else:
         route = "ordinary"
     require(route == item["route"], f"unexpected route for {item['id']}: {route}")
-    patch = git(folder, "diff", "--no-color", "--full-index", "main...HEAD", "--", *code) if code else b""
+    # Application sessions have no file tools. Include the helpers they can reuse.
+    context = ["--unified=100"] if suite == "application" else []
+    patch = git(folder, "diff", "--no-color", "--full-index", *context,
+                "main...HEAD", "--", *code) if code else b""
     return route, patch
 
 

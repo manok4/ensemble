@@ -82,4 +82,11 @@ for term in "Before Ship recheck Build's audit and Git" 'Stop on missing proof' 
   assert_contains "$(cat "$SK")" "$term" "stage handoff requires $term"
 done
 assert_contains "$(cat "${SK%/*}/references/resume.md")" 'from the start row' 'restore the request without the full trail'
+for term in 'checks: pass; selected:' 'all selected flows pass' 'at least one flow' 'needs_browser false' 'even under `--no-ship`' 'log stage qa failed' 'never retry as a skip'; do
+  assert_contains "$(cat "$SK")" "$term" "required browser check includes $term"
+done
+assert_contains "$(cat "${SK%/*}/references/resume.md")" 'unverified-qa' 'manual reconciliation for old QA results'
+assert_contains "$(cat "$QA/CONTRACT.md")" 'flows.json' 'the QA contract describes its local proof'
+ui="$REPO_ROOT/tests/evals/behavioral/conductor-ui-runs-qa/expect.json"
+assert_contains "$(jq -r '.judge[].expectation' "$ui")" 'at least one passing browser flow' 'the UI case requires observed browser coverage'
 report

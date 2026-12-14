@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 43
+total_entries: 47
 ---
 
 # Plans — index
@@ -59,3 +59,7 @@ _(none)_
 - [`EN42-improvement_pr-feedback-handoff.md`](../plans/completed/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (shipped 2026-12-13)
 - [`EN43-improvement_workflow-benchmarks.md`](../plans/completed/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (shipped 2026-12-14)
 - [`EN44-improvement_verification-reuse.md`](../plans/completed/EN44-improvement_verification-reuse.md) — **EN44** Reuse receipts for configured project checks (shipped 2026-12-14)
+- [`EN45-improvement_benchmark-reliability.md`](../plans/completed/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (shipped 2026-12-14)
+- [`EN46-improvement_small-fix.md`](../plans/completed/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (shipped 2026-12-14)
+- [`EN47-improvement_conductor-browser.md`](../plans/completed/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (shipped 2026-12-14)
+- [`EN48-improvement_application-trial.md`](../plans/completed/EN48-improvement_application-trial.md) — **EN48** Evaluate combined simplification on application changes (shipped 2026-12-14)

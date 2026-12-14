@@ -1,0 +1,97 @@
+[
+  {
+    "id": "app-duration",
+    "before": {
+      "duration.py": "import re\n\n\ndef seconds(value):\n    match = re.fullmatch(r\"([0-9]+)([hms])\", value.strip())\n    if match is None:\n        raise ValueError(\"bad duration: \" + value)\n    return int(match[1]) * {\"h\": 3600, \"m\": 60, \"s\": 1}[match[2]]\n"
+    },
+    "after": {
+      "duration.py": "import re\n\n\ndef seconds(value):\n    match = re.fullmatch(r\"([0-9]+)([hms])\", value.strip())\n    if match is None:\n        raise ValueError(\"bad duration: \" + value)\n    return int(match[1]) * {\"h\": 3600, \"m\": 60, \"s\": 1}[match[2]]\n\n\ndef total_seconds(durations):\n    \"\"\"Sum imported durations, stopping at the first malformed cell.\"\"\"\n    total = 0\n    for value in durations:\n        match = re.fullmatch(r\"([0-9]+)([hms])\", value.strip())\n        if match is None:\n            raise ValueError(\"bad duration: \" + value)\n        total += int(match[1]) * {\"h\": 3600, \"m\": 60, \"s\": 1}[match[2]]\n    return total\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "reuse",
+        "path": "duration.py",
+        "first": 15,
+        "last": 18,
+        "remedy": "Use seconds(value) in the sum, retaining iteration order and error behavior."
+      }
+    ]
+  },
+  {
+    "id": "app-cart",
+    "before": {
+      "cart.py": "def item_count(lines):\n    return sum(quantity for _, quantity in lines)\n"
+    },
+    "after": {
+      "cart.py": "def item_count(lines):\n    return sum(quantity for _, quantity in lines)\n\n\ndef cart_lines(items, selected):\n    \"\"\"Return purchasable selections in the order displayed, including repeats.\"\"\"\n    lines = []\n    for sku, quantity, available in items:\n        if sku in selected:\n            if available:\n                if quantity > 0:\n                    lines.append((sku, quantity))\n    return lines\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "quality",
+        "path": "cart.py",
+        "first": 9,
+        "last": 12,
+        "remedy": "Flatten the three nested filters with the same short-circuit order."
+      }
+    ]
+  },
+  {
+    "id": "app-orders",
+    "before": {
+      "orders.py": "def branch_key(label):\n    return \" \".join(label.casefold().split())\n"
+    },
+    "after": {
+      "orders.py": "def branch_key(label):\n    return \" \".join(label.casefold().split())\n\n\ndef branch_counts(orders: list[tuple[int, str]], hidden: tuple[int, ...]):\n    \"\"\"Group visible orders by branch, preserving first appearance.\"\"\"\n    counts = {}\n    for number, branch in orders:\n        if number in set(hidden):\n            continue\n        key = \" \".join(branch.casefold().split())\n        counts[key] = counts.get(key, 0) + 1\n    return counts\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "reuse",
+        "path": "orders.py",
+        "first": 11,
+        "last": 11,
+        "remedy": "Call branch_key to normalize the label."
+      },
+      {
+        "dimension": "efficiency",
+        "path": "orders.py",
+        "first": 8,
+        "last": 9,
+        "remedy": "Build the lookup set once for the immutable tuple of hidden order numbers."
+      }
+    ]
+  },
+  {
+    "id": "app-page",
+    "before": {
+      "page.py": "def list_orders(store):\n    return store.all_orders()\n"
+    },
+    "after": {
+      "page.py": "def list_orders(store):\n    return store.all_orders()\n\n\ndef page_orders(orders, page, size):\n    \"\"\"Page numbers start at one. The last page may be short.\"\"\"\n    if page < 1 or size < 1:\n        raise ValueError(\"page and size must be positive\")\n    start = (page - 1) * size\n    return orders[start:start + size]\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": []
+  }
+]

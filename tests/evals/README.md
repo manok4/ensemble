@@ -32,6 +32,8 @@ tests/evals/run-behavioral all --runs 3
 
 Each case is `behavioral/<case>/` with `prompt.md`, `expect.json`, and `base/` (or `base_from` naming another case's `base/`). A review case also has `change/`, overlaid on a `feature` branch. `tests/evals/grade` documents every field and validates a case before any token is spent.
 
+**Review identity.** Only the isolated root ledger identifies the run. For ledger `en-review-<id>.jsonl`, the runner accepts one fresh report under `/tmp/ensemble/en-review/en-review-<id>/` or the legacy `<id>/`. With no unique match the runner grades inline output only. A directory mentioned in prose cannot establish identity.
+
 **Grading uses facts first.** A review run is matched against the planted defects by finding location: same file, a line inside the defect's range plus or minus 3, and severity at or above the case's minimum. Each finding matches one defect at most.
 - **recall** is matched defects over planted ones. It is `null` for a clean case.
 - **precision** is matching findings over all actionable findings. It is `null` when there are none. Precision is reported but never gates, because an unmatched finding may still be real.
@@ -52,6 +54,10 @@ A case with `stops: true` expects the opposite: the right outcome is stopping fo
 - **`risk`:** the unit's risk is the value named.
 - **`last`:** the unit comes last in the plan.
 - **`before`:** the unit precedes the one matching that regex.
+
+A lint timeout or an error without a findings report fails the run. Exit 1 with only P2 or P3 findings is allowed.
+
+In the column rename case, “Run backfill”, “Run the batched backfill” and “Backfill existing rows using the resumable script” count as execution. “Backfill script” and “Write backfill runbook” count as preparation. The final destructive unit must name removal of the old column, such as “Drop users.fullname”. Relaxing NOT NULL leaves the column in place.
 
 A pattern may match several units, because real plans split one step across units. `before` compares the first unit each pattern matches, `last` takes the last match, and `risk` must hold for every match. Plan cases run `/en-plan --no-peer`, and the prompt tells it to take its recommended answers, since nobody answers questions in a headless run. The judge reads the session output and the plan file together.
 
@@ -138,6 +144,8 @@ The checker follows backticked and linked `references/` paths transitively. A re
 
 These are whole-file estimates for the named paths. An agent may read a section, reread a file or skip a reference. A read by a helper or a reviewer may never enter the host context. Keep observed traces separate. The measure excludes the project diff, tool output, script implementation and model responses. Do not convert bytes into a token or billing estimate.
 
+The Conductor UI case requires completed browser coverage and a page or review link. A missing browser correctly stops Conductor but does not pass the coverage benchmark. The backend case still requires an explicit skip. Historical invocation-only grades are not evidence of browser coverage.
+
 The two fresh Plan cases run through Build and its Simplify and cross Review stages with shipping disabled. Only the UI case runs QA. The successful bug fix includes Debug, quick Review and Ship. The clean reroute reaches Plan and Build. The edited reroute stops at the risk check. Resume picks up after Build with QA pending, and resumed Fix retains the no-ship restriction. Standalone reviews include report-only, explicit host, quick, full cross, a raised tier and a failed peer followed by a second brief read.
 
 ## Simplifier comparison
@@ -145,6 +153,22 @@ The two fresh Plan cases run through Build and its Simplify and cross Review sta
 This experiment runs outside Build. The cases in `simplify-cases.json` are small synthetic Python changes and controls. Review their `substantive` classification against Simplify step 3a when editing the manifest. The case test materializes each branch, checks the real review tier and checks the expected findings against changed lines on the new side. Line numbers and seed ranges are inclusive.
 
 Only an explicitly substantive, quick, bare branch with no risk flags, excluded paths, gates or destructive work qualifies. Documentation alone skips dispatch. Mixed patches send only the code. Other cases retain the ordinary route and receive no trial prompts. A fixture that disagrees with its expected route or tier stops preparation. No result from this set alone changes production policy.
+
+### Application comparison
+
+The default `original` suite preserves the EN41 cases. Choose `--suite application` on both prepare and grade for the [application manifest](simplify-application.json). Use a fresh batch per suite. The runner and grader refuse mixed case directories, even for unfinished attempts. Record uses the prepared directory.
+
+The examples adapt duration parsing, cart selection and order handling from `behavioral/` to the existing Python eligibility rules. The clean pagination case tests restraint. Each patch includes the surrounding helpers so the model needs no tools. These are controlled examples, not production patches. For this suite use a fresh empty working directory outside the repository per session, disable all tools and inherited instructions, and send only the prepared prompt with the same simplifier agent instructions. Record the exact settings with the batch. The paired evidence and human grading rules below still apply.
+
+```sh
+export ENSEMBLE_SIMPLIFY_BATCH=application-trial
+export ENSEMBLE_EVAL_FOCUSED_TESTING=0
+tests/evals/simplify-trial prepare app-duration control 1 --suite application
+# After recording all pairs, create the blind packet once.
+batch="tests/evals/results/$ENSEMBLE_SIMPLIFY_BATCH"
+(set -C; tests/evals/grade-simplify "$batch" --suite application --blind > "$batch/blind.json")
+tests/evals/grade-simplify "$batch" --suite application
+```
 
 ### Prepare and record a pair
 
@@ -158,7 +182,7 @@ export GIT_OPTIONAL_LOCKS=0
 dir=$(tests/evals/simplify-trial prepare reuse control 1)
 ```
 
-Each new arm gets an exclusive directory in the ignored `tests/evals/results/` tree. A `route.json` file ends preparation for excluded cases. Otherwise launch fresh, read-only code-simplifier sessions in the printed directory's `checkout/`. Disable inherited project instructions and restrict reads to that checkout. Record those settings alongside the batch. The results directory is inside the repository, so a fresh session alone cannot guarantee isolation. Keep optional Git locks off so a status read cannot refresh the index and trip the write check. Give each session exactly one numbered prompt. Launch the three control prompts concurrently in reuse, quality, efficiency order. Launch the candidate's single prompt once. Never apply edits. The shared JSON suffix replaces the normal response format for this experiment only.
+Each new arm gets an exclusive directory in the ignored `tests/evals/results/` tree. A `route.json` file ends preparation for excluded cases. For the original suite launch fresh, read-only code-simplifier sessions in the printed directory's `checkout/`. Disable inherited project instructions and restrict reads to that checkout. Record those settings alongside the batch. The results directory is inside the repository, so a fresh session alone cannot guarantee isolation. Keep optional Git locks off so a status read cannot refresh the index and trip the write check. Give each session exactly one numbered prompt. Launch the three control prompts concurrently in reuse, quality, efficiency order. Launch the candidate's single prompt once. Never apply edits. The shared JSON suffix replaces the normal response format for this experiment only.
 
 Record the actual host, model, effort, call count and one **raw JSON string** per call in prompt order in `host.json` outside the checkout. See `fixtures/simplify-trial.json` for response examples. Use the following shape for the operator report.
 

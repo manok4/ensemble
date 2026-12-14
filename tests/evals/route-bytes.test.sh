@@ -76,4 +76,8 @@ jq -e '.cases | map_values([.reads[] | select(.path | endswith("/SKILL.md")) | .
   "explicit-host":"review", "raised-full":"review", "peer-fallback":"review"
 }' "$T/report" >/dev/null
 assert_exit_code 0 "$?" "retain all thirteen control routes and their nested stages"
+jq -e 'all(.cases[].reads[]; .path != "skills/en-fix/references/run-metrics.md")' "$T/report" >/dev/null
+assert_exit_code 0 "$?" "routine fixes never need the Fix metrics schema"
+jq -e '[.cases | to_entries[] | select(any(.value.reads[]; .path == "skills/en-fix/references/risk-override.md")) | .key] == ["edited-reroute"]' "$T/report" >/dev/null
+assert_exit_code 0 "$?" "only the route that discovers risk after editing reads the override policy"
 report

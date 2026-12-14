@@ -109,6 +109,23 @@ with TemporaryDirectory() as tmp:
         r=json.loads(p.read_text())
         save(p,{**r,"input_tokens":100+r["repeat"]})
     assert "no median input reduction" in fresh_grade("reject")["cases"]["reuse"]["failures"]
+with TemporaryDirectory() as tmp:
+    batch=Path(tmp)
+    report=run("--suite", "application")
+    assert report["decision"] == "insufficient" and set(report["cases"]) == set(cases("application"))
+    pending=batch/"app-page"/"1"/"control"
+    pending.mkdir(parents=True)
+    save(pending/"prepared.json", {"case":"app-page"})
+    assert "unfinished attempts" in run("--suite","application")["reasons"]
+    def refuse(*args):
+        p=subprocess.run(["./grade-simplify",batch,*args], capture_output=True)
+        assert p.returncode != 0 and not (batch/"lookup.private.json").exists()
+    refuse("--blind")
+    other=batch/"reuse"/"1"/"candidate"
+    other.mkdir(parents=True)
+    save(other/"prepared.json", {"case":"reuse"})
+    refuse("--suite","application","--blind")
+
 PY
 then
   pass "blind matching, coverage, pair eligibility and cost thresholds"
