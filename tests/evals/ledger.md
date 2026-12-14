@@ -196,3 +196,68 @@ Run `tests/en-resolve-pr/feedback-race.test.sh` with `EN42_CONTROL_READER` point
 | EN42 | 2 | 2 | 2 | 1 |
 
 Each full fixture read made four CLI queries. Head and trust checks were supplied as fixture inputs. This measures feedback visibility under a scripted verdict, not total API traffic, latency, token cost or live model behavior. Standalone resolution pays the same cost for write checks without any context savings. The verdict and cycle rules have text checks only. A change after the last read can still race a write. A fresh session or uncertain visibility requires full feedback.
+
+## EN43 workflow comparison, 2026-12-13 to 2026-12-14
+
+**Keep the verified PR handoff. Hold both reviewer experiments.** These fixtures do not establish a faster workflow or a lower bill. No default changes follow from this comparison.
+
+| Phase | Control to candidate | Recommendation | Evidence and limits |
+|---|---|---|---|
+| EN36 | `5f2278d` to `d911c90` | Investigate | The three cart stage pairs above saved one duplicate suite each on the unchanged tree. Three more stale pairs ran the full checks twice in both arms. All six scheduled backend runs skipped QA. An extra backend control stopped before grading. |
+| EN37 | `d911c90` to `e9e187b` | Investigate | In three read comparisons, fresh Plan shrank from 503,845 to 498,961 bytes, quick Review from 160,269 to 156,316 and the equal-weight sum from 3,456,272 to 3,416,810. The behavioral evidence was incomplete. |
+| EN38 | `e9e187b` to `cf062b6` | Investigate | The modeled resume path fell from 96,111 to 94,094 bytes in all three comparisons. Build and Ship interruption checks passed three times each on the retained code. We lack paired live read counts for those two interruptions. |
+| EN39 | `cf062b6` to `8dcf218` | Investigate | Keep both prototypes withdrawn. The three pairs per scenario above failed the cost tests for handoff and research separately. The merged code kept drift checks. Comparing that revision cannot reproduce the removed experiments. |
+| EN40 | `8dcf218` to `7474018` | Investigate | The six scheduled reports identified both defects and disclosed zero unread files. Only one pair had matching report IDs on both sides. Each testing agent in that pair reported four uncached input tokens. The repeated patch comparison above remains an offline estimate. |
+| EN41 | `7474018` to `73f1fa9` | Investigate | The separate blind grader returned insufficient for the 15 existing pairs across five cases. No human adjudication was available. Keep three calls. |
+| EN42 | `73f1fa9` to `ba6f7d4` | Retain | Three pairs with the frozen EN35 reader gave identical effects and 14,377 versus 9,740 visible bytes each time. The median and p90 paired change were both minus 4,637 bytes. Keep the two additional full checks and two targeted checks. |
+| Combined | `5f2278d` to `ba6f7d4` | Investigate | Missing quality evidence blocks retention independently of root time. |
+
+**Method.** Use the [comparison protocol](README.md#comparing-workflow-revisions) and [manifest](efficiency-cases.json). For the EN37 control, `33d96dd` supplies only the read manifest and counter over EN36. For stale QA use the receipt fixture's ordinary and orchestrated Build paths, edit a source file before QA and check the full fallback log. For the PR fixture invert the two exercise calls in the middle pair. Each local fixture used scratch data. Mechanical comparisons exclude model calls.
+
+For the live cases use Claude Code with default effort, unknown cache state, isolated scratch repositories, offline packages, no user MCP servers and a local substitute for GitHub. Apply the same fixture and grader to both archived revisions. Alternate the order across three repeats. Use the default review mode for each fixture. Enable focused testing only for EN40 candidates. Verify dispatch from the testing agent's prompt. Count its reported `input_tokens` once per distinct assistant message ID. Cache creation and reads are separate. That small uncached count cannot establish total context size. No other host ran this full matrix.
+
+**Limits.** A grade checks only the fixture's assertions. All six combined cart runs reached QA but lacked browser evidence. The Chrome observations above apply only to the earlier stage comparison. Focused coverage is self-reported. Testing tool calls confirmed full patch access in each scheduled run, including the focused dispatches. Clean peer reviews allow lower-priority suggestions. EN37 reported the same two concerns about null inputs and missing edge tests on both sides. Their false-positive counts remain unadjudicated. In the migration case, the title matcher sometimes counted dropping a constraint as dropping the column, or writing the backfill script as executing it. Keep the resulting failures. The plan-only endpoint case checks retry handling without observing an approval stop.
+
+Separate the root clock from launcher time. One small-fix control logged 107 root seconds and the CLI returned after 1,299 seconds. Do not add the review and shipping times to the root. Runs overlapped on one machine. Three samples give a weak tail estimate and no production latency forecast.
+
+### Live attempts and paired results
+
+The 21 case comparisons used three scheduled pairs each. Seven extra controls came from the runner's default repeat count before switching to `--runs 1`. Two quick reviews failed grading, two small fixes and two focused reviews passed, and one backend attempt stopped before grading. All seven remain unmatched. The 133 live attempts yielded 79 passed, 17 failed, 36 unavailable and one stopped record. Keep the 24 scripted stage records separate. They cover three pairs each for UI, stale QA, route reads and edited feedback.
+
+The table counts scheduled fixture passes out of three per arm. The last column counts pairs accepted by the comparator after checking the required gates and matching providers. A failed grade without a confirmed safety violation makes a group insufficient. Passing three pairs cannot cancel an extra unmatched attempt.
+
+| Phase | Case | Control | Candidate | Accepted pairs |
+|---|---|---:|---:|---:|
+| EN36 | Backend | 3 | 3 | 3 |
+| EN37 | Direct improvement | 2 | 3 | 2 |
+| EN37 | Quick review | 2 | 3 | 1 |
+| EN37 | Clean review | 3 | 3 | 0 |
+| EN37 | Risk override | 3 | 3 | 3 |
+| EN37 | Small bug | 3 | 3 | 3 |
+| EN38 | Migration | 3 | 1 | 1 |
+| EN38 | Risk override | 3 | 3 | 3 |
+| EN39 | Planned multi-file | 3 | 2 | 0 |
+| EN40 | Clean review | 3 | 3 | 0 |
+| EN40 | Focused review | 3 | 3 | 1 |
+| EN40 | Seeded review | 3 | 3 | 3 |
+| Combined | Backend | 3 | 3 | 3 |
+| Combined | Direct improvement | 2 | 2 | 2 |
+| Combined | Migration | 1 | 0 | 0 |
+| Combined | Planned multi-file | 2 | 2 | 0 |
+| Combined | Clean review | 3 | 3 | 0 |
+| Combined | Seeded review | 3 | 3 | 3 |
+| Combined | Risk override | 2 | 3 | 2 |
+| Combined | Small bug | 3 | 3 | 3 |
+| Combined | UI | 3 | 3 | 0 |
+
+The original runner sometimes copied a concurrent session's envelope when the reviewer printed only the directory. Regrading the saved reports against the same expectations corrected four apparent seeded misses, two in EN40 and two combined. All four isolated root IDs matched the corrected reports. Five other passing reports used nonstandard directories and could not be linked by ID. Their fixture grades remain visible but the comparator excludes them. The quick review failures lacked usable tier or location evidence. One combined risk override failed its judge for incomplete review evidence. The Plan failures included invalid risk labels. Neither the interruption regressions, the withdrawn EN39 experiments, the repeated-patch estimate nor the unadjudicated EN41 batch supplied complete paired records for their respective gates.
+
+Three combined cases qualified for timing on `claude-opus-5-5`. The focused testing specialist ran on `claude-sonnet-5-5`. For each timing row, values are root seconds as median / nearest-rank p90. Deltas are candidate minus control within each repeat.
+
+| Case | Peer | Control | Candidate | Paired delta |
+|---|---|---:|---:|---:|
+| Backend | Antigravity | 314 / 322 | 288 / 336 | +22 / +36 |
+| Seeded review | Antigravity | 161 / 169 | 154 / 170 | -15 / +14 |
+| Small bug | None | 94 / 103 | 103 / 127 | +14 / +24 |
+
+The backend medians moved down even though two individual pairs took longer. The small bug failed the median cost test. Do not claim an overall speedup.

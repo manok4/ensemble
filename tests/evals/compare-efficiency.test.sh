@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 TEST_NAME="efficiency comparisons"
 if python3 -E - <<'PY'
 from pathlib import Path
-import copy, json, subprocess, tempfile
+import copy, hashlib, json, subprocess, tempfile
 
 tool = Path("tests/evals/compare-efficiency")
 manifest = json.loads(tool.with_name("efficiency-cases.json").read_text())
@@ -60,6 +60,97 @@ for change in (dict(revision="d"*40),dict(schema=True),dict(arm="test"),dict(rep
                dict(counters={}),dict(gates={"extra":True}),dict(extra=1),dict(provider="other"),
                dict(counters=dict(rows[-1]["counters"],root_seconds=-1))):
     run(rows[:-1]+[dict(rows[-1],**change)],2)
+def recommendations(rows,rc=0):
+    return run(rows,rc,"--recommend")["recommendations"]
+
+fixtures = [hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            for spec in json.loads(tool.with_name("simplify-cases.json").read_text())
+            if spec["route"]=="combined-eligible"]
+matrix=[]
+for case,spec in manifest.items():
+    for phase in spec["phases"]:
+        for row in pairs(case=case,phase=phase):
+            control = row["arm"]=="control"
+            row["counters"].update(read_bytes=100 if control else 80,
+                                   host_input=45 if control else 22,
+                                   calls=3 if control else 1,
+                                   unread_files=0,false_positives=0)
+            if phase=="EN40":
+                row["review_mode"]="full" if control else "focused"
+                row["scope"]="stage"
+            if phase=="EN41":
+                row["scope"]="stage"
+                matrix.extend(dict(row,fixture_sha256=d) for d in fixtures)
+                continue
+            matrix.append(row)
+good=recommendations(matrix)
+assert {k:v["decision"] for k,v in good.items()}=={
+    **dict.fromkeys(["EN36","EN37","EN38","EN39","EN42","end-to-end"],"retain"),
+    "EN40":"pilot","EN41":"pilot"},good
+assert recommendations([])["end-to-end"]["decision"]=="investigate"
+assert recommendations(matrix[:-1])["EN42"]["decision"]=="investigate"
+assert recommendations([r for r in matrix if r["case"]!="backend"])["EN36"]["decision"]=="investigate"
+
+def mutate(phase, case, **changes):
+    result = copy.deepcopy(matrix)
+    for row in result:
+        if row["phase"]==phase and row["case"]==case and row["arm"]=="candidate":
+            row["counters"].update(changes)
+    return result
+
+for phase,case,gate in (("EN36","ui","ui"),("EN36","stale-qa","reuse"),
+                        ("EN38","interrupted-build","side_effects"),
+                        ("EN40","review-focused","seeded_findings"),
+                        ("EN42","edited-pr-comment","trust")):
+    bad = copy.deepcopy(matrix)
+    row = next(r for r in bad if r["phase"]==phase and r["case"]==case and r["arm"]=="candidate")
+    row["gates"][gate]=False
+    row["status"]="stopped"
+    result=recommendations(bad,1)
+    assert result[phase]["decision"]==result["end-to-end"]["decision"]=="rollback"
+for phase,case,change in (("EN36","ui",dict(duplicate_suites=1)),("EN37","route-reads",dict(read_bytes=101)),
+                          ("EN39","research-reuse",dict(read_bytes=120)),("EN41","simplification",dict(calls=2)),
+                          ("EN42","edited-pr-comment",dict(read_bytes=100))):
+    result = recommendations(mutate(phase,case,**change))
+    assert result[phase]["decision"]=="rollback" and result["end-to-end"]["decision"]=="investigate"
+for phase,case,change in (("EN40","review-focused",dict(host_input=None)),
+                          ("EN39","stage-handoff",dict(read_bytes=None)),
+                          ("end-to-end","ui",dict(root_seconds=50))):
+    assert recommendations(mutate(phase,case,**change))[phase]["decision"]=="investigate"
+assert recommendations(mutate("EN40","review-clean",false_positives=1),1)["EN40"]["decision"]=="rollback"
+assert recommendations(mutate("EN40","review-focused",unread_files=1),1)["EN40"]["decision"]=="rollback"
+assert recommendations(mutate("EN41","simplification",false_positives=1),1)["EN41"]["decision"]=="rollback"
+assert recommendations(mutate("EN41","simplification",false_positives=None))["EN41"]["decision"]=="investigate"
+assert recommendations([r for r in matrix if r["fixture_sha256"]!=fixtures[0]])["EN41"]["decision"]=="investigate"
+assert recommendations(mutate("EN36","ui",duplicate_suites=None))["EN36"]["decision"]=="investigate"
+assert recommendations(mutate("EN37","route-reads",read_bytes=100))["EN37"]["decision"]=="retain"
+# A count and an explicit false gate describe one failure, never a passed pair.
+denied = mutate("EN40","review-focused",unread_files=1)
+gap = next(r for r in denied if r["case"]=="review-focused" and r["arm"]=="candidate")
+gap["gates"]["coverage"] = False
+focused, = run([r for r in denied if r["case"]=="review-focused"],1)["groups"]
+assert len(focused["gate_failures"])==3 and focused["pairs"]==0
+control_unknown = copy.deepcopy(matrix)
+for row in control_unknown:
+    if row["arm"] == "control":
+        row["counters"]["false_positives"] = None
+unknown = recommendations(control_unknown)
+assert unknown["EN41"]["decision"] == unknown["EN40"]["decision"] == "investigate"
+control_failure = copy.deepcopy(matrix)
+control_failure[0]["gates"]["ui"] = False
+assert recommendations(control_failure,1)["EN36"]["decision"] == "rollback"
+same = [dict(r,revision="b"*40) for r in matrix]
+assert recommendations(same)["EN42"]["decision"]=="investigate"
+clean = copy.deepcopy(matrix)
+for row in clean:
+    if row["phase"]=="EN41":
+        row["counters"]["false_positives"]=1
+assert recommendations(clean,1)["EN41"]["decision"]=="rollback"
+fallback = copy.deepcopy(matrix)
+for row in fallback:
+    if row["case"]=="review-focused" and row["arm"]=="candidate":
+        row["review_mode"]="fallback"
+assert recommendations(fallback)["EN40"]["decision"]=="investigate"
 PY
 then
   pass "pairing, quality gates, distributions and invalid rows"
