@@ -12,7 +12,6 @@ total_entries: 42
 
 ## Active
 
-- [`EN42-improvement_pr-feedback-handoff.md`](../plans/active/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (in_progress)
 - [`EN43-improvement_workflow-benchmarks.md`](../plans/active/EN43-improvement_workflow-benchmarks.md) — **EN43** Decide which workflow changes earn their cost (in_progress)
 
 ## Completed
@@ -57,3 +56,4 @@ total_entries: 42
 - [`EN39-improvement_stage-context.md`](../plans/completed/EN39-improvement_stage-context.md) — **EN39** Pass validated evidence between isolated stages (shipped 2026-12-13)
 - [`EN40-improvement_focused-review-inputs.md`](../plans/completed/EN40-improvement_focused-review-inputs.md) — **EN40** Pilot focused testing input with full patch access (shipped 2026-12-13)
 - [`EN41-improvement_simplifier-experiment.md`](../plans/completed/EN41-improvement_simplifier-experiment.md) — **EN41** Compare one simplifier with three on routine changes (shipped 2026-12-13)
+- [`EN42-improvement_pr-feedback-handoff.md`](../plans/completed/EN42-improvement_pr-feedback-handoff.md) — **EN42** Pass PR feedback by reference and recheck it before acting (shipped 2026-12-13)
