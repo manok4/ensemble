@@ -81,7 +81,7 @@ done
 # number is caught anyway: dropping the phrase removes it from `declared`, and
 # if no real entry took its place the contiguity check above goes red.
 for d in $declared; do
-  hits=$(grep -rlE "\bD$d\b" skills/ tests/ 2>/dev/null \
+  hits=$(grep -rIlE --exclude-dir=.git "\bD$d\b" skills/ tests/ 2>/dev/null \
          | grep -vF 'decision-log-order.test.sh' | tr '\n' ' ')
   [ -z "$hits" ] \
     && pass "nothing cites D$d, which is declared never-issued" \
@@ -94,7 +94,7 @@ done
 # finds nothing, and cannot tell whether the decision was renumbered, retired,
 # or never existed.
 dangling=""
-for c in $(grep -rhoE '\bD[0-9]+\b' skills/ docs/ tests/ 2>/dev/null \
+for c in $(grep -rIhoE --exclude-dir=.git '\bD[0-9]+\b' skills/ docs/ tests/ 2>/dev/null \
            | grep -oE '[0-9]+' | sort -un); do
   printf '%s\n' "$nums" | grep -qx "$c" || dangling="$dangling D$c"
 done
