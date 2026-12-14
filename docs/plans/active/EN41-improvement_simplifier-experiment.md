@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN41
 title: Compare one simplifier with three on routine changes
-status: open
+status: in_progress
 location: active
 created: 2026-12-13
 shipped:

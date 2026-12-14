@@ -139,3 +139,9 @@ The checker follows backticked and linked `references/` paths transitively. A re
 These are whole-file estimates for the named paths. An agent may read a section, reread a file or skip a reference. A read by a helper or a reviewer may never enter the host context. Keep observed traces separate. The measure excludes the project diff, tool output, script implementation and model responses. Do not convert bytes into a token or billing estimate.
 
 The two fresh Plan cases run through Build and its Simplify and cross Review stages with shipping disabled. Only the UI case runs QA. The successful bug fix includes Debug, quick Review and Ship. The clean reroute reaches Plan and Build. The edited reroute stops at the risk check. Resume picks up after Build with QA pending, and resumed Fix retains the no-ship restriction. Standalone reviews include report-only, explicit host, quick, full cross, a raised tier and a failed peer followed by a second brief read.
+
+## Simplifier comparison
+
+This experiment runs outside Build. The cases in `simplify-cases.json` are small synthetic Python changes and controls. Review their `substantive` classification against Simplify step 3a when editing the manifest. The case test materializes each branch, checks the real review tier and checks the expected findings against changed lines on the new side. Line numbers and seed ranges are inclusive.
+
+Only an explicitly substantive, quick, bare branch with no risk flags, excluded paths, gates or destructive work qualifies. Documentation changes skip dispatch. Other cases retain the ordinary route and receive no trial prompts. A fixture that disagrees with its expected route or tier stops preparation. No result from this set alone changes production policy.

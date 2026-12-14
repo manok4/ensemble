@@ -1,0 +1,169 @@
+[
+  {
+    "id": "reuse",
+    "before": {
+      "catalog.py": "def label(value):\n    return value.strip().casefold().replace(\"_\", \" \")\n"
+    },
+    "after": {
+      "catalog.py": "def label(value):\n    return value.strip().casefold().replace(\"_\", \" \")\n\n\ndef display_name(item):\n    return item.name.strip().casefold().replace(\"_\", \" \")\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "reuse",
+        "path": "catalog.py",
+        "first": 5,
+        "last": 6,
+        "remedy": "Call the existing label helper instead of repeating the normalization chain."
+      }
+    ]
+  },
+  {
+    "id": "quality",
+    "before": {
+      "catalog.py": "from dataclasses import dataclass\n"
+    },
+    "after": {
+      "catalog.py": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Page:\n    title: str\n\n    def heading(self):\n        # Return the title.\n        return self.title\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "quality",
+        "path": "catalog.py",
+        "first": 9,
+        "last": 10,
+        "remedy": "Remove the comment that restates the return statement."
+      }
+    ]
+  },
+  {
+    "id": "efficiency",
+    "before": {
+      "catalog.py": "\"\"\"Catalog statistics.\"\"\"\n"
+    },
+    "after": {
+      "catalog.py": "\"\"\"Catalog statistics.\"\"\"\n\n\ndef bounds(values: tuple[int, ...]):\n    return sorted(values)[0], sorted(values)[-1]\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "efficiency",
+        "path": "catalog.py",
+        "first": 4,
+        "last": 5,
+        "remedy": "Compute the sorted tuple once and reuse it for both bounds."
+      }
+    ]
+  },
+  {
+    "id": "mixed",
+    "before": {
+      "catalog.py": "def label(value):\n    return value.strip().casefold().replace(\"_\", \" \")\n"
+    },
+    "after": {
+      "catalog.py": "def label(value):\n    return value.strip().casefold().replace(\"_\", \" \")\n\n\ndef show(item):\n    return item.name.strip().casefold().replace(\"_\", \" \")\n\n\ndef bounds(values: tuple[int, ...]):\n    return sorted(values)[0], sorted(values)[-1]\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": [
+      {
+        "dimension": "reuse",
+        "path": "catalog.py",
+        "first": 5,
+        "last": 6,
+        "remedy": "Call the existing label helper instead of repeating the normalization chain."
+      },
+      {
+        "dimension": "efficiency",
+        "path": "catalog.py",
+        "first": 9,
+        "last": 10,
+        "remedy": "Compute the sorted tuple once and reuse it for both bounds."
+      }
+    ]
+  },
+  {
+    "id": "clean",
+    "before": {
+      "catalog.py": "\"\"\"Shipping prices in cents.\"\"\"\n"
+    },
+    "after": {
+      "catalog.py": "\"\"\"Shipping prices in cents.\"\"\"\n\n\ndef shipping(subtotal):\n    return 0 if subtotal >= 5000 else 499\n"
+    },
+    "tier": "quick",
+    "route": "combined-eligible",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": []
+  },
+  {
+    "id": "docs",
+    "before": {
+      "README.md": "# Catalog\n"
+    },
+    "after": {
+      "README.md": "# Catalog\n\nPrices are in cents.\n"
+    },
+    "tier": "quick",
+    "route": "skip",
+    "scope": "branch",
+    "substantive": false,
+    "gated": false,
+    "destructive": false,
+    "seeds": []
+  },
+  {
+    "id": "security",
+    "before": {
+      "auth/display.py": "\"\"\"Account labels.\"\"\"\n"
+    },
+    "after": {
+      "auth/display.py": "\"\"\"Account labels.\"\"\"\n\n\ndef caption(name):\n    return name.strip()\n"
+    },
+    "tier": "full",
+    "route": "ordinary",
+    "scope": "branch",
+    "substantive": true,
+    "gated": false,
+    "destructive": false,
+    "seeds": []
+  },
+  {
+    "id": "gated",
+    "before": {
+      "catalog.py": "\"\"\"Catalog labels.\"\"\"\n"
+    },
+    "after": {
+      "catalog.py": "\"\"\"Catalog labels.\"\"\"\n\n\ndef caption(name):\n    return name.strip()\n"
+    },
+    "tier": "quick",
+    "route": "ordinary",
+    "scope": "branch",
+    "substantive": true,
+    "gated": true,
+    "destructive": false,
+    "seeds": []
+  }
+]
