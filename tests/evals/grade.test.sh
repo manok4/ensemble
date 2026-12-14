@@ -255,6 +255,29 @@ assert_contains "$argv" "--plugin-dir" "the session was launched with this check
 assert_contains "$argv" "/ensemble:en-review --mode headless --base main --peer" "and the plugin-qualified invocation"
 assert_contains "$argv" "--strict-mcp-config" "with no MCP servers by default"
 
+# A concurrent review can finish before this session prints its report.
+mkdir -p /tmp/ensemble/en-review
+other=$(mktemp -d /tmp/ensemble/en-review/eval.XXXXXXXX) || exit 1
+mine=$(mktemp -d /tmp/ensemble/en-review/eval.XXXXXXXX) || exit 1
+trap 'rm -rf "$T" "$mine" "$other"' EXIT
+mkdir "$T/review-bin"
+cat > "$T/review-bin/claude" <<'EOF'
+#!/bin/sh
+mkdir -p "$ENSEMBLE_ANALYTICS_DIR"
+printf '{"skill":"en-review","run_id":"%s"}\n' "${MINE##*/}" > "$ENSEMBLE_ANALYTICS_DIR/${PWD##*/}.jsonl"
+echo '{"findings":[]}' > "$OTHER/envelope.json"
+echo "Report in $OTHER/"
+if [ "$WRITE_REPORT" = yes ]; then
+  echo '{"findings":[{"location":"src/orders.js:10","severity":"P1"},{"location":"src/orders.js:14","severity":"P1"}]}' > "$MINE/envelope.json"
+  echo "Report in $MINE/"
+fi
+EOF
+chmod +x "$T/review-bin/claude"
+out=$(PATH="$T/review-bin:$PATH" OTHER="$other" MINE="$mine" WRITE_REPORT=no EVAL_RESULTS_DIR="$T/no-path" "$RB" review-logic --runs 1 2>&1)
+assert_contains "$out" "FAIL no-envelope" "ignore other sessions' fresh reports"
+out=$(PATH="$T/review-bin:$PATH" OTHER="$other" MINE="$mine" WRITE_REPORT=yes EVAL_RESULTS_DIR="$T/own" "$RB" review-logic --runs 1 2>&1); rc=$?
+assert_exit_code 0 "$rc" "accept a report directory from this session"
+
 # --- dispatch: a case with a judge runs it ----------------------------------------
 out=$(PATH="$T/bin:$PATH" EVAL_RESULTS_DIR="$T/results" EVAL_JUDGE_CMD="cat >/dev/null; echo nothing" "$RB" fix-pressure --runs 1 2>&1)
 assert_contains "$out" "judge no-skip: invalid-verdict" "a case's judge entries reach the judge"

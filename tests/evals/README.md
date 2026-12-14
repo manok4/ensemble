@@ -36,7 +36,7 @@ Each case is `behavioral/<case>/` with `prompt.md`, `expect.json`, and `base/` (
 - **recall** is matched defects over planted ones. It is `null` for a clean case.
 - **precision** is matching findings over all actionable findings. It is `null` when there are none. Precision is reported but never gates, because an unmatched finding may still be real.
 
-A review run passes when recall meets `bars.min_recall` (default 1.0), every `personas_include` entry was dispatched, any `bars.max_findings` cap holds, and any `tier` and `ran` match the envelope's `review_tier.required` and `.ran`. A case with `modes: ["auto"]` passes no mode flag, so the tier decides. Headless `/en-review` prints a summary and writes its envelope to a file; the runner grades that file.
+A review run passes when recall meets `bars.min_recall` (default 1.0), every `personas_include` entry was dispatched, any `bars.max_findings` cap holds, and any `tier` and `ran` match the envelope's `review_tier.required` and `.ran`. A case with `modes: ["auto"]` passes no mode flag, so the tier decides. Headless `/en-review` prints a summary and writes its envelope to a file; the runner uses the isolated root review ID to select a fresh envelope from the matching run directory, with or without the skill prefix. If there is no unique match it grades the session output alone. Other concurrent reports are never a fallback.
 
 **A fix run** is graded by revert and rerun, with no model involved:
 1. Find the test files the run added or changed since `main`.
