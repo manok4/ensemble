@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 44
+total_entries: 45
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 44
 
 ## Active
 
-_(none)_
+- [`EN46-improvement_small-fix.md`](../plans/active/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (open)
 
 ## Completed
 
