@@ -12,7 +12,7 @@ total_entries: 45
 
 ## Active
 
-- [`EN46-improvement_small-fix.md`](../plans/active/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (open)
+- [`EN46-improvement_small-fix.md`](../plans/active/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (in_progress)
 
 ## Completed
 

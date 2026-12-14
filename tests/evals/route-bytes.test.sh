@@ -76,4 +76,6 @@ jq -e '.cases | map_values([.reads[] | select(.path | endswith("/SKILL.md")) | .
   "explicit-host":"review", "raised-full":"review", "peer-fallback":"review"
 }' "$T/report" >/dev/null
 assert_exit_code 0 "$?" "retain all thirteen control routes and their nested stages"
+jq -e 'all(.cases[].reads[]; .path != "skills/en-fix/references/run-metrics.md")' "$T/report" >/dev/null
+assert_exit_code 0 "$?" "routine fixes never need the Fix metrics schema"
 report

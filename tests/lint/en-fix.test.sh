@@ -45,6 +45,10 @@ TEST_NAME="en-fix flow contract"
 SK="$REPO_ROOT/skills/en-fix/SKILL.md"
 assert_file_exists "$SK" "the skill exists"
 
+preflight=$(grep '^1\. .*Preflight' "$SK")
+assert_contains "$preflight" 'the skills it invokes record as children' 'Fix attributes child ledgers'
+assert_contains "$preflight" 'Read `references/run-metrics.md` only' 'Fix reserves the schema for diagnostics'
+
 # The number of the first Process step whose line matches a pattern.
 step_of() { awk -v pat="$1" '/^## Process/{on=1; next} /^## /{on=0} on && /^[0-9]+\. / && $0 ~ pat {sub(/\..*/, ""); print; exit}' "$SK"; }
 # The lines of Process step N, one per output line, sub-bullets included.
