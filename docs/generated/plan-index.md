@@ -12,7 +12,7 @@ total_entries: 46
 
 ## Active
 
-- [`EN47-improvement_conductor-browser.md`](../plans/active/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (in_progress)
+_(none)_
 
 ## Completed
 
@@ -61,3 +61,4 @@ total_entries: 46
 - [`EN44-improvement_verification-reuse.md`](../plans/completed/EN44-improvement_verification-reuse.md) — **EN44** Reuse receipts for configured project checks (shipped 2026-12-14)
 - [`EN45-improvement_benchmark-reliability.md`](../plans/completed/EN45-improvement_benchmark-reliability.md) — **EN45** Make migration and review benchmarks reliable (shipped 2026-12-14)
 - [`EN46-improvement_small-fix.md`](../plans/completed/EN46-improvement_small-fix.md) — **EN46** Reduce reading on the small fix path (shipped 2026-12-14)
+- [`EN47-improvement_conductor-browser.md`](../plans/completed/EN47-improvement_conductor-browser.md) — **EN47** Require completed browser flows before Conductor advances (shipped 2026-12-14)
