@@ -36,8 +36,9 @@ has "$S" '$SKILL_DIR/scripts/ensemble-verification-receipt' "SKILL.md names its 
 lacks "$S" 'SKILL_DIR/../en-ship' "SKILL.md reaches into no sibling skill"
 
 # --- verify before running; skip only when nothing was applied ---------------
-has "$R" 'verify --requires lint,typecheck,full_suite' "the check asks the receipt what it covers"
-has "$R" '--requires lint,typecheck,targeted_tests' "a targeted receipt on the identical tree is honoured"
+has "$R" 'omit each unset' "the example never records checks that did not run"
+has "$R" 'verify --requires lint,typecheck,full_suite --project-checks' "the check asks the receipt what it covers"
+has "$R" '--requires lint,typecheck,targeted_tests --project-checks' "a targeted receipt on the identical tree is honoured"
 has "$R" 'only possible when nothing was applied' "a receipt never excuses re-testing a fix"
 has "$S" 'only possible when nothing was applied' "SKILL.md states the same"
 has "$R" 'surface the refusal reason verbatim' "a refusal is reported, never silent"
@@ -97,8 +98,8 @@ assert_eq "1" "$(rcpt_rc verify --requires review_standard)" "clearing first dro
 assert_eq "0" "$(rcpt_rc verify --requires lint)" "the check's own evidence is recorded again"
 
 # --- en-ship honours what en-review wrote -------------------------------------
-has "$SHIP" 'verify --requires lint,typecheck,full_suite' "en-ship still asks for the suite first"
-has "$SHIP" '--requires lint,typecheck,targeted_tests' "en-ship asks for the targeted set second"
+has "$SHIP" 'verify --requires lint,typecheck,full_suite --project-checks' "en-ship still asks for the suite first"
+has "$SHIP" '--requires lint,typecheck,targeted_tests --project-checks' "en-ship asks for the targeted set second"
 has "$DOC" '`/en-review`** reads before its post-review check' "the receipt reference lists en-review as a reader"
 
 report

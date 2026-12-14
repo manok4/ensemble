@@ -42,9 +42,9 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
 5. **Lint + typecheck + targeted tests on changed files.**
 
    **First, ask whether another layer already proved this exact tree.** Run
-   `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --json`
+   `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --project-checks --json`
    after the step-3 base-freshness gate, which is what makes a moved base visible. On `check-not-recorded`
-   alone, ask again with `--requires lint,typecheck,targeted_tests`: that is the set this step runs, so a
+   alone, ask again with `--requires lint,typecheck,targeted_tests --project-checks`: that is the set this step runs, so a
    receipt `/en-review` wrote against the identical tree is the same evidence.
 
    - **Exit 0** → skip lint, typecheck and the targeted tests, and report which checks the receipt covered,
@@ -55,14 +55,14 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
    **There is no partial credit**; `references/verification-receipt.md` argues why.
    **The secret scan and `git diff --check` always run**, receipt or not: they ask about *this diff*, which no receipt can answer.
 
-   - Project `lint` and, where applicable, `typecheck` commands (from `AGENTS.md`).
+   - Configured `lint` and `typecheck` commands (from `AGENTS.md`).
    - **Targeted tests — the set is resolved, never guessed (D105):** `eval "$(bash "$SKILL_DIR/scripts/ensemble-test-select" --range origin/<base>...HEAD)"`. Its header owns the tier order; `/en-build` calls the same helper, so one set of rules answers both. Two of its results bind this step:
 
      **Report why each test was selected**, `$TEST_SELECT_TIER` and `$TEST_SELECT_REASON` verbatim: a selection nobody can audit is one nobody will notice is wrong. `graph` reports `selection: graph`, the two path tiers report `selection: approximate`, and the tier reaches the PR body (step 12), so a reviewer can tell a graph-selected run from a guessed one.
 
      **An empty selection is reported as empty, never as a pass.** Zero tests found is a finding about the project's configuration, not a green check.
    - On any failure → stop, surface, and offer `/en-review` or `/en-qa` to triage.
-   - **On success, write a receipt for what this run actually ran.** Skipped on a valid receipt → **write nothing**; never record a check that did not run. Otherwise `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" write --check lint=passed --check typecheck=passed --check targeted_tests=passed --base origin/<base> --by en-ship`, plus `--dep <path>` per lockfile. It records `targeted_tests`, never `full_suite`, so a pre-push hook that requires the suite still runs it, and the write merges into a receipt for the identical tree rather than replacing it. Never fatal: a failed write is a warning.
+   - **On success, write a receipt for what this run actually ran.** Skipped on a valid receipt → **write nothing**; never record a check that did not run. When writing, omit each unset or skipped check from `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" write --check lint=passed --check typecheck=passed --check targeted_tests=passed --base origin/<base> --by en-ship`, plus `--dep <path>` per lockfile. It records `targeted_tests`, never `full_suite`, so a pre-push hook that requires the suite still runs it, and the write merges into a receipt for the identical tree rather than replacing it. Never fatal: a failed write is a warning.
 6. **Secret scan on what the push sends.** One helper, three runs: `bash "$SKILL_DIR/scripts/ensemble-secret-scan" --outgoing origin/<base>` here, every outgoing commit's patch, message and added paths, merges included; `--staged` as step 7's last action; and `--outgoing` again at step 11. **Never hand-roll greps for this**; `references/secret-patterns.md` says why, and the helper masks every preview so its own output cannot leak.
    - **Exit 1** (high-confidence pattern or red-flag filename) → stop; report each finding with its remedy (`references/secret-patterns.md`, *Remedy by source*). A staged line → `git restore --staged <file>` and fix it, or the per-line `# pragma: ensemble-allow-secret`; `--allow-secrets` only rarely. `commit <sha>` → rewrite that commit (amend, or rebase or squash with the user's approval), never `--allow-secrets`.
    - **`NOTICE`** → that commit is already on the remote; it never blocks. Tell the user to rotate the key.

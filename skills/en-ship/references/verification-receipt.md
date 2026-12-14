@@ -8,6 +8,15 @@ none of them could tell another had already answered the question.
 
 A receipt is how one layer tells the next what it proved.
 
+## Which checks apply
+
+Review and Ship use `--project-checks` with `--requires lint,typecheck,full_suite`
+or `--requires lint,typecheck,targeted_tests`. Both requests keep their test
+requirement. Only a unique, explicitly `<unset>` Lint or Typecheck bullet in
+the indexed root project map can remove that check. Missing, malformed or
+ambiguous declarations keep both checks required. Literal requests without
+the flag stay strict. Never write a pass for a command that did not run.
+
 ## Where it lives
 
 `$(git rev-parse --git-dir)/ensemble/receipt.json` — inside `.git`, so it is per
