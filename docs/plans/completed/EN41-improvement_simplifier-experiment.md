@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN41
 title: Compare one simplifier with three on routine changes
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-13
-shipped:
+shipped: 2026-12-13
 deepened:
 covers_requirements: []
 requirements_pending: true
