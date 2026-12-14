@@ -190,6 +190,7 @@ P="$WORK/page"; mkdir -p "$P"
 cat > "$P/flows.json" <<'J'
 {"run_id": "20261112T161420Z", "flows": [
   {"id": "F3", "name": "Sign in", "outcome": "Pass", "reason": "", "video": "F3.mp4",
+   "expected": "Show <account>", "observed": "Saw <account>",
    "screenshots": ["shots/F3-1.png", "/etc/x.png", "javascript:alert(1)",
                    "https://example.com/x.png", "%2e%2e/x.png", "shots/F3 1.png"]},
   {"id": "F4", "name": "<script>x</script>", "outcome": "Skip", "reason": "no driver",
@@ -202,6 +203,8 @@ run "$BARE" page --run-dir "$P"
 assert_eq "0" "$RC" "page exits 0"
 assert_eq "page: $P/index.html" "$OUT" "page names the file it wrote"
 H=$(cat "$P/index.html" 2>/dev/null)
+assert_contains "$H" "Show &lt;account&gt;" "expected result is visible and escaped"
+assert_contains "$H" "Saw &lt;account&gt;" "observed result is visible and escaped"
 assert_contains "$H" "<title>QA run 20261112T161420Z</title>" "the page is titled by run id"
 assert_contains "$H" '<video controls preload="metadata">' "a relative video renders a player"
 assert_contains "$H" '<source src="F3.mp4" type="video/mp4">' "the player sources the clip with its type"

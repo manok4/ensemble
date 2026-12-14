@@ -9,9 +9,7 @@ description: "Push clean changes with a conventional commit and a pull request: 
 > **Running a bundled script.** Anchor every call to this skill's own directory: `SKILL_DIR="<absolute path of the directory containing this SKILL.md>"; bash "$SKILL_DIR/scripts/<name>"`. The trailing `;` is load-bearing. See `references/script-invocation.md`.
 
 
-Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/en-qa` have already passed.
-
-**Runs cold.** Everything it reads is on disk: the branch, the verification receipt in `.git/ensemble/`, and the plan trailer on the commits. Nothing comes from the conversation, so start it in a fresh session after a build; carried into one, it began a median 166k tokens deep and every call re-read that (D132).
+Start cold from the branch, receipts and plan provenance (D132). Require review and verify browser coverage on disk.
 
 ## Process
 
@@ -77,7 +75,7 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
    |---|---|
    | `push-existing` — clean tree, commits already ahead of base | **Push the existing commits. Create no new commit.** The build already committed its work; a ship commit here would be empty or spurious. |
    | `stage-scoped` — tracked changes inside the ship's scope | **Stage that computed allowlist** (`scope_matched`), path by path. |
-   | Anything in `excluded` — modified or untracked files outside the scope | **Preserve and exclude.** Reported, never staged, never stashed away silently. |
+   | Anything in `excluded` — modified or untracked files outside the scope | **Preserve and exclude.** Reported, never staged, never stashed away silently. Excluded tracked edits block browser verification. Stop and name them. |
    | `no-op` — no commits ahead and nothing in scope | **Stop as a no-op.** There is nothing to ship, and that is not a failure. |
    | A PR already exists for this branch (step 1) | Update it — push and rejoin the watch loop; do not call `gh pr create` again. |
 
@@ -85,7 +83,7 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
 
    Show what will be committed (`git diff --cached` summary) plus what was deliberately excluded. **Hands-off (default):** auto-accept the computed scope and continue. **`--interactive`:** the user confirms or revises before proceeding.
 
-   Once the scope is final, run step 6's `--staged` scan on it.
+   Once the scope is final, run step 6's `--staged` scan on it. Follow `references/browser-check.md` now. Require `verify` before step 8 and `verify --freeze` immediately after it.
 
 8. **Plan completion checkpoint.** After every blocking preflight check and before committing, so the lifecycle flip lands in the same commit as the ship and a later failure cannot leave a plan recorded as shipped when no PR opened. Informational: no outcome blocks the PR except `config_drift` and `provenance_conflict`. It catches plans left at `status: in_progress` OR `open` that `/en-learn capture`'s lifecycle flip should have completed; the `open` case is the recovery path for a build that skipped the `open → in_progress` flip.
 
@@ -112,7 +110,7 @@ Pre-flight + commit + push + PR. Last-mile shipping; assumes `/en-review` and `/
    )"
    ```
    Pending floor-guard exceptions from step 6a go in the body as `Floor-Exception: <move> <path>: <reason>` trailers, one per line.
-11. **Push.** First `bash "$SKILL_DIR/scripts/ensemble-secret-scan" --outgoing origin/<base>`, handled as step 6, with this run's `--allow-secrets` if any, and not re-asking warnings step 6 confirmed: it covers step 8's flip and step 10's commit and message. Exit 1 stops before the push; the ship commit stays local, and the report names `git reset --soft HEAD~1` for the user to run. Never run it yourself.
+11. **Push.** Require `verify --push` before every push, including repairs. First `bash "$SKILL_DIR/scripts/ensemble-secret-scan" --outgoing origin/<base>`, handled as step 6, with this run's `--allow-secrets` if any, and not re-asking warnings step 6 confirmed: it covers step 8's flip and step 10's commit and message. Exit 1 stops before the push; the ship commit stays local, and the report names `git reset --soft HEAD~1` for the user to run. Never run it yourself.
    - Feature branch → `git push -u origin <branch>`.
    - Default branch (after explicit confirmation) → `git push origin <default>`.
 12. **Open PR via `gh pr create`.** Title from the commit subject, or a summary across commits when there are several.

@@ -166,6 +166,9 @@ for fl in data["flows"]:
     out.append('<section class="flow">')
     out.append('<h2><span class="id">%s</span> %s <span class="outcome o-%s">%s</span></h2>'
                % (esc(fl.get("id")), esc(fl.get("name")), outcome.lower(), outcome))
+    for key in ("expected", "observed"):
+        if fl.get(key):
+            out.append('<p><strong>%s</strong> %s</p>' % (key.capitalize(), esc(fl[key])))
     if fl.get("reason"):
         out.append('<p class="reason">%s</p>' % esc(fl.get("reason")))
     v = fl.get("video")

@@ -22,6 +22,21 @@ reject() {
 }
 isolated='{"reason":"log sink","required":{}}'
 printf '### U1. Cart\n- **Approach:** Recalculate\n  - Browser B1: Cart shows 13\n' >plan.md
+cat >prose.md <<'PLAN'
+- Browser support includes keyboard navigation.
+### U1. Total
+- **Approach:** Preserve the existing calculation.
+  ```python
+  # Browser calculation
+  - Browser B9: example, not a check
+  ```
+  - Browser B1: Cart shows 13
+PLAN
+git switch -qc prose
+check record --plan prose.md <<<"$isolated" | jq -e '.required == {"B1":"Cart shows 13"}' >/dev/null
+git switch -q "$branch"
+ln -s plan.md linked.md
+reject check record --plan linked.md <<<"$isolated"
 check record --plan plan.md <<<'{"reason":"cart","required":{"B2":"Reload shows 13"}}'
 check record <<<"$isolated" | jq -e '.required == {"B1":"Cart shows 13","B2":"Reload shows 13"}' >/dev/null
 check show >/dev/null
@@ -54,6 +69,107 @@ check record --plan legacy <<<"$isolated" | jq -e '.required == {}' >/dev/null
 git switch --detach -q
 reject check record <<<"$isolated"
 git switch -q "$branch"
+for skill in build fix conductor qa ship resolve-pr; do
+  test -x "$root/skills/en-$skill/scripts/ensemble-browser-check"
+  test -s "$root/skills/en-$skill/references/browser-check.md"
+done
+reject check verify
+check begin >/dev/null
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+dir=".test-output/qa/$stamp"
+mkdir -p "$dir"
+page="$dir/index.html"
+ledger="$dir/flows.json"
+sleep 0.03
+echo '<p>Cart</p>' >"$page"
+jq -n --arg id "$stamp" '{run_id:$id,flows:[
+  {id:"B1",expected:"Cart shows 13",observed:"13",expected_value:"13",outcome:"Pass"},
+  {id:"B2",expected:"Reload shows 13",observed:"13 after refresh",comparison:"total persisted",outcome:"Pass"},
+  {id:"F1",outcome:"Pass"}]}' > valid
+for filter in 'del(.flows[1])' '.flows[1].id="F4"' '.flows[2].outcome="Skip"' \
+  '.flows[0].outcome="Fail"' '.flows[0].expected="changed"' '.flows[0].observed=" "' \
+  '.flows[0].observed="8"' 'del(.flows[1].comparison)' \
+  'del(.flows[1].observed)' '.flows += .flows' '.run_id="old"'; do
+  jq "$filter" valid > "$ledger"
+  reject check pass --page "$page"
+  reject check verify
+done
+rm "$ledger"
+ln -s "$PWD/valid" "$ledger"
+reject check pass --page "$page"
+rm "$ledger"
+cp valid "$ledger"
+touch -t 200101010101 "$ledger"
+reject check pass --page "$page"
+touch "$ledger"
+check pass --page "$page" >/dev/null
+check verify --page "$page" >/dev/null
+reject check pass --page "$page"
+check verify --freeze >/dev/null
+check verify --push >/dev/null
+jq 'del(.flows[1])' valid > "$ledger"
+reject check verify
+reject check verify --push
+cp valid "$ledger"
+cp "$page" original
+echo altered > "$page"
+reject check verify --push
+cp original "$page"
+check verify >/dev/null
+reject check verify --isolated
+check begin >/dev/null
+reject check verify
+touch "$page" "$ledger"
+reject check pass --page "$page"
+
+git switch -qc learn
+mkdir -p docs/plans/{active,completed} docs/learnings
+cp good docs/plans/active/EN01.md
+git add docs
+check record --plan docs/plans/active/EN01.md <<<"$isolated" >/dev/null
+git mv docs/plans/{active,completed}/EN01.md
+echo lesson >docs/learnings/example.md
+git add docs
+git commit -qm learn
+reject check verify
+check record --plan docs/plans/completed/EN01.md <<<"$isolated" | jq -e '.required.B1 == "Cart shows 13"' >/dev/null
+reject check verify
+reject "$tool" show
+git update-ref refs/remotes/origin/main "$base"
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+"$tool" show >/dev/null
+
+git switch -qc lifecycle
+plan=docs/plans/active/EN01-x.md
+doneplan=docs/plans/completed/EN01-x.md
+mkdir -p docs/plans/{active,completed}
+printf '%s\n' '---' 'status: open' 'location: active' 'shipped:' '---' 'body' >"$plan"
+git add docs
+check record --plan "$plan" <<<"$isolated" >/dev/null
+check verify --isolated >/dev/null
+reject check pass --page "$page"
+git mv "$plan" "$doneplan"
+sed -e 's/: open/: completed/' -e 's/: active/: completed/' -e 's/shipped:/shipped: 2026-12-13/' "$doneplan" >new
+cp new "$doneplan"
+echo unexpected >>"$doneplan"
+git add docs
+reject check verify --freeze
+sed 's/2026-12-13/2026-02-30/' new >"$doneplan"
+git add docs
+reject check verify --freeze
+cp new "$doneplan"
+git add docs
+check verify --freeze >/dev/null
+git commit -qm lifecycle
+check verify --push >/dev/null
+echo changed >app
+git add app
+reject check verify --push
+git commit -qm drift
+reject check verify --push
+check record --plan "$doneplan" <<<"$isolated" | jq -e --arg plan "$doneplan" '.plan == $plan' >/dev/null
+check verify --freeze >/dev/null
+check verify --push >/dev/null
 )
 assert_exit_code 0 "$?" "$TEST_NAME"
 report

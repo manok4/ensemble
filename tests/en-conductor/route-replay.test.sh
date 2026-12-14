@@ -62,7 +62,7 @@ PATH="$PWD/no-python" trail log stage qa ok "$qa_summary" 2>no-python.log
 assert_exit_code 3 "$?" 'missing Python refuses QA success'
 assert_contains "$(cat no-python.log)" 'python3' 'identify missing validator'
 cmp -s before "$file" && pass 'missing Python leaves trail intact' || fail 'missing Python changed trail'
-qa_error='selected flow IDs' refuse_qa 'same count with the wrong ID' ok "$(printf '%s' "$qa_summary" | sed 's/"F1"/"F2"/')"
+qa_error='selected flow IDs' refuse_qa 'same count with the wrong ID' ok "$(printf '%s' "$qa_summary" | sed 's/"B1"/"F2"/')"
 refuse_qa 'missing checks' ok "${qa_summary/checks: pass/checks: failed}"
 refuse_qa 'missing selection' ok "${qa_summary/selected:/unknown:}"
 qa_fixture
@@ -98,7 +98,7 @@ for filter in '.flows=[]' '.flows[0].id=""' '.flows[0].outcome="Fail"' '.flows[0
 done
 qa_fixture
 jq '.flows+=.flows' "$qa_file" >tmp.json && mv tmp.json "$qa_file"
-two="2 flows: 2 Pass, 0 Fail, 0 Skip; 0 bugs fixed; checks: pass; selected: [\"F1\",\"F2\"]; link: https://example.org/cart; page: $qa_page"
+two="2 flows: 2 Pass, 0 Fail, 0 Skip; 0 bugs fixed; checks: pass; selected: [\"B1\",\"F2\"]; link: https://example.org/cart; page: $qa_page"
 refuse_qa 'two flows cannot share an ID' ok "$two"
 echo invalid >"$qa_file"
 refuse_qa 'unreadable ledger' ok "$qa_summary"
@@ -126,9 +126,11 @@ refuse_qa 'prior attempt cannot be replayed' ok "$qa_summary"
 trail log decision qa fallback interrupted
 qa_error='fresh QA dispatch required' refuse_qa 'fallback requires a new dispatch' ok "$qa_summary"
 started qa
-qa_fixture
+qa_required
+refuse_qa 'missing browser proof' ok "$qa_summary"
 jq '.flows += [{"id":"F2","outcome":"Pass"}]' "$qa_file" >tmp.json && mv tmp.json "$qa_file"
-trail log stage qa ok "2 flows: 2 Pass, 0 Fail, 0 Skip; 0 bugs fixed; checks: pass; selected: [\"F1\",\"F2\"]; link: https://example.org/cart; page: $qa_page" || fail 'two fresh flows'
+qa_check pass --page "$qa_page"
+trail log stage qa ok "2 flows: 2 Pass, 0 Fail, 0 Skip; 0 bugs fixed; checks: pass; selected: [\"B1\",\"F2\"]; link: https://example.org/cart; page: $qa_page" || fail 'two fresh flows'
 rm "$qa_file" "$qa_page"
 check finish
 check finish --resume
@@ -139,6 +141,8 @@ start plan 'remote_present --no-ship'
 trail log stage plan skipped plan.md
 trail log stage build ok verified
 refuse_qa 'ambiguous skip' skipped 'no driver'
+refuse_qa 'browser checks cannot be skipped' skipped 'needs_browser false'
+qa_isolated
 trail log stage qa skipped 'needs_browser false'
 check finish
 
@@ -153,7 +157,8 @@ git checkout -qb drift
 if started qa 2>/dev/null; then fail 'accepted changed branch'; else pass 'branch drift blocks QA'; fi
 git checkout -q main
 started qa || fail 'current Build commit must allow QA'
-qa_fixture
+qa_required
+qa_check pass --page "$qa_page"
 trail log stage qa ok "$qa_summary"
 trail log stage learn skipped quiet
 check 'check ship pr_reconcile'
@@ -166,7 +171,8 @@ start plan remote_present
 trail log stage plan skipped plan.md
 trail log stage build ok verified
 started qa
-qa_fixture
+qa_required
+qa_check pass --page "$qa_page"
 trail log stage qa ok "$qa_summary"
 check 'check learn learn_signal'
 git -c user.name=test -c user.email=test@example.test commit -q --allow-empty -m unverified
@@ -195,7 +201,8 @@ check 'stop qa'
 check 'check qa browser_qa' --resume
 trail resume >/dev/null
 started qa
-qa_fixture
+qa_required
+qa_check pass --page "$qa_page"
 trail log stage qa ok "$qa_summary"
 check 'check learn learn_signal'
 trail log decision learn skip quiet
@@ -245,6 +252,7 @@ check 'check build build_audit'
 started build
 trail log stage build ok verified
 check 'check qa browser_qa'
+qa_isolated
 trail log stage qa skipped 'needs_browser false'
 check finish
 assert_eq 1 "$(grep -c $'\tstage\tbuild\t' "$file")" 'fallback completes Build once'

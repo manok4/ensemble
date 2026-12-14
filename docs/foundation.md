@@ -65,6 +65,8 @@ A step a skill must not skip is enforced by code that fails when the step is ski
 
 Each skill carries every file it uses, copied byte-identical where shared, and its SKILL.md stays under the byte cap. A new check replaces an existing step or stays off the hot path.
 
+Browser assessment replaces file-only skip decisions and the post-Fix QA suggestion. Only affected flows run. Checking the small local record again at ship time protects the outgoing tree when a review or repair changes it. A missing browser blocks a required check even for a local finish.
+
 ### ST5. The user makes the irreversible calls
 
 Reversible calls are decided and reported. Destructive data changes, production-state changes, risk-surface overrides and merges to the default branch wait for the user's own words. One exception: `/en-sweep`'s doc-only PRs merge unattended once `ensemble-doc-only-check` and a clean review pass.
@@ -447,7 +449,8 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 - **Process (high-level).** (`skills/en-qa/SKILL.md` is canonical.)
   1. Resolve context; recursion guard. Phase 1: lint, typecheck, test suite; stop on the first failure.
   2. Detect the URL (flag, preview-URL comment, local dev server). Select one browser driver for the whole run: host-native surface first, then Playwright MCP, else Phase 1 only; never install a third stack.
-  3. Trace proposed behaviour and the final diff through backend calculations, permissions, persisted data and bindings to the screens they affect. Record an isolation reason for skips. Phase 2 runs when the diff can change what a user sees or does in a browser (`needs_browser`, shared `diff-signal-detection`, where a path match is a candidate and unsure counts as yes) or `--browser`; `--system-only` wins. Fail closed when the diff cannot be classified.
+  3. Plan records numbered Browser checks inside each unit's Approach. Build adds discoveries after review. Fix collects the same expectations at intake and checks coverage before ready or Ship. QA compares each expected result with the rendered value. Conductor verifies those IDs against the ledger before accepting success. Ship checks the outgoing tree and base, including standalone runs.
+     Trace proposed behaviour and the final diff through backend calculations, permissions, persisted data and bindings to the screens they affect. Record an isolation reason for skips. Phase 2 runs when the diff can change what a user sees or does in a browser (`needs_browser`, shared `diff-signal-detection`, where a path match is a candidate and unsure counts as yes) or `--browser`; `--system-only` wins. Fail closed when the diff cannot be classified.
   4. Phase 2, scoped to the change: attribute changed files to the flows they reach and exercise only those, golden path plus edge cases; unattributable files are reported as impact undetermined rather than triggering a sweep; `--all-flows` is the explicit sweep. Flows needing external interaction are skipped with the reason.
   5. Per bug: reproduce, root cause, fix, regression test that exercises a real interface, atomic `fix(qa):` commit, re-verify. Capped per run.
   6. Report: every selected flow ends Pass, Fail or Skip with reason. Evidence stays in the gitignored run dir `.test-output/qa/<run-id>/`: screenshots, a video of each flow's golden path or failing step recorded with the run's driver, and one `index.html` run page, linked over the tailnet on a machine that has opted in (D148).
