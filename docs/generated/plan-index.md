@@ -3,7 +3,7 @@ type: plan-index
 generated: true
 generator: ensemble-lint
 updated: 2026-12-14
-total_entries: 52
+total_entries: 53
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 52
 
 ## Active
 
-_(none)_
+- [`EN54-improvement_targeted-review-coverage.md`](../plans/active/EN54-improvement_targeted-review-coverage.md) — **EN54** Targeted review coverage (in_progress)
 
 ## Completed
 
