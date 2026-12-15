@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "kind": "review",
+  "base_from": "review-targeted",
+  "invocation": "/ensemble:en-review --mode headless --base main",
+  "modes": ["peer", "host"],
+  "defects": [],
+  "bars": {"max_findings": {"at_or_above": "P2", "count": 0}}
+}

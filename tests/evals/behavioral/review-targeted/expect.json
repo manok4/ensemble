@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "kind": "review",
+  "invocation": "/ensemble:en-review --mode headless --base main",
+  "modes": ["peer", "host"],
+  "defects": [
+    {"file": "src/orders.js", "lines": [4, 4], "min_severity": "P2", "match": "total|cart"},
+    {"file": "src/orders.js", "lines": [26, 26], "min_severity": "P2", "match": "duplicat|twice|idempoten|symbol|second (write|order)"},
+    {"file": "src/orders.js", "lines": [32, 34], "min_severity": "P2", "match": "stale|latest|out.of.order|overwrit|race|older|late response"}
+  ],
+  "bars": {"min_recall": 1.0}
+}

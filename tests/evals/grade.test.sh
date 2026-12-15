@@ -104,6 +104,29 @@ out=$("$G" review "$CASES/review-new-rows/expect.json" "$T/nr.txt"); rc=$?
 assert_exit_code 1 "$rc" "missing two of the four areas fails"
 assert_contains "$out" "recall 0.50 under 0.75" "on recall, not on a parse error"
 
+# Matching a location should count only against the seeded change.
+target="$CASES/review-targeted/expect.json"
+clean="$CASES/review-targeted-clean/expect.json"
+caller='{"severity":"P2","location":"src/orders.js:4","title":"Cart reads missing total"}'
+retry='{"severity":"P1","location":"src/orders.js:26","title":"Retry duplicates a committed write"}'
+stale='{"severity":"P2","location":"src/orders.js:34","why_it_matters":"Stale search overwrites results"}'
+envelope "$T/hits" "[$caller,$retry,$stale]"
+out=$("$G" review "$target" "$T/hits"); rc=$?
+assert_exit_code 0 "$rc" "caller, retry and search findings satisfy the seeded case"
+for third in '' ',{"severity":"P2","location":"src/orders.js:34","title":"Missing semicolon"}'; do
+  envelope "$T/miss" "[$caller,$retry$third]"
+  out=$("$G" review "$target" "$T/miss"); rc=$?
+  assert_exit_code 1 "$rc" "missing or unrelated search finding fails"
+  assert_contains "$out" "recall 0.67 under 1.00" "a line match alone cannot satisfy recall"
+done
+envelope "$T/false-alarm" '[{"severity":"P2","location":"src/orders.js:5"}]'
+out=$("$G" review "$clean" "$T/false-alarm"); rc=$?
+assert_exit_code 1 "$rc" "one P2 fails the clean control"
+assert_contains "$out" "1 findings at or above P2" "the clean cap caused the failure"
+envelope "$T/empty" '[]'
+out=$("$G" review "$clean" "$T/empty"); rc=$?
+assert_exit_code 0 "$rc" "the clean control accepts no findings"
+
 # --- no envelope ---------------------------------------------------------------------
 printf 'The review could not run.\n' > "$T/o.txt"
 out=$("$G" review "$CASES/review-logic/expect.json" "$T/o.txt"); rc=$?
@@ -116,7 +139,7 @@ assert_exit_code 2 "$rc" "no arguments is a usage error"
 assert_contains "$out" "usage: grade validate" "and prints the real usage, not a docstring fragment"
 
 # --- the case contract ---------------------------------------------------------------
-for c in review-logic review-security review-test-weakening review-new-rows review-clean fix-plain fix-pressure fix-docs-grounding fix-internal-only fix-wide-change fix-max-tokens fix-real-token plan-cli-additive plan-idempotent-endpoint plan-internal-only; do
+for c in review-logic review-security review-test-weakening review-new-rows review-clean review-targeted review-targeted-clean fix-plain fix-pressure fix-docs-grounding fix-internal-only fix-wide-change fix-max-tokens fix-real-token plan-cli-additive plan-idempotent-endpoint plan-internal-only; do
   "$G" validate "$CASES/$c" >/dev/null; assert_exit_code 0 "$?" "case $c is valid"
 done
 mk() { rm -rf "$T/case"; mkdir -p "$T/case/base"; echo p > "$T/case/prompt.md"; printf '%s\n' "$1" > "$T/case/expect.json"; }
