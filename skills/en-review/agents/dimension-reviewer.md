@@ -82,10 +82,11 @@ no other dimension in the roster would catch it. Say so explicitly in
 
 ## Confidence
 
-Confidence is about the *finding*, not your writing. A defect you can name with a
-concrete failing input is high confidence; a smell you cannot reduce to a failure
-is low, and belongs at low confidence or not at all.
-
-The dispatcher gates on this: sub-threshold findings drop to a side list that
-nobody acts on unless the host verifies them, so an inflated confidence does not
-make a weak finding stronger — it makes it louder in the wrong place.
+Score certainty that the finding is real, independent of severity.
+Flag defects introduced by this diff. Confidence 7–10 needs evidence.
+Cite the causal `file:line` in `location`
+(changed operation for omissions, current hunk for deletions), section or
+`global`. Give trigger, code path or text and consequence in `why_it_matters`.
+Identify deleted code by its old line. Cite the producer and name any broken
+caller. Claim test results only with output. If unsure, score below 7 or omit.
+Always report P0s, even at low confidence.

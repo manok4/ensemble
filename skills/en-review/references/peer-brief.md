@@ -14,9 +14,16 @@ its scope, and that is what follows.
 
 ## What the peer is asked
 
-Review the diff along these dimensions. The first four always apply. The last
-three apply only when the diff matches their trigger; say so explicitly when you
-skip one, so a silent omission is never mistaken for a clean pass.
+Always check the first four dimensions. Apply conditional checks only where
+relevant and name any skipped dimensions. Report demonstrated failures.
+
+Flag defects introduced by this diff. Confidence 7–10 needs evidence.
+Cite the causal `file:line` in `location`
+(changed operation for omissions, current hunk for deletions), section or
+`global`. Give trigger, code path or text and consequence in `why_it_matters`.
+Identify deleted code by its old line. Cite the producer and name any broken
+caller. Claim test results only with output. If unsure, score below 7 or omit.
+Always report P0s, even at low confidence.
 
 ### correctness
 
@@ -24,13 +31,15 @@ skip one, so a silent omission is never mistaken for a clean pass.
 |---|---|
 | **Logic errors** | Wrong condition, swapped operands, inverted boolean, missing case |
 | **Edge cases** | Empty input, single-element input, boundary values, max/min, overflow |
-| **State bugs** | Stale reads, missing initialization, ordering-dependent code, race conditions |
-| **Error propagation** | Swallowed exceptions, ignored return values, missing cleanup, partial failure modes |
+| **State bugs** | Stale reads, missing initialization, ordering or race bugs |
+| **Error propagation** | Swallowed errors, ignored results, missing cleanup. Can a retry after partial success duplicate a write? |
 | **Off-by-one** | Loop bounds, slice indices, range inclusivity |
-| **Broken invariants** | Class invariants, function pre/post-conditions, type contracts |
-| **Concurrency** | Shared mutable state without synchronization, async ordering, deadlocks |
+| **Broken invariants** | Class invariants, pre/postconditions, type contracts |
+| **Concurrency** | Unsynchronized state, async ordering, deadlocks |
 | **Security-relevant correctness** | Authentication paths returning wrong principal, authorization checks short-circuiting incorrectly |
 | **Plan coverage** (only when this review was given a plan) | Title each finding `Plan coverage: <U-ID> ...`. **Missing:** a unit's `Goal` or `Test scenarios` nothing in the diff satisfies. **Unasked-for:** behaviour no unit called for, scope the plan did not authorize. **Implemented but wrong:** a unit addressed in a way its own `Verification` would not accept. |
+| **Caller compatibility** | Trace changed fields, nulls, types or status codes to an existing caller. What breaks? |
+| **UI ordering** | Can a stale response overwrite newer state or a double submit repeat an action? |
 
 ### testing
 

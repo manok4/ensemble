@@ -8,11 +8,17 @@ share is `references/peer-contract.md`. The brief is handed out only when
 
 ## What the peer is asked
 
-This is a lite review of a small, low-risk change. Read the diff once, carefully,
-and report only what is wrong, not what could be nicer. Do not comment on test
-quality, maintainability or performance unless the diff plainly breaks a test or
-adds an obvious hot-path cost. An empty findings list with `coverage` naming the
-dimensions below is a valid, expected result.
+In this lite review, read the diff once. Report defects only. Skip test quality, maintenance
+and performance unless a test breaks or a hot path gets slower. A clean diff
+can return no findings with `coverage` naming both dimensions.
+
+Flag defects introduced by this diff. Confidence 7–10 needs evidence.
+Cite the causal `file:line` in `location`
+(changed operation for omissions, current hunk for deletions), section or
+`global`. Give trigger, code path or text and consequence in `why_it_matters`.
+Identify deleted code by its old line. Cite the producer and name any broken
+caller. Claim test results only with output. If unsure, score below 7 or omit.
+Always report P0s, even at low confidence.
 
 ### correctness
 
@@ -20,9 +26,11 @@ dimensions below is a valid, expected result.
 |---|---|
 | **Logic errors** | Wrong condition, swapped operands, inverted boolean, missing case |
 | **Edge cases** | Empty input, boundary values, off-by-one in loop bounds or slices |
-| **Error propagation** | Swallowed exception, ignored return value, missing cleanup |
-| **Regression risk** | The change alters behaviour a caller, a test or a persisted value depends on |
-| **Incomplete fix** | The bug is fixed at one site and the same pattern remains at a sibling site in the diff |
+| **Error propagation** | Swallowed errors, ignored results, missing cleanup. Can a retry after partial success duplicate a write? |
+| **Regression risk** | Breakage in callers, tests or persisted data |
+| **Incomplete fix** | Same bug at a sibling site in the diff |
+| **Caller compatibility** | Trace changed fields, nulls, types or status codes to an existing caller. What breaks? |
+| **UI ordering** | Can a stale response overwrite newer state or a double submit repeat an action? |
 
 ### standards (visible in the diff)
 

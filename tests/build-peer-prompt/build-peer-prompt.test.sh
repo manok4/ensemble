@@ -470,6 +470,37 @@ assert_contains "$(cat "$SR/err")" "more than one Strategy section" "[strategy] 
 assert_not_contains "$s_dup" "## Strategy (context:" "[strategy] two Strategy headings inject nothing"
 assert_not_contains "$s_dup" "### strategy" "[strategy] two Strategy headings remove the dimension"
 assert_not_contains "$s_dup" "**Unamended**" "[strategy] two Strategy headings remove the dimension's rows"
+# Host dispatch extracts this slice from FULL. Peer delivery also needs to
+# survive the builder's conditional removal of the strategy dimension.
+check_review_evidence() {
+  local rule=$1 source=$2 term
+  for term in 'Confidence 7' 'location' 'file:line' 'old line' 'current hunk' 'omission' 'section' 'global' 'why_it_matters' 'trigger' 'consequence' 'Always report P0s'; do
+    assert_contains "$rule" "$term" "[$source] evidence rule includes $term"
+  done
+}
+
+for source in host full lite; do
+  case "$source" in
+    host)
+      text=$(cat "$FULL")
+      rule=$(sed -n '/^## Confidence$/,$p' "$REPO_ROOT/skills/en-review/agents/dimension-reviewer.md")
+      ;;
+    full|lite)
+      if [ "$source" = full ]; then text=$s_none; else text=$s_none_lite; fi
+      rule=$(printf '%s\n' "$text" | sed '/^### correctness/,$d')
+      ;;
+  esac
+  check_review_evidence "$rule" "$source"
+  rows=$(printf '%s\n' "$text" | awk '/^### correctness/{f=1;print;next} f&&/^##/{exit} f')
+  for term in 'existing caller' 'retry' 'duplicate' 'stale response' 'double submit'; do
+    assert_contains "$rows" "$term" "[$source] correctness covers $term"
+  done
+done
+assert_not_contains "$s_none_lite" '### testing' "lite keeps its narrow roster"
+assert_not_contains "$s_none_lite" '### maintainability' "lite omits maintenance"
+assert_not_contains "$out" 'Confidence 7' "code evidence policy stays out of plan review"
+assert_not_contains "$out" 'double submit' "code correctness checks stay out of plan review"
+
 rm -rf "$SR"
 
 report
