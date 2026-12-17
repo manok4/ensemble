@@ -1,295 +1,234 @@
 # Ensemble
 
-> An engineering harness for **Claude Code**, **Codex** and **Antigravity CLI** with cross-agent peer review, structured plans, a compounding learnings wiki, and event-driven doc-drift cleanup.
+> Skills for Claude Code, Codex and Antigravity CLI that take a request to a reviewed pull request. One agent writes the change, a different model reviews it, and every decision lands in your repo.
 
-Ensemble is a toolkit of skills and agents that turns rough ideas into shipped, peer-reviewed code and keeps the project's documentation honest as it goes. Every skill detects whether it's running under Claude Code, Codex or Antigravity CLI and adapts tool names, peer-review CLI invocations, and platform-specific behaviors automatically.
+Ensemble is for one person building software with AI agents. Describe what you want to `/en-conductor`. It picks the route, plans if the work needs a plan, builds, tests and reviews, then opens a PR for you to merge. You can also run any stage yourself.
 
-## What problem this solves
+It exists because agent-driven work goes wrong in three ways that are easy to miss:
 
-Solo and small-team development with AI agents tends to accumulate three kinds of debt that compound silently:
+- **Docs drift.** The code moves on and the next agent works from stale context.
+- **Lessons vanish.** A fix or a decision lives in a chat nobody will reopen.
+- **One model checks its own work.** Its blind spots ship with the code.
 
-1. **Documentation drift** — the code outpaces the docs; future contributors (human or agent) work from stale context.
-2. **Lost lessons** — bug fixes and design decisions vanish into git history; the next agent re-discovers them at full cost.
-3. **Single-perspective work** — one agent's blind spot becomes the codebase's blind spot.
-
-Ensemble fixes each by design:
-
-- **Document-as-source-of-truth** — every phase produces a durable artifact in `docs/`; the next phase reads it. The repo *is* the system of record.
-- **Compounding wiki** — `/en-learn` captures what the code cannot say (terms in `docs/CONTEXT.md`, decisions in `docs/decisions/`, solved problems in `docs/learnings/`), writes nothing that fails its gate, and planning reads it back.
-- **Cross-agent peer review** — Claude Code and Codex review each other's work via subprocess CLI calls, and an Antigravity CLI session takes either one as its peer. Single-agent fallback when only one CLI is installed.
-- **Always-on safety** — `/en-guardrail` prompts before destructive Bash commands; `/en-sweep` cleans up doc drift on a schedule from a dedicated machine.
-
-## Five design pillars
-
-1. **Document-as-source-of-truth.** Foundation, architecture, plans, learnings — all live in `docs/`. Anything not in the repo is illegible to the agent.
-2. **Map, not encyclopedia.** `AGENTS.md` and `CLAUDE.md` are pointer indexes (~100 lines each); each SKILL.md stays under a 24KB budget, with templates and rarely-needed steps in the skill's own `references/`.
-3. **Cross-agent peer review.** `claude -p ↔ codex exec`. Outside Voice catches blind spots a single agent misses.
-4. **Compounding knowledge.** Every solved problem and decision gets captured. Future runs query the wiki automatically.
-5. **Lean by design.** Skills are small. Agents are short specialist prompts. The scaffolding earns its keep.
-
----
-
-## Workflow
-
-The lifecycle pipeline, with the orthogonal skills below it:
-
-```text
-                          ┌──────────────┐
-                          │  /en-setup   │  Project bootstrap (one-time per repo)
-                          │ (state 1/2/3)│  Detects greenfield, retrofit, or already-set-up
-                          └──────┬───────┘
-                                 │
-                  ┌──────────────┴──────────────┐
-                  ▼                             ▼
-         ┌──────────────┐              ┌──────────────┐
-         │/en-brainstorm│ ───────────▶ │/en-foundation│  PRD + tech direction + architecture seed
-         │  (optional)  │              │              │  Asks for plan_id_prefix; Outside Voice review
-         └──────────────┘              └──────┬───────┘
-                                              │
-                                              ▼
-                                       ┌──────────────┐
-                                       │  /en-plan    │  <PREFIX><NN> plan with stable U-IDs + plan_type
-                                       │              │  --resume / --from-legacy modes; peer review
-                                       └──────┬───────┘
-                                              │
-                                              ▼
-                                       ┌──────────────┐
-                                       │  /en-build   │  Per unit: implement → test → commit; then one
-                                       │              │  simplify pass + cross-agent review of the branch
-                                       └──────┬───────┘
-                                              │
-                                              ▼
-                                       ┌──────────────┐
-                                       │  /en-review  │  A script sets the depth: host, peer or
-                                       │              │  both; sub-threshold → report only
-                                       └──────┬───────┘
-                                              │
-                                              ▼
-                                       ┌──────────────┐
-                                       │   /en-qa     │  System checks + Playwright browser flows
-                                       │              │  Atomic bug-fix + regression test commits
-                                       └──────┬───────┘
-                                              │
-                                              ▼
-                                       ┌──────────────┐
-                                       │  /en-learn   │  capture / refresh / lint / migrate. Gated:
-                                       │              │  writes only what reading cannot recover
-                                       └──────┬───────┘
-                                              │
-                                              ▼
-                                       ┌──────────────┐
-                                       │   /en-ship   │  Pre-flight + secret scan + PR
-                                       │              │  + push + gh pr create (--auto-merge optional)
-                                       └──────┬───────┘
-                                              │
-                                              ▼  [PR opened]
-                                              │
-                ┌─────────────────────────────┴─────────────────────────────┐
-                ▼                                                           ▼
-       Anthropic Claude Code                                        Codex review
-       Review action fires                                          (Cloud or self-hosted)
-                │                                                           │
-                └─────────────────────────────┬─────────────────────────────┘
-                                              ▼
-                                       ┌──────────────┐
-                                       │/en-resolve-pr│  6-verdict triage; fixes + replies +
-                                       │              │  resolve threads. --enable-auto-merge
-                                       └──────┬───────┘
-                                              │
-                                              │  PR merged to main
-                                              ▼
-                                       ┌──────────────┐
-                                       │   /en-sweep  │  Scheduled doc-drift cleanup; doc-only
-                                       │              │  PRs the runner merges + continuous
-                                       │              │  monitoring (dead-code, dep-vuln)
-                                       └──────────────┘
-
-   Orthogonal skills, available at any point in the flow:
-
-         ┌────────────────┐  ┌────────────────┐  ┌────────────────┐
-         │   /en-debug    │  │  /en-guardrail │  │  /en-simplify  │
-         │  Trace-driven  │  │  Always-on     │  │  Behaviour-    │
-         │  diagnosis;    │  │  PreToolUse    │  │  preserving    │
-         │  read-only     │  │  hook on Bash  │  │  cleanup       │
-         └────────────────┘  └────────────────┘  └────────────────┘
-         ┌────────────────┐
-         │    /en-fix     │
-         │  No plan →     │
-         │  test-first →  │
-         │  review → PR   │
-         └────────────────┘
-         ┌────────────────┐  ┌────────────────┐  ┌────────────────┐
-         │ /en-conductor  │  │    /en-loop    │  │ /en-test-audit │
-         │  One entry:    │  │  Bounded auto  │  │  Prune a test  │
-         │  routes work   │  │  loop, one     │  │  suite with a  │
-         │  through to PR │  │  slice a turn  │  │  proven ledger │
-         └────────────────┘  └────────────────┘  └────────────────┘
-
-   Ad-hoc peer review of any artifact is `/en-review --peer <path|ref|branch>`.
-```
+[Conductor](#start-with-en-conductor) · [Run stages yourself](#run-the-stages-yourself) · [Checks](#what-gets-checked) · [Installation](#installation) · [Project setup](#set-up-a-project) · [Skills](#skill-catalog) · [Agents](#agent-catalog) · [Configuration](#configuration)
 
 ## Quick start
-
-A typical cycle:
-
-```text
-/en-plan "Add SSO via Okta"
-/en-build docs/plans/active/EN03-feature_sso-okta.md
-# Builds unit by unit, then runs /en-simplify and a cross-agent /en-review over
-# the branch, and asks once at the end whether to capture a learning.
-/en-qa
-/en-ship --auto-merge
-# PR opens. Reviewers (humans + Anthropic action + optional Codex) leave comments.
-/en-resolve-pr
-# All comments addressed; auto-merge flips green; merge.
-# /en-sweep runs on a schedule from a dedicated machine to clean doc drift.
-```
-
-For a focused bug investigation:
-
-```text
-/en-debug "TypeError: Cannot read properties of null (reading 'label')"
-# Diagnosis: src/reports/csv-export.ts:42 reads a null header, confidence 8/10, verdict convergent.
-/en-fix "skip null headers in src/reports/csv-export.ts:42"
-# Test-first fix, /en-review at the tier a script sets, then /en-ship opens the PR.
-/en-resolve-pr
-```
-
-To bring a legacy plan into Ensemble's flow:
-
-```text
-/en-plan --from-legacy docs/plans/legacy/q3-roadmap.md
-# Reads the legacy plan, runs Q&A + research, produces a properly-structured
-# Ensemble plan with R-IDs, U-IDs, and peer review. Legacy file untouched.
-```
-
----
-
-## New project vs existing project
-
-`/en-setup` detects which state your repo is in and runs the right flow. The two paths look meaningfully different.
-
-### State 1 — New project (greenfield)
-
-Empty repo or initial commit only, no `docs/foundation.md`.
-
-```bash
-cd my-new-project
-git init
-/en-setup
-```
-
-`/en-setup` detects greenfield and **doesn't pre-create artifacts**. Instead it points you at the right next steps:
-
-```
-1. Run /en-brainstorm to explore what you're building.
-2. Run /en-foundation to lock product+technical scope, generate
-   AGENTS.md / CLAUDE.md / docs/architecture.md, and emit the
-   bootstrap <PREFIX>01-feature_project-setup plan.
-```
-
-The flow then becomes:
-
-```text
-/en-brainstorm "build a multi-tenant analytics dashboard"
-/en-foundation
-# Asks for plan_id_prefix (e.g., 'AN' for Analytics) — used in plan IDs.
-# Asks Q&A about product, users, requirements, stack, architecture.
-# Writes docs/foundation.md, docs/architecture.md, AGENTS.md, CLAUDE.md.
-# Emits AN01-feature_project-setup.md as the bootstrap plan.
-
-/en-build docs/plans/active/AN01-feature_project-setup.md
-# Sets up repo: dependencies, CI, baseline tests.
-
-# From here on: /en-plan → /en-build → /en-review → ...
-```
-
-### State 2 — Existing project (retrofit)
-
-Has source code; missing `docs/foundation.md` or `docs/learnings/`.
-
-```bash
-cd my-existing-project
-/en-setup
-```
-
-`/en-setup` runs a 16-step retrofit flow:
-
-1. Detect sub-variant (which of `AGENTS.md` / `CLAUDE.md` exist).
-2. **Existing-plans archival** — if you already have plans in some other format, offers to move them to `docs/plans/legacy/` so Ensemble's lint/build flows ignore them. Migrate them later via `/en-plan --from-legacy`.
-3. Scaffold the project: `docs/` skeleton, seeded indexes and logs, `bin/ensemble-lint`, `.gitignore` entries, `.ensemble/config.local.example.yaml`.
-4. Seed `docs/CONTEXT.md` with the project's core domain terms.
-5. Generate or merge `AGENTS.md` (preserving any existing content).
-6. Generate or merge `CLAUDE.md`.
-7. Stage what the scaffold wrote.
-8. Record the sweep cadence and print the sweep machine's install commands (the sweep runs there, not in CI).
-9. Create `.ensemble/config.local.yaml` with likely defaults, when asked.
-10. **Guardrail check** — offer to install `/en-guardrail` (project-scoped or global).
-11. **Claude Code Review action check** — offer to install Anthropic's PR-review action.
-12. **Auto-merge repo-setting check** — surface if `allow_auto_merge` is off at the repo level.
-13. **`REVIEW.md` offer** — seed review guidance tuned for Ensemble's severity scale.
-14. **Verification-receipt notice** — informational; writes nothing.
-15. **Final verification** — confirm every required artifact is present.
-16. Recommend next steps.
-
-After `/en-setup`, the typical retrofit path is:
-
-```text
-/en-foundation --retrofit
-# Reads the codebase, asks targeted Q&A, fills foundation.md + architecture.md
-# from observed reality.
-
-# Then jump into normal flow: /en-plan for the next feature.
-```
-
-### State 3 — Already integrated
-
-Diagnostic mode — runs health checks, surfaces 🟢/🟡/🔴 per check, offers repairs for missing pieces.
-
----
-
-## Installation
-
-Both paths require at least one of `claude` (Claude Code), `codex` or `agy` (Antigravity CLI) installed. **`claude` and `codex` together are recommended**: each reviews the other, and an `agy` session takes either one as its peer. Single-agent fallback works with one.
-
-### Path 1 — Direct clone + `./setup` (preferred)
-
-Works for Claude Code, Codex, Antigravity CLI or any mix of them, on any host:
 
 ```bash
 git clone https://github.com/manok4/ensemble.git ~/.ensemble-source
 cd ~/.ensemble-source && ./setup
 ```
 
-The `./setup` script auto-detects which CLIs are installed and symlinks (or copies on Windows) the skills and agents into the right places. Run with `--verify-only` to check without making changes.
+Then, in an agent session inside your project:
 
-On Antigravity CLI, `./setup --host antigravity` (or plain `./setup` once `~/.gemini/antigravity-cli` exists) installs Ensemble as a plugin at `~/.gemini/config/plugins/ensemble/`, and `agy plugin list` then shows `ensemble (enabled)`. `--host all` installs all three hosts. On Antigravity, agents run on the session's model, the guardrail covers `run_command` only, and a skill longer than 24,000 bytes loses its closing sections (TD51). Peer review there uses `claude`, then `codex`, then a fresh `agy`.
+```text
+/en-setup
+/en-conductor "Add CSV export to the reports page"
+```
 
-### Path 2 — Claude Code marketplace (alternative)
+`/en-setup` runs once per repo. After that, `/en-conductor` is the command to remember.
+
+## Start with `/en-conductor`
+
+It takes free text, a design doc path, or a Linear issue identifier such as `ENG-123`.
+
+```mermaid
+flowchart TD
+    R["/en-conductor request"] --> C{"Does it need a plan?"}
+    C -->|no| F["/en-fix<br/>diagnose, change, review, browser check, ship"]
+    C -->|yes| P["/en-plan"]
+    P --> B["/en-build<br/>units, simplify, peer review, full test suite"]
+    B --> Q["/en-qa<br/>when the change can affect the browser"]
+    Q --> L["/en-learn<br/>when the run taught something"]
+    L --> S["/en-ship<br/>open the PR, watch CI and reviews"]
+    F --> PR["PR ready for review"]
+    S --> PR
+    PR --> M["You merge"]
+    F -.->|"turns out to need a plan"| P
+```
+
+**Size does not decide the route.** A rename across eight files goes to `/en-fix`. A two-line change to token refresh gets a plan. Work needs a plan when any of these holds:
+
+- There is an open decision you should settle before code is written.
+- It touches a risk surface: auth, payments, migrations, external contracts or destructive data.
+- It has parts that must land in order, or that a reviewer could judge apart.
+- It will take more than one session.
+- It starts from a design doc.
+
+Two requests end early on purpose. A request to explore goes to `/en-brainstorm`, and a new product goes to `/en-foundation`. Each run ends by naming the next command.
+
+**It decides what can be undone and asks about what cannot.** Conductor settles reversible calls itself, product and preference calls included, then lists each one in its report with the alternative. It stops for:
+
+- an irreversible action, such as deleting data outside the repo or publishing a package
+- a destructive or production-changing unit, which needs your typed or explicit confirmation
+- a risk surface on the fix route, which only your own words can lift
+- a P0 finding, or a check that failed or could not run
+
+It never merges, never passes `--auto-merge`, and never starts `/en-loop`.
+
+| Flag | Effect |
+|---|---|
+| `--plan <path>` | Skip planning and build this plan |
+| `--no-ship` | Stop before Ship. Nothing is pushed |
+| `--no-watch` | Open the PR without watching CI and reviews |
+| `--resume` | Continue the last open or stopped run |
+
+Each run keeps a trail under the git directory, so `--resume` still works after a closed session. Conductor works without a remote too. It then finishes with a local branch.
+
+## Run the stages yourself
+
+Every stage works on its own. For planned work:
+
+```text
+/en-plan "Add SSO via Okta"
+/en-build docs/plans/active/EN03-feature_sso-okta.md
+/en-qa
+/en-ship
+```
+
+- `/en-build` already includes the simplify pass, the cross-agent review, the full test suite and the learning checkpoint. You don't run those separately.
+- `/en-ship` opens the PR, then watches it. It repairs failing checks and trusted review comments through `/en-resolve-pr`, for up to 2 repair cycles by default. It merges only if you pass `--auto-merge`.
+
+For a bug, or any change with nothing to settle first:
+
+```text
+/en-fix "CSV export crashes when a report has no headers"
+```
+
+`/en-fix` calls `/en-debug` to find the cause, writes a test that fails, makes the change, gets it reviewed and ships it. It stops and points to `/en-plan` if the work turns out to need one. To get a diagnosis with no change, run `/en-debug`.
+
+Some other useful entry points:
+
+| You want to | Run |
+|---|---|
+| Think through options first | `/en-brainstorm "<idea>"` |
+| Review the current branch | `/en-review` |
+| Get a second opinion on any file, ref or branch | `/en-review --peer <path-or-ref>` |
+| Address comments on an open PR | `/en-resolve-pr` |
+| Bring an old plan into Ensemble | `/en-plan --from-legacy <path>` |
+| Keep an agent working overnight | `/en-loop` |
+| Cut a bloated test suite | `/en-test-audit` |
+
+## What gets checked
+
+Where a skipped step would matter, a script enforces it rather than a sentence in a prompt. These are the checks between a change and its PR.
+
+| Check | What it does |
+|---|---|
+| Cross-agent review | Codex reviews Claude Code's work, Claude reviews Codex's, and an Antigravity session uses Claude, then Codex. The peer returns findings and never edits. With one CLI installed, a fresh instance of it reviews and the report says so. |
+| Review depth | A script reads the diff and sets the tier. See below. |
+| Test-first proof | `/en-fix` records the new test failing on the unfixed code. It won't ship without that record unless the change preserves behaviour. |
+| Verification receipt | Lint, typecheck and test results are tied to the exact content they ran on. A later stage reuses a valid receipt and reruns everything if the code changed. |
+| Browser coverage | Plans and fixes list the user-visible results a browser must show. A missing browser, a skipped flow or stale evidence blocks the ship. |
+| Build audit | Every plan unit must be covered by a recorded review and simplify pass, or the build doesn't hand off to ship. |
+| Secret scan | `/en-ship` scans every outgoing commit, including messages, before each push. |
+| Quality floor | `/en-ship` stops on a deleted or skipped test, a silenced checker or a lowered coverage threshold. You can allow one by giving a reason, which goes in the commit. |
+
+Review tiers apply to `/en-review` and `/en-fix`. `/en-build` always runs the host reviewers and the peer.
+
+| Tier | When | Who reviews |
+|---|---|---|
+| `quick` | Under 50 lines, 10 files or fewer, no risk signal | Host reviewers, reduced set |
+| `standard` | 50 to 300 lines, 10 files or fewer, no risk signal | Cross-agent peer |
+| `full` | Over 300 lines, over 10 files, or any risk signal | Host reviewers and peer |
+
+## Principles
+
+The full text is in [§1 Strategy](./docs/foundation.md#1-strategy) of the foundation. In `/en-review`, the peer checks each change against it. Your own project can have one too, through `/en-foundation --strategy`.
+
+1. **The repo is the system of record.** Decisions and lessons live in `docs/`, plans there or in Linear.
+2. **The writer never reviews its own work.** A skipped or degraded review is named in the report.
+3. **A rule is a script, a lint or a test.** Stronger wording is not enforcement.
+4. **Skills are self-contained and lean.** Each carries every file it uses.
+5. **You make the irreversible calls.** The one exception is `/en-sweep`, which merges its own doc-only PRs after review and checks pass.
+6. **Evidence stays on your machines.** There is no telemetry.
+7. **Quality, then speed, then cost.**
+
+## Installation
+
+You need `git` and at least one of `claude`, `codex` or `agy` (Antigravity CLI). Install both `claude` and `codex` if you can, since that is what gives you cross-agent review. `gh` is needed for PRs, and `jq` and `python3` are used by many of the checks.
+
+### Path 1: clone and run `./setup` (preferred)
+
+```bash
+git clone https://github.com/manok4/ensemble.git ~/.ensemble-source
+cd ~/.ensemble-source && ./setup
+```
+
+`./setup` finds which hosts you have and links the skills and agents into each. On Windows it copies them. It doesn't touch any project.
+
+| Flag | Effect |
+|---|---|
+| `--host claude\|codex\|antigravity\|both\|all\|auto` | Choose hosts. `both` is Claude Code and Codex, `all` adds Antigravity |
+| `--symlink` / `--copy` | Force one install method |
+| `--verify-only` | Check dependencies and the install, change nothing |
+
+To update, run `git pull && ./setup` in `~/.ensemble-source`.
+
+### Path 2: Claude Code marketplace
 
 ```text
 /plugin marketplace add manok4/ensemble
 /plugin install ensemble@ensemble
 ```
 
-For a Codex sidecar install on the same machine, see [`docs/foundation.md` §19.2](./docs/foundation.md#192-phase-a--machine-level-install-one-time-per-machine).
+This covers Claude Code only. Use Path 1 if you also want Codex or Antigravity sessions.
 
-### Verifying the install
+### Check the install
 
 ```bash
-~/.ensemble-source/scripts/check-health
+~/.ensemble-source/scripts/check-health            # run inside a project
+~/.ensemble-source/scripts/check-health --models   # the model and effort each agent resolves to
 ```
 
-Prints 🟢/🟡/🔴 across host detection, MCP servers, required CLIs, and skill/agent install paths.
+### Host differences
+
+| | Claude Code | Codex | Antigravity CLI |
+|---|---|---|---|
+| Default peer | Codex | Claude | Claude, then Codex |
+| `/en-guardrail` | Bash and database MCP tools, once you install the hook | No hook | `run_command` only, installed by `./setup` |
+| `/en-conductor` stages | Fresh subagents where possible | In session | In session |
+
+Antigravity reads only the first 24,000 bytes of a skill, so `/en-build`, `/en-plan`, `/en-setup` and `/en-ship` lose their closing sections there. That is tracked as TD51 in the [tech debt tracker](./docs/plans/tech-debt-tracker.md).
+
+## Set up a project
+
+Run `/en-setup` in the repo. It detects which of three states you're in and is safe to run again.
+
+### New project
+
+There is nothing to scaffold yet, so `/en-setup` points you to the two skills that decide what you're building:
+
+```text
+/en-brainstorm "a multi-tenant analytics dashboard"
+/en-foundation
+/en-conductor --plan docs/plans/active/AN01-feature_project-setup.md
+```
+
+`/en-foundation` asks about the product, users, stack and architecture. It writes `docs/foundation.md`, `docs/architecture.md`, `AGENTS.md`, `CLAUDE.md` and a first plan that sets up the repo. It also asks for a short prefix for plan IDs, `AN` in this example.
+
+### Existing project
+
+`/en-setup` asks its questions in one round, then runs to the end. It:
+
+- creates the `docs/` skeleton, a seeded glossary at `docs/CONTEXT.md`, and a local copy of `bin/ensemble-lint`
+- creates `AGENTS.md` and `CLAUDE.md`, or merges into the ones you have
+- records how your project maps a change to its tests, so later runs don't default to the whole suite
+- offers to archive plans written in another format, without deleting them
+- offers the guardrail hook, a doc-lint PR check, a `REVIEW.md`, the `gnhf` CLI for `/en-loop`, and the Claude Code Review action
+
+Then run `/en-foundation --retrofit` to write the foundation from the code you already have, or go straight to `/en-conductor`.
+
+### Already set up
+
+`/en-setup` runs diagnostics, marks each check 🟢, 🟡 or 🔴, and offers repairs.
 
 ### Optional integrations
 
-After `/en-setup` is run in a project, you can install:
-
-- **Anthropic's Claude Code Review action** — automatic Claude review on every PR. See [`docs/integrations/anthropic-code-review-action.md`](./docs/integrations/anthropic-code-review-action.md). OAuth (Pro/Max subscription) or API key.
-- **OpenAI Codex review** — managed via Codex Cloud or self-hosted via `openai/codex-action@v1`. See [`docs/integrations/codex-code-review-action.md`](./docs/integrations/codex-code-review-action.md).
-
-You can run both simultaneously for two AI perspectives.
+- **Claude Code Review action.** Claude reviews every PR in CI. See the [setup guide](./docs/integrations/anthropic-code-review-action.md).
+- **Codex review.** Codex Cloud or a self-hosted action. See the [setup guide](./docs/integrations/codex-code-review-action.md).
+- **Scheduled doc cleanup.** `/en-sweep` runs weekly by default from a dedicated Mac, through launchd and Codex. `/en-setup` prints the commands to run there.
+- **Linear.** Set `plan_store: linear` and `linear_team`. `/en-plan` then publishes each reviewed plan as a parent issue with one sub-issue per unit, and `/en-build ENG-123` builds from it. In this mode planned work starts from an issue, so give `/en-conductor` the identifier. It needs the Linear MCP server.
 
 ---
 
@@ -298,189 +237,171 @@ You can run both simultaneously for two AI perspectives.
 18 skills total: 9 lifecycle, 9 orthogonal. All prefixed `en-`. Numbering follows
 [§5.1 of the foundation](./docs/foundation.md#51-skill-summary).
 
+Five are manual-invoke only, so an agent can't start them for you: `/en-conductor`, `/en-loop`, `/en-setup`, `/en-sweep` and `/en-test-audit`.
+
 ### Lifecycle skills (9)
 
 | # | Skill | Purpose |
 |---|---|---|
-| 1 | `/en-brainstorm` | Explore an idea through Q&A and 2–3 approaches with trade-offs, a recommendation and a devil's-advocate pass. Writes a design doc to `docs/designs/`. |
-| 2 | `/en-foundation` | Produce or retrofit `docs/foundation.md` (PRD, technical direction, architecture), `docs/architecture.md`, `AGENTS.md` and `CLAUDE.md`. Asks for `plan_id_prefix`; the draft is peer-reviewed. |
-| 3 | `/en-plan` | Turn a feature, refactor or bug fix into a plan with stable U-IDs and a `plan_type`: reads the foundation, runs research agents, breaks the work into units with files, tests and risk, then a cross-agent peer review. `--resume` and `--from-legacy` modes. |
-| 4 | `/en-build` | Execute a plan unit by unit on a feature branch (implement, test, lint, commit per unit), then one `/en-simplify` pass and one cross-agent review over the branch diff, an evidence audit, and the learning checkpoint. |
-| 5 | `/en-review` | Code review of the current branch at the depth a script sets: host reviewers for a small diff, a cross-agent peer for a medium one, both for a large or risky one. Host personas are correctness, testing, maintainability, standards always; security, performance, migrations when the diff matches; findings below the confidence threshold are reported, never filed as tech debt. |
-| 6 | `/en-qa` | Test the work like a real user: lint, typecheck, tests, then Playwright end-to-end on the golden path and edge cases. Each bug gets a fix, a regression test and a commit. |
-| 7 | `/en-learn` | Capture durable learnings as a term, a decision or a solution. Gated: writes nothing unless the entry is unrecoverable from the code and changes a future decision. Also `--refresh`, `--lint`, `--migrate` and `--enforce-audit`. |
-| 8 | `/en-ship` | Preflight (lint, typecheck, targeted tests, secret scan, merge check), conventional commit, push and `gh pr create`. `--auto-merge` optional. |
-| 9 | `/en-resolve-pr` | Address review comments on the current PR with a six-verdict rubric per comment, then fix, reply and resolve. Needs-human items are surfaced, never guessed. |
+| 1 | `/en-brainstorm` | Explore an idea through questions and 2 to 3 approaches, with a recommendation and a devil's-advocate pass. Writes a design doc to `docs/designs/`. Can start from a Linear issue. |
+| 2 | `/en-foundation` | Write or retrofit `docs/foundation.md`, `docs/architecture.md`, `AGENTS.md` and `CLAUDE.md`, with a peer review of the draft. `--strategy` writes the principles that reviews check changes against. |
+| 3 | `/en-plan` | Turn a request into a peer-reviewed plan of numbered units, each with files, tests and risk. Offers `/en-fix` when nothing needs a plan. Has `--resume` and `--from-legacy`. |
+| 4 | `/en-build` | Build a plan unit by unit on a feature branch, testing and committing each one. Then one simplify pass, one cross-agent review, the full suite, an audit and the learning checkpoint. Destructive and production-changing units always wait for you. |
+| 5 | `/en-review` | Review the branch at the depth a script sets, covering correctness, testing, maintainability and standards. Adds security, performance and migrations when the diff calls for them. Also reviews any file, ref or branch. |
+| 6 | `/en-qa` | Run lint, typecheck and tests, then use the app in a browser along the flows the change can affect. Each bug gets a fix, a regression test and a commit. Keeps a local video of each flow when the browser driver can record. |
+| 7 | `/en-learn` | Record a term, a decision or a solved problem, but only when the code can't tell you and it would change a future choice. Sends a correction to a lint or a test when one can hold it. Modes: `--refresh`, `--lint`, `--migrate`, `--enforce-audit`. |
+| 8 | `/en-ship` | Check, commit, push and open the PR, then watch CI and reviews and repair what it can. Can run on a cheaper model you choose. `--auto-merge` is off by default, and `--preflight` runs the checks alone. |
+| 9 | `/en-resolve-pr` | Work through PR review comments: give each one of six verdicts, fix, reply and resolve. Judgement calls come back to you. |
 
 ### Orthogonal skills (9)
 
 | # | Skill | Purpose |
 |---|---|---|
-| 10 | `/en-debug` | Diagnose a bug: in telemetry mode read structured logs and correlate by trace or request id, in code mode trace the cause; return a root cause with `file:line`, a verdict and confidence. Never writes code; `/en-fix` makes the change. |
-| 11 | `/en-sweep` | Scheduled doc-drift cleanup run by launchd on a dedicated machine through Codex: file-shape lint, wiki-graph health, architecture and plan-lifecycle drift, then doc-only PRs the runner merges once checks pass. Manual-invoke only. |
-| 12 | `/en-guardrail` | Always-on `PreToolUse` hooks that force a permission prompt before destructive Bash commands and DB-writing MCP calls (recursive `rm`, `DROP TABLE`, force-push, `terraform destroy`). Per-command bypass via `ENSEMBLE_GUARDRAIL=off`. |
-| 13 | `/en-setup` | Bootstrap and diagnostics for a project: detects its state, creates the docs skeleton, generates `AGENTS.md` and `CLAUDE.md`, offers optional integrations and health checks. Manual-invoke only. |
-| 14 | `/en-loop` | A bounded autonomous loop until an evidence-based stop condition: one committed, test-gated slice per iteration, cross-agent review at checkpoints. Wraps the `gnhf` CLI. Manual-invoke only; never auto-merges. |
-| 15 | `/en-conductor` | One entry point for a request: it picks the route, runs the skills it needs, asks only for calls that are really yours, and stops at a ready-for-review PR. Keeps a resumable trail under the git dir. Manual-invoke only. |
-| 16 | `/en-simplify` | Simplify recently changed code for clarity, reuse and efficiency while preserving exact behaviour; the default scope is the branch diff. `/en-build` runs it once per build. |
-| 17 | `/en-test-audit` | Prune an existing test suite one owner-boundary batch at a time: evidence for every deletion in a committed ledger, a caught mutation proving each kept test still fails, and a peer check for lost coverage. `--campaign <path>` covers one subsystem. Manual-invoke only; never pushes or merges. |
-| 18 | `/en-fix` | Take one change that needs no plan, a bug fix or an improvement of any size, from request to PR: `/en-debug` diagnoses a bug first, then a test-first change, `/en-review` at the tier a script sets, and `/en-ship`, which runs only once the diff has been reviewed at its tier. Stops and suggests `/en-plan` when the change has an open decision, a risk surface or parts that must land in order, or fails review twice; you can lift a risk-surface stop in your own words, which forces the full review and marks the PR; file and commit counts never change the route. `/en-conductor` can invoke it. |
+| 10 | `/en-debug` | Find the root cause of a bug from logs, a trace ID or the code. Returns `file:line`, a verdict and a confidence score. Never edits code. |
+| 11 | `/en-sweep` | Find doc drift on a schedule, fix it in doc-only PRs, and log code problems as tech debt. Skips a repo with no new commits. |
+| 12 | `/en-guardrail` | Prompt before destructive commands such as recursive `rm`, `DROP TABLE`, force-push and `terraform destroy`. Runs as a hook on every command once installed. Only you can turn it off, by exporting `ENSEMBLE_GUARDRAIL_BYPASS=on` before you start the session. |
+| 13 | `/en-setup` | Set up Ensemble in a project, or diagnose an existing setup. |
+| 14 | `/en-loop` | Work toward an objective unattended, one tested commit at a time, until a stop condition you can check. A peer reviews at checkpoints. Wraps the `gnhf` CLI and never merges. |
+| 15 | `/en-conductor` | Take one request through the right skills to a ready-for-review PR. Resumable, and never merges. See [above](#start-with-en-conductor). |
+| 16 | `/en-simplify` | Simplify recent changes for reuse, quality and efficiency without changing behaviour. `/en-build` runs it once per build. |
+| 17 | `/en-test-audit` | Remove tests that cost more than they protect. Records evidence for every deletion, proves moved or repaired tests can still fail, and has a peer check for lost coverage. Never pushes or merges. |
+| 18 | `/en-fix` | Take one change that needs no plan, of any size, from request to PR: diagnosis for a bug, a test-first change, review, a browser check when needed, then `/en-ship`. |
 
-For full process detail, flags and reference files, see each skill's `SKILL.md`
-under [`skills/`](./skills/), which is the contract the skill executes, and
-[§5 Skill Catalog](./docs/foundation.md#5-skill-catalog) in the foundation.
+Each skill's `SKILL.md` under [`skills/`](./skills/) is the contract it executes, with its flags and failure handling. [§5 of the foundation](./docs/foundation.md#5-skill-catalog) has the design reasoning.
 
 ---
 
 ## Agent catalog
 
-7 agent definitions. Skills orchestrate; agents specialize. **No agent invokes
-another agent.** Each skill carries its own copy of the agents it dispatches, in
+7 agent definitions. Skills orchestrate and agents specialize. No agent invokes
+another agent. Each skill carries its own copy of the agents it dispatches, in
 its `agents/` directory.
 
 | Agent | Role | Dispatched by |
 |---|---|---|
-| `dimension-reviewer` | Reviews a diff along one named dimension (correctness, testing, maintainability, standards, security, performance, migrations); the dimension, focus and scope arrive in the prompt. Read-only; replaced seven per-dimension reviewer agents. | `/en-review` (`--cross`, `--host`) |
-| `repo-research` | Scans the codebase for patterns, conventions, file paths and prior art. Read-only. | `/en-plan`, `/en-foundation`, `/en-sweep`, `/en-debug` |
-| `learnings-research` | Queries the knowledge store (`docs/learnings/`, decisions, terms) for entries relevant to a task, with citations. Read-only. | `/en-plan`, `/en-review`, `/en-learn` |
-| `web-research` | External docs (Context7) and best-practice search, with URL fetch when a source is named. Read-only. | `/en-plan`, `/en-brainstorm` |
-| `repo-fact-lookup` | Answers specific questions about what the repo contains, and verifies absence claims, by quoting it. Retrieval only. | `/en-brainstorm` |
-| `code-simplifier` | Reviews a diff along one simplification dimension (reuse, quality or efficiency) and returns findings with the proposed edit. Read-only; the dispatching skill applies what it accepts. | `/en-simplify` |
-| `test-lane-auditor` | Judges every test declaration in one lane of a test audit against the retention bar, one row per declaration with a mark and evidence. Read-only. | `/en-test-audit` |
+| `dimension-reviewer` | Reviews a diff along one dimension: correctness, testing, maintainability, standards, security, performance or migrations. | `/en-review` |
+| `repo-research` | Finds patterns, conventions, file paths and prior art in the codebase. | `/en-plan`, `/en-foundation`, `/en-sweep`, `/en-debug` |
+| `learnings-research` | Finds past learnings, decisions and terms that bear on a task, with citations. | `/en-plan`, `/en-review`, `/en-learn` |
+| `web-research` | Reads library docs through Context7 and searches for best practice. | `/en-plan`, `/en-brainstorm` |
+| `repo-fact-lookup` | Answers specific questions about what the repo contains, and checks claims that something is absent, by quoting it. | `/en-brainstorm` |
+| `code-simplifier` | Reviews a diff for reuse, quality or efficiency and proposes edits. The calling skill applies them. | `/en-simplify` |
+| `test-lane-auditor` | Judges every test in one part of a suite against the retention bar, with evidence. | `/en-test-audit` |
 
-For agent invariants, see [§6 Agent Catalog](./docs/foundation.md#6-agent-catalog).
+None of them edits your code. See [§6 of the foundation](./docs/foundation.md#6-agent-catalog) for the rules they follow.
 
 ---
 
 ## Repository layout
 
-Every skill directory is **self-contained**: it holds its own copy of every
-reference, template, script and agent it reads, and declares them in its own
-frontmatter. Nothing inside a skill resolves a path above itself, and there is no
-shared tree to keep in sync.
-
-```
+```text
 ensemble/
-├── .claude-plugin/                # Claude Code plugin manifest
-├── .codex-plugin/                 # Codex plugin manifest
-├── skills/                        # 17 skills (en-*)
-│   └── en-plan/                   # every skill has the same shape:
-│       ├── SKILL.md               #   its flow; what it names is what it carries
+├── skills/                        # 18 skills (en-*)
+│   └── en-plan/                   # the usual shape:
+│       ├── SKILL.md               #   the flow, 26KB at most
 │       ├── CONTRACT.md            #   what other skills may rely on (callable skills only)
-│       ├── references/            #   its own references, briefs and templates
+│       ├── references/            #   instructions read only when a step needs them
 │       ├── agents/                #   its own copies of the agents it dispatches
 │       └── scripts/               #   its own copies of the scripts it runs
-├── scripts/                       # repo tooling only — check-health, sync-to-codex
-├── hooks/                         # Optional SessionStart hook
-├── docs/
-│   ├── foundation.md              # Full design (PRD + TDD + architecture intent)
-│   ├── plans/                     # active/, completed/, tech-debt-tracker.md
-│   └── integrations/              # Anthropic + Codex code-review action setup
-├── tests/
-├── setup                          # Bash install script
-└── package.json
+├── bin/                           # ensemble-lint, ensemble-metrics
+├── scripts/                       # check-health
+├── setup                          # machine install
+├── docs/                          # foundation, plans, learnings, designs, reviews
+├── tests/                         # test suite, parity checks and evals
+├── hooks/                         # plugin hooks file, empty on purpose
+├── .claude-plugin/                # Claude Code plugin manifest
+└── .codex-plugin/                 # Codex plugin manifest
 ```
 
 ## Working on a skill
 
-**Edit the file where it lives.** A skill owns everything under its directory, so
-a change to `skills/en-plan/references/peer-brief.md` affects en-plan and nothing
-else. There is no propagation step.
+**Edit the file where it lives.** A skill owns everything in its directory and never reads a path above itself. When two skills need the same file, each has its own copy. Change every copy in the same commit, because `tests/parity/` fails when pinned copies drift. One example is `references/peer-contract.md`, the format peers use to return findings. Each skill's `peer-brief.md` differs on purpose.
 
-Two skills sometimes need the same file, and then the copies are genuinely
-duplicated. That is the trade this layout makes: a folder that works wherever it
-lands, at the cost of editing a file more than once when it is truly shared. In
-practice almost nothing is — after the EN13 prune, most references have exactly
-one consumer.
-
-### Adding a file to a skill
-
-Put it in the skill, then name it from the flow that uses it, in backticks:
+To add a file, put it in the skill and name it in the step that uses it:
 
 ```markdown
 Read `references/my-new-reference.md` before classifying.
 ```
 
-There is no manifest. `tests/lint/skill-payload.test.sh` derives each skill's
-payload from its own body and fails if a skill carries a file nothing reaches,
-or names a path that does not resolve inside it.
-
-A path counts when it is **backticked, a markdown link, or inside a fence**.
-Bare prose does not, and that is the whole distinction: an earlier scheme
-counted every mention and inflated the tree to 422 files where 193 were needed,
-because one sentence contrasting a skill's linter against a *different* tool
-read as a dependency on it. The manifest that replaced the walker then drifted
-the other way — it could say a file was listed, but never that anything read it,
-so it carried a reference that called itself the source of truth for CLI flags
-while nothing consulted it. Deriving from the body answers both questions from
-the one place that cannot go stale.
-
-### The one thing that must stay identical
-
-`references/peer-contract.md` is the wire format for peer review: severity,
-confidence, the autofix classes, and the `peer_decision` object. A peer emits P1
-and a host parses P1, so every copy must agree exactly.
-`tests/parity/peer-contract-parity.test.sh` enforces that, and also enforces the
-opposite where the opposite is right — each skill's `peer-brief.md` is meant to
-differ, and pinning those would be a bug.
+There is no manifest. `tests/lint/skill-payload.test.sh` works out what a skill carries from the skill's own text. It fails on a file nothing reaches, or a path that doesn't resolve. A path counts when it is backticked, a markdown link, or inside a fence. Bare prose doesn't count.
 
 ---
 
 ## Configuration
 
-Per-project config lives in `.ensemble/config.local.yaml` (gitignored). All keys are optional. Highlights:
+Every key is optional. There are two files:
 
-```yaml
-# Cross-review behavior
-peer_mode_override: auto                # auto | cross-agent-only | single-agent-only | off
-skip_peer_below_lines: 50               # /en-plan's plan documents only; /en-review's depth is set by a script
+- `~/.ensemble/config.json` is for the whole machine. `./setup` creates it.
+- `.ensemble/config.local.yaml` is for one repo. It is gitignored and wins where both files are read.
 
-# Review confidence gate (sub-threshold → reported, never filed)
-review:
-  confidence_threshold: 7
+Peer and agent settings usually belong in the machine file:
 
-# Telemetry harness — /en-debug log source + structured-logging lint
-observability:
-  log_source: file
-  log_path: ./logs/app.jsonl
-  structured_logging_required: true
-
-# Architecture fitness — project provides bin/check-fitness
-fitness:
-  enabled: true
-
-# Sweep continuous monitoring
-sweep:
-  continuous_monitoring:
-    dead_code: true
-    dep_audit: true
-  auto_plan_threshold_loc: 50
-  auto_plan_threshold_locations: 2
-  max_drafts_per_run: 3
+```json
+{
+  "peer_mode_override": "auto",
+  "peer_for_claude": "codex",
+  "peer_model_claude": "sonnet",
+  "ship_model_claude": "sonnet",
+  "ship_effort_claude": "medium",
+  "agent_model_claude_retrieval": "haiku"
+}
 ```
 
-Full schema in [`skills/en-setup/references/templates/config-local-example.yaml`](./skills/en-setup/references/templates/config-local-example.yaml).
+- `peer_mode_override` and `peer_for_<host>` are read from this file only.
+- `peer_model_<peer>` and `peer_effort_<peer>` set the reviewer.
+- `ship_model_<host>` and `ship_effort_<host>` set what `/en-ship` runs on.
+- `agent_model_<host>_<tier>` sets the bundled agents, by tier: `retrieval`, `evidence` or `ceiling`. Rerun `./setup` after changing an agent model or effort.
+
+Repo settings:
+
+```yaml
+plan_store: local            # local | linear
+qa_driver: auto              # auto | host | playwright
+
+review:
+  confidence_threshold: 7    # findings below this are reported apart, never filed
+
+ship:
+  watch_max_cycles: 2        # repair attempts after the PR opens
+
+observability:               # where /en-debug reads logs
+  log_source: file
+  log_path: ./logs/app.jsonl
+
+sweep:
+  schedule: weekly
+  auto_merge_enabled: true
+```
+
+The [config template](./skills/en-setup/references/templates/config-local-example.yaml) lists and explains every key.
+
+### Metrics
+
+Skills record timing and outcomes as they run. Records stay under `.git/ensemble/` and `~/.ensemble/analytics/`. Set `metrics.enabled: false` to record nothing.
+
+From an Ensemble checkout, `bin/ensemble-metrics` prints seven read-only reports. `--peer-value` shows whether the peer finds things the host missed, and `--time` shows what each skill costs to run. `--help` lists the rest.
 
 ---
 
 ## Documentation
 
-- **[Foundation](./docs/foundation.md)** — full design (PRD + TDD + architecture intent). Decisions, rationale, open questions.
-- **[Anthropic Code Review setup](./docs/integrations/anthropic-code-review-action.md)** — install Claude on your PRs.
-- **[Codex Code Review setup](./docs/integrations/codex-code-review-action.md)** — install Codex on your PRs (managed or self-hosted).
-- **[CHANGELOG](./CHANGELOG.md)** — what landed in each release.
+- [Foundation](./docs/foundation.md): strategy, requirements, architecture and every design decision.
+- [Shipped plans](./docs/generated/plan-index.md): what changed and when. Use this as the changelog.
+- [Vocabulary](./docs/CONTEXT.md): what plan, unit, peer and similar words mean here.
+- [Learnings](./docs/learnings/index.md): solved problems worth knowing before you change something.
+- [AGENTS.md](./AGENTS.md): the map for agents working on this repo.
 
 ## Tests
 
 ```bash
-./tests/run.sh
+./tests/select-for.sh <changed paths>   # while iterating
+./tests/run.sh                          # the full suite, before you commit
 ```
 
-It runs every `*.test.sh` under `tests/`. While iterating, `./tests/select-for.sh <changed paths>` runs the subset a change can break; run the full suite before committing. CI runs it via `.github/workflows/ensemble-tests.yml`.
+CI runs the tests a PR can affect, and the full suite on `main`. The evals in `tests/evals/` that drive real agent sessions run on demand only.
 
 ## Status
 
-Every skill and agent in the catalogs above ships, with the foundation document, plugin manifests, install script, CI tooling and integration guides. Work in flight is in `docs/plans/active/`, which is empty between features and so is not linked; shipped plans are in [`docs/plans/completed/`](./docs/plans/completed/).
+Every skill and agent listed above ships today. Ensemble has no tagged releases, so installs track `main`. Plans in progress sit in `docs/plans/active/`, and shipped ones are in [`docs/plans/completed/`](./docs/plans/completed/).
 
 ## License
 
