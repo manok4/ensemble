@@ -536,11 +536,9 @@ ensemble_peer_invoke() {
     echo "ensemble_peer_invoke: --schema file not found: $schema_file" >&2; return 2
   fi
   # A one-shot peer answers in minutes; a peer reading the tree may take
-  # longer, so its ceiling is doubled. peer_timeout_seconds still overrides
-  # both, and --timeout overrides everything.
+  # longer, so its ceiling is doubled. --timeout overrides both.
   if [ -z "$timeout_secs" ]; then
-    if [ -n "${peer_timeout_seconds:-}" ]; then timeout_secs="$peer_timeout_seconds"
-    elif [ "$access" = "read-tree" ]; then timeout_secs=1200
+    if [ "$access" = "read-tree" ]; then timeout_secs=1200
     else timeout_secs=600; fi
   fi
   # In read-tree the access mode owns the Claude turn cap; the caller's

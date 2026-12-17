@@ -640,7 +640,6 @@ config_defaults() {
   "peer_for_claude": null,
   "peer_for_codex": null,
   "peer_for_antigravity": null,
-  "peer_timeout_seconds": 600,
   "skip_peer_below_lines": 50,
   "skip_peer_on_lightweight": true,
   "peer_model_claude": null,

@@ -426,14 +426,6 @@ else
   fail "en-setup SKILL.md should mention brew install coreutils as the timeout repair"
 fi
 
-# 31a. The flow chart in build-handoff.md must not show the OLD bare
-#      `timeout "${peer_timeout_seconds:-600}"` form (regression from
-#      PR #16 review). Bare timeout in load-bearing diagrams misleads
-#      agents into copying the stale form and either failing on macOS
-#      or dropping the wrapper.
-#      Allow it ONLY inside the explicit anti-pattern code block in
-#      outside-voice.md — that's where it's labeled as wrong.
-
 # === Tightened gated:true criteria (PR #N) ===
 # Field-observed: a wide-surface UI/terminology rename (no production state
 # change) was marked gated:true by /en-plan, forcing a y/skip/abort prompt

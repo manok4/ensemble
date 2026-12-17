@@ -55,7 +55,7 @@
 #     }
 #
 #     ENSEMBLE_PEER_REVIEW=true ensemble-build-peer-prompt ... \
-#       | "$ENSEMBLE_TIMEOUT_BIN" "${peer_timeout_seconds:-600}" \
+#       | "$ENSEMBLE_TIMEOUT_BIN" 600 \
 #           claude -p --output-format json --max-turns 1 \
 #             --strict-mcp-config \
 #             --mcp-config '{"mcpServers":{}}' \

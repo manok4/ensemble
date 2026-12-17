@@ -147,7 +147,7 @@ spawn_agent({ agent_type: "dimension-reviewer", fork_turns: "none", model: $AGEN
 
 `fork_turns: "none"` keeps the child out of this session: without it, a child recited a word from its parent on a live Codex 0.165 run. Omit `model` when `$AGENT_MODEL` is empty. A refused model retries once without `model` and is named in the run summary. A CLI whose `spawn_agent` has no `fork_turns` still runs, and the summary says `host_context: inherited`.
 
-**Why the peer belongs in this batch.** It is **blind** to the persona findings (see the Outside Voice section), so it consumes nothing the roster produces and there is no ordering dependency. Serializing it would add its full latency to every review for no benefit — `peer_timeout_seconds` defaults to 600, so a serial peer is the difference between a review bounded by the slowest persona and one bounded by persona + peer.
+**Why the peer belongs in this batch.** It is **blind** to the persona findings (see the Outside Voice section), so it consumes nothing the roster produces and there is no ordering dependency. Serializing it would add its full latency to every review for no benefit. The peer may run for 600 seconds, or 1200 when it reads the tree, so a serial peer is the difference between a review bounded by the slowest persona and one bounded by persona + peer.
 
 The concurrency is therefore **licensed by the blind-peer invariant**, not by convenience. Any change that feeds persona findings to the peer must re-serialize this batch.
 

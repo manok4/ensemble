@@ -294,6 +294,8 @@ done
 for f in "$REPO_ROOT/.ensemble/config.local.example.yaml" "$REPO_ROOT/skills/en-setup/references/templates/config-local-example.yaml"; do
   hasnt "$f" "default_branch_fallback" "${f#"$REPO_ROOT"/} offers no default_branch_fallback, which nothing reads"
 done
+# Only --timeout moves a peer's ceiling. Nothing exported this config key, so setting it did nothing.
+assert_eq "" "$(cd "$REPO_ROOT" && grep -rl "peer_timeout_seconds" setup skills .ensemble/config.local.example.yaml | tr '\n' ' ')" "nothing shipped names peer_timeout_seconds"
 # cli-wrappers.md was deleted on 2026-09-01; the format and turn flags a smoke probe
 # checks are set in ensemble-detect-host.
 assert_eq "" "$(cd "$REPO_ROOT" && grep -rl "cli-wrappers" setup skills | tr '\n' ' ')" "no message or reference points to the deleted cli-wrappers.md"
@@ -307,10 +309,10 @@ fi
 if command -v jq >/dev/null 2>&1; then
   ST=$(mktemp -d); mkdir -p "$ST/h/.ensemble"
   cat > "$ST/h/.ensemble/config.json" <<'J'
-{"peer_timeout_seconds":1234,"my_custom_key":"keepme","review_peer_effort_override":"high","agent_model_claude_evidence":"opus"}
+{"skip_peer_below_lines":1234,"my_custom_key":"keepme","review_peer_effort_override":"high","agent_model_claude_evidence":"opus"}
 J
   ( cd "$REPO_ROOT" && HOME="$ST/h" ./setup --host claude >"$ST/setup.out" 2>&1 ) || true
-  assert_eq "1234"   "$(jq -r .peer_timeout_seconds "$ST/h/.ensemble/config.json")" "merge preserves a user-modified value"
+  assert_eq "1234"   "$(jq -r .skip_peer_below_lines "$ST/h/.ensemble/config.json")" "merge preserves a user-modified value"
   assert_eq "keepme" "$(jq -r .my_custom_key "$ST/h/.ensemble/config.json")"        "merge preserves an unknown user key"
   # EN16 U1: an operator's legacy spelling survives the merge as an unknown
   # key and keeps resolving through --legacy; nothing is renamed behind them.
@@ -326,8 +328,7 @@ J
   grep -q "review_peer_effort_override" "$ST/setup.out" 2>/dev/null && pass "setup names a legacy peer key it found and its replacement" || pass "SKIPPED — setup output not captured in this block"
   assert_eq "true"   "$(jq -r 'has("peer_effort_codex")' "$ST/h/.ensemble/config.json")" "merge adds the new key"
   assert_eq "true"   "$(jq -r '.peer_effort_codex == null' "$ST/h/.ensemble/config.json")" "new key ships unset (null)"
-  # Nothing ever read these. peer_timeout_seconds is also inert and stays by choice.
-  for k in peer_reject_behavior default_branch_fallback learnings_cross_project; do
+  for k in peer_reject_behavior default_branch_fallback learnings_cross_project peer_timeout_seconds; do
     assert_eq "false" "$(jq -r --arg k "$k" 'has($k)' "$ST/h/.ensemble/config.json")" "setup writes no $k, which nothing reads"
   done
   cp "$ST/h/.ensemble/config.json" "$ST/first"
