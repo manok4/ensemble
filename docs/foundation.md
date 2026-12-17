@@ -1504,7 +1504,7 @@ Handled by the `/en-setup` skill (§5.2.11). Distinguishes three states; behavio
 
 | Path | Scope | Committed? | Purpose |
 |---|---|---|---|
-| `~/.ensemble/config.json` | Per-machine, all projects | No (lives in home) | Global preferences: peer mode, model defaults, timeouts (see §13.4) |
+| `~/.ensemble/config.json` | Per-machine, all projects | No (lives in home) | Global preferences: peer mode, model defaults (see §13.4) |
 | `<repo>/.ensemble/config.local.yaml` | Per-developer per-repo | **No** (gitignored) | This developer's preferences for this project — overrides global config |
 | `<repo>/.ensemble/config.local.example.yaml` | Per-repo, shared | **Yes** (committed) | Template showing all available settings; teammates copy to `config.local.yaml` |
 

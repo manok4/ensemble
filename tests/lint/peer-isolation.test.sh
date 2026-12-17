@@ -178,9 +178,10 @@ STUB
 chmod +x "$T/bin/timeout"
 mkstub claude ''
 inv "claude -p" "$T/p" "$T/out" >/dev/null;                       t_none=$(cat "$T/tmo")
-inv "claude -p" "$T/p" "$T/out" --access read-tree >/dev/null;    t_rt=$(cat "$T/tmo")
-inv "claude -p" "$T/p" "$T/out" --access read-tree --timeout 42 >/dev/null; t_flag=$(cat "$T/tmo")
-[ "$t_none" = "600" ] && [ "$t_rt" = "1200" ] && [ "$t_flag" = "42" ] \
+# An exported peer_timeout_seconds used to move the ceiling. Only --timeout does now.
+peer_timeout_seconds=42 inv "claude -p" "$T/p" "$T/out" --access read-tree >/dev/null; t_rt=$(cat "$T/tmo")
+inv "claude -p" "$T/p" "$T/out" --access read-tree --timeout 43 >/dev/null; t_flag=$(cat "$T/tmo")
+[ "$t_none" = "600" ] && [ "$t_rt" = "1200" ] && [ "$t_flag" = "43" ] \
   && pass "timeout: 600 one-shot, 1200 read-tree, --timeout overrides both" \
   || fail "timeout follows the access mode" "none=$t_none read-tree=$t_rt flag=$t_flag"
 
