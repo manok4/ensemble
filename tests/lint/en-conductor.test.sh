@@ -70,6 +70,7 @@ printf '%s\n' "$st" | grep -E '^\| Ship \|' | grep -qF 'skipped under `--no-ship
 assert_contains "$st" 'stage ship skipped' "the skip is logged"
 has 'never `--auto-merge`' "it never auto-merges"
 has "grep -Eiq '^- \\*\\*(Risk:\\*\\* (destructive|high)|Gated:\\*\\* true)' <plan-path>" "build placement reads the plan's risk and gates"
+has 'An `out-of-order` refusal wrote nothing, so call `next` and follow it' "a refused row does not end the run"
 has 'en-conductor: done' "the done marker"
 has 'ensemble-conductor-trail" start --metrics-ledger "$(' "the trail names the run's ledger at start"
 has 'ensemble-run-metrics" start --skill en-conductor)"' "a run opens under its own name, inside that command"

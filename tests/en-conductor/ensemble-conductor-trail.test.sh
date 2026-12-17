@@ -48,13 +48,16 @@ AN="$SCRATCH/analytics"
   bash "$T" log decision route options 'none' >/dev/null
   bash "$T" log decision route local_only 'true' >/dev/null
   bash "$T" log question fix 'q?' 'a' >/dev/null
+  bash "$T" log decision fix redispatch 'q?: a' >/dev/null
   bash "$T" log decision route plan 'risk surface' >/dev/null
+  bash "$T" log stage fix skipped 'en-fix: needs-plan clean risk surface' >/dev/null
   path=$(bash "$T" latest)
   bash "$T" log decision plan started "$(basename "$path" .tsv)"
   bash "$T" log decision plan peer 'accepted' >/dev/null
   bash "$T" log stage plan ok 'plan.md' >/dev/null
-  qa_isolated
-  bash "$T" log stage qa skipped 'needs_browser false' >/dev/null
+  bash "$T" log decision build redispatch 'gate_required: U2' >/dev/null
+  bash "$T" log stage build ok 'audited' >/dev/null
+  bash "$T" log stage qa failed 'cart' >/dev/null
   bash "$T" log decision qa started "$(basename "$path" .tsv)"
   qa_required
   qa_check pass --page "$qa_page"
@@ -69,7 +72,8 @@ assert_eq "ship"    "$(c .stage)"        "the stage it ended at is recorded"
 assert_eq "ok"      "$(c .stages.plan)"  "each stage's result is recorded"
 assert_eq "ok"      "$(c .stages.qa)"    "a stage's last row wins"
 assert_eq "1"       "$(c .questions)"    "questions are counted"
-assert_eq "2"       "$(c .decisions)"    "real decisions exclude route and dispatch bookkeeping"
+assert_eq "1"       "$(c .redispatches)" "fix redispatches are counted, a build redispatch is not"
+assert_eq "4"       "$(c .decisions)"    "real decisions exclude route and dispatch bookkeeping"
 case "$ROLL" in
   *do-not-store*) fail "the rollup must not hold the request or the reason" "$ROLL" ;;
   *) pass "the rollup holds neither the request nor the reason" ;;
@@ -102,13 +106,12 @@ fix_repo=$(fresh_repo metrics-fix)
   bash "$T" log decision route options 'none' >/dev/null
   bash "$T" log decision fix redispatch 'which message?: the short one' >/dev/null
   bash "$T" log decision fix redispatch 'which default?: zero' >/dev/null
-  bash "$T" log decision build redispatch 'gate_required: U2' >/dev/null
   bash "$T" log stage fix ok 'en-fix: shipped https://example.test/pull/1 clean' >/dev/null
   close_run done fix 'PR open'
 )
 ROLL=$(rollup "$SCRATCH/fix-analytics" en-conductor)
 assert_eq "shipped" "$(c .fix_outcome)"  "the en-fix: word is recorded"
-assert_eq "2"       "$(c .redispatches)" "fix redispatches are counted, a build redispatch is not"
+assert_eq "2"       "$(c .redispatches)" "each fix redispatch is counted"
 case "$ROLL" in
   *example.test*) fail "the rollup must not hold the PR url" "$ROLL" ;;
   *) pass "the rollup holds only the outcome word" ;;
@@ -476,9 +479,35 @@ decision '.stage=="build" and .options==["--no-watch"]' 'legacy path matches evi
 begin plan '--plan a.md --plan b.md'
 trail log stage plan skipped a.md
 decision '.action=="stop"' 'ambiguous legacy plan'
+# A row `next` would stop on for good is refused before it is written, so one
+# misplaced entry cannot end a run.
+refuse_order() { # <label> <stage the message names> <log args...>
+  local label=$1 expected=$2 error
+  shift 2
+  cp "$run" "$SCRATCH/before"
+  error=$(trail log "$@" 2>&1)
+  assert_exit_code 3 "$?" "$label"
+  assert_contains "$error" "current stage: $expected" "$label names the current stage"
+  cmp -s "$run" "$SCRATCH/before" && pass "$label leaves the trail unchanged" || fail "$label changed the trail"
+}
 begin plan none
-trail log stage build ok unexpected
-decision '.action=="stop"' 'out of order stage'
+refuse_order 'a stage before its turn' plan stage build ok unexpected
+begin plan remote_present
+trail log stage plan skipped plan.md
+trail log decision build started "$id"
+trail log stage build ok audited
+refuse_order 'a second Build result' qa stage build ok again
+refuse_order 'a Build failure after it passed' qa stage build failed 'open decision'
+refuse_order 'a Build redispatch after it passed' qa decision build redispatch 'needs-decision: U1: which?'
+refuse_order 'a Build start after it passed' qa decision build started "$id"
+refuse_order 'a later stage out of turn' qa stage learn skipped quiet
+decision '.action=="check" and .stage=="qa"' 'the run still continues to QA after every refusal'
+trail log decision build call 'wording: short, over long'
+trail log question build 'which?' 'one'
+decision '.action=="check" and .stage=="qa"' 'a call or question about a passed stage is still recorded'
+# A trail that was already broken is not repaired, and its rows are not judged.
+printf 'ts\tstage\tbuild\tmain\t%s\tok\tagain\n' "$(git rev-parse HEAD)" >>"$run"
+decision '.action=="stop" and .reason=="invalid-order"' 'an out-of-order row in an older trail still stops' --resume
 begin plan none
 trail log stage plan skipped ''
 decision '.action=="stop"' 'skip needs evidence'

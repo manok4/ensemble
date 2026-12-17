@@ -86,6 +86,12 @@ else
        "check post-build-protocol.md, severity.md and build-reporting.md"
 fi
 
+# D156: a caller ships what Build returns, so nothing may be left for the user there.
+for clause in 'Under `--orchestrated`, no `manual` finding is left open' 'decided: U<N>: <question>: <choice>, over <alternative>' \
+              'commit it without either verdict trailer' '"When to surface to user" still stop the build'; do
+  grep -qF -- "$clause" "$PB" && pass "orchestrated findings: $clause" || fail "the protocol must say: $clause"
+done
+
 # Pin proof eligibility and the optional summary field before the final line.
 for word in '--orchestrated' 'ENSEMBLE_QA_ENV_ID' '--qa-run' 'git ls-files' 'origin/HEAD' 'test:NAME' 'targeted_tests' 'after 10.5'; do
   grep -qF -- "$word" "$PB" && pass "Build proof requires $word" || fail "missing proof rule $word"

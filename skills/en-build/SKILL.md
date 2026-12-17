@@ -104,7 +104,7 @@ Execute a plan, unit by unit. **The host implements every unit**: the session ru
 
 | Flag | Effect |
 |---|---|
-| `--orchestrated` | A caller is driving: the learning checkpoint records `ci_environment` and never asks. |
+| `--orchestrated` | A caller is driving: the learning checkpoint records `ci_environment` and never asks, and 10.3 settles every `manual` review finding instead of leaving it open (`references/post-build-protocol.md`). |
 | `--no-simplify` | Skip step 10.2. Records `simplify-verdict: {"outcome":"not_applicable","reason":"--no-simplify",...}`: a visible, recorded opt-out that passes the audit, never a silent skip. |
 | `--review cross\|peer\|none` | What runs at 10.3. **Default `cross`** — peer plus host personas (D46). **`peer`** runs the peer alone, cheaper, and the peer is mandatory either way. **`none`** skips 10.3 **entirely**, peer and personas both; the audit then reports `branch_review_pass: missing` and **fails**. Since D52 this is the build's only review, so `none` leaves every unit unreviewed. |
 | `--unit U<N>` | Build only the named unit; don't auto-advance. |
