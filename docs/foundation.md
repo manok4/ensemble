@@ -1159,7 +1159,7 @@ Mechanical findings auto-fix via `--lint --fix`. Judgment-required findings (con
 | `agent_model_<host>_<tier>`, `agent_effort_<host>_<tier>` | `null` | Bundled agents, by `retrieval`, `evidence` or `ceiling` tier. Antigravity has no effort keys. Rerun `./setup` after a change (D103, D104) |
 | `ship_model_<host>`, `ship_effort_<host>` | `null` | What `/en-ship` runs on, for Claude Code and Codex (D144, D145) |
 
-`<host>` is `claude`, `codex` or `antigravity`. Four more keys are written but have no effect from this file today: `peer_reject_behavior`, `peer_timeout_seconds`, `default_branch_fallback` and `learnings_cross_project`.
+`<host>` is `claude`, `codex` or `antigravity`. `setup` also writes `peer_timeout_seconds`, which has no effect from this file: the caps in `ensemble-peer-invoke` apply (§7.5).
 
 Per-repo settings live in `.ensemble/config.local.yaml`; `.ensemble/config.local.example.yaml` lists and explains them.
 
@@ -1175,7 +1175,7 @@ Per-repo settings live in `.ensemble/config.local.yaml`; `.ensemble/config.local
 Both ecosystems change quickly, so the parts that change are kept in few places.
 
 - Concrete model IDs live in `~/.ensemble/config.json` or the per-repo overrides, never in skills, agents or this document, which name tier aliases only (D44, D100).
-- Peer CLI flags live in `ensemble-peer-invoke`, which builds the `claude -p`, `codex exec` and `agy` calls. Each skill that runs a peer carries a byte-identical copy, pinned by `tests/parity/`.
+- Peer CLI flags live in three scripts. `ensemble-detect-host` sets the output format and one-turn cap, `ensemble-peer-flags` the model and effort, and `ensemble-peer-invoke` adds the isolation and access flags, including the higher turn cap for a peer that reads the tree, and makes the call. Every copy is byte-identical, pinned by `tests/parity/`.
 - `setup` ends with a smoke test (`ensemble-cli-smoke`) that runs the Claude Code and Codex flags against the installed CLIs and reports a rejected one.
 
 ---
@@ -1272,7 +1272,7 @@ In dependency order:
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | Cross-agent peer review costs balloon on large artifacts | Medium | Medium | Mid-tier defaults; size threshold; Lightweight skip |
-| Codex CLI interface changes | Medium | Medium | CLI flags live only in `ensemble-peer-invoke` (§13.5) |
+| Codex CLI interface changes | Medium | Medium | CLI flags live in three scripts, not in skill prose (§13.5) |
 | Recursion in cross-review | Low | High | `ENSEMBLE_PEER_REVIEW=true` env-var guard; checked at skill entry |
 | Persona reviewers produce duplicate findings | High | Low | Synthesis layer with merge/dedup pipeline |
 | Plan U-IDs accidentally renumbered during edits | Medium | Medium | Stability rule documented; `en-learn` audits on doc updates |

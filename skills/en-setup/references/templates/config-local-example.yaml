@@ -65,11 +65,6 @@
 # one and skips browser QA when it is missing. An unknown value skips it too.
 # qa_driver: auto                        # auto | host | playwright
 
-# --- Build behavior ---
-
-# Default branch (used when the repo doesn't have a clear default).
-default_branch_fallback: main
-
 # --- en-build standing policy ---
 # These are project preferences rather than per-run choices, so they live here
 # instead of as flags. Anything that changes run to run — which units to build,
