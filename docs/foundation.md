@@ -1159,7 +1159,7 @@ Mechanical findings auto-fix via `--lint --fix`. Judgment-required findings (con
 | `agent_model_<host>_<tier>`, `agent_effort_<host>_<tier>` | `null` | Bundled agents, by `retrieval`, `evidence` or `ceiling` tier. Antigravity has no effort keys. Rerun `./setup` after a change (D103, D104) |
 | `ship_model_<host>`, `ship_effort_<host>` | `null` | What `/en-ship` runs on, for Claude Code and Codex (D144, D145) |
 
-`<host>` is `claude`, `codex` or `antigravity`. Four more keys are written but have no effect from this file today: `peer_reject_behavior`, `peer_timeout_seconds`, `default_branch_fallback` and `learnings_cross_project`.
+`<host>` is `claude`, `codex` or `antigravity`. `setup` also writes `peer_timeout_seconds`, which has no effect from this file: the caps in `ensemble-peer-invoke` apply (§7.5).
 
 Per-repo settings live in `.ensemble/config.local.yaml`; `.ensemble/config.local.example.yaml` lists and explains them.
 

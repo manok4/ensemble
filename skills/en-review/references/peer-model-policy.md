@@ -2,7 +2,7 @@
 
 Which model and how much reasoning effort the cross-agent peer runs with, and who decides.
 
-> **Three layers, deliberately separated.** **Policy** (this file) owns the stable risk ladder. **Binding** (the `ensemble-peer-flags` helper) owns the volatile per-CLI syntax. **Call sites** read `$PEER_MODEL` / `$PEER_EFFORT` and never a literal. This is the cli-wrappers pattern: when a CLI literal was scattered across nine files, one upstream flag removal cost a whole plan to repair (D44). Model IDs are the same hazard, so **no concrete model ID may appear anywhere in Ensemble**.
+> **Three layers, deliberately separated.** **Policy** (this file) owns the stable risk ladder. **Binding** (the `ensemble-peer-flags` helper) owns the volatile per-CLI syntax. **Call sites** read `$PEER_MODEL` / `$PEER_EFFORT` and never a literal. When a CLI literal was scattered across nine files, one upstream flag removal cost a whole plan to repair (D44). Model IDs are the same hazard, so **no concrete model ID may appear anywhere in Ensemble**.
 
 ## (a) The effort ladder
 
@@ -102,6 +102,6 @@ Anything outside this enum is a contract violation, the same standard the build 
 
 ## Related
 
-- cli-wrappers — the per-CLI flag tables this policy binds against (carried by the skills that bind them)
+- `scripts/ensemble-peer-invoke`: builds each CLI's peer call with the flags this policy binds
 - `references/host-detect.md` — emits `PEER_CMD` / `PEER_FORMAT` / `PEER_TURNS`
 - persona-dispatch — how the peer's findings reconcile with the host personas (carried by `/en-review`)

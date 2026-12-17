@@ -291,6 +291,15 @@ done
 for k in peer_model_alias peer_codex_model peer_effort_override review_host_model_alias review_peer_model_alias review_peer_effort_override; do
   hasnt "$SETUP" "\"$k\": null" "setup no longer ships the retired $k default"
 done
+# Nothing ever read these. peer_timeout_seconds is also inert here and stays by choice.
+for k in peer_reject_behavior default_branch_fallback learnings_cross_project; do
+  hasnt "$SETUP" "\"$k\":" "setup ships no $k, which nothing reads"
+done
+for f in "$REPO_ROOT/.ensemble/config.local.example.yaml" "$REPO_ROOT/skills/en-setup/references/templates/config-local-example.yaml"; do
+  hasnt "$f" "default_branch_fallback" "${f#"$REPO_ROOT"/} offers no default_branch_fallback, which nothing reads"
+done
+# cli-wrappers.md was deleted on 2026-09-01; the peer flags live in ensemble-peer-invoke.
+assert_eq "" "$(cd "$REPO_ROOT" && grep -rl "cli-wrappers" setup skills | tr '\n' ' ')" "no message or reference points to the deleted cli-wrappers.md"
 hasnt "$SETUP" '[ ! -f "$HOME/.ensemble/config.json" ]' "setup no longer skips existing configs"
 if grep -q 'mktemp "$CONFIG_DIR' "$SETUP"; then
   pass "setup mktemp is in the destination directory (atomic mv)"

@@ -640,12 +640,9 @@ config_defaults() {
   "peer_for_claude": null,
   "peer_for_codex": null,
   "peer_for_antigravity": null,
-  "peer_reject_behavior": "pause",
   "peer_timeout_seconds": 600,
   "skip_peer_below_lines": 50,
   "skip_peer_on_lightweight": true,
-  "default_branch_fallback": "main",
-  "learnings_cross_project": false,
   "peer_model_claude": null,
   "peer_effort_claude": null,
   "peer_model_codex": null,
@@ -744,7 +741,7 @@ else
   ensemble_smoke_probe() { :; }
 fi
 if [ "$QUIET" != "true" ]; then
-  log "CLI smoke test (verifies references/cli-wrappers.md matches your installed CLI)..."
+  log "CLI smoke test (checks that your installed CLIs accept the peer flags)..."
   # claude -p supports --max-turns; codex exec does not (single-shot) — EN10.
   # The prompt must not invite tool use: "ping" reads as ambiguous, the model
   # reaches for a tool, --max-turns 1 cuts it off, and the CLI exits non-zero
