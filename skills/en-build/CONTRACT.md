@@ -10,7 +10,7 @@ Owned by `en-build`. Callers depend on this page, not on `SKILL.md`.
 | `/en-build <IDENT> --orchestrated` | `en-conductor`, on the plan route for a Linear issue, under `plan_store: linear` (D147) |
 | `--unit U<N>` · `--from U<N>` | selection; universal safety gates still fire per unit |
 | `--review cross\|peer\|none` · `--no-simplify` | post-build control; each outcome is recorded in the `review-verdict:` / `simplify-verdict:` trailers and the audit |
-| `--orchestrated` | a caller is driving: the learning checkpoint never asks, and with no question tool a stop returns instead of asking |
+| `--orchestrated` | a caller is driving: the learning checkpoint never asks, no `manual` review finding is left open, and with no question tool a stop returns instead of asking |
 | `--no-phasing` · `--dry-run` · `--finalize-only` · `--commit-wip` · `--re-baseline` | run control |
 
 There is no flavor flag and no `--no-peer`: since D52 the host implements every
@@ -38,6 +38,7 @@ A build summary. Callers branch on:
 | `learning_checkpoint` | `captured (N learnings)` · `intentionally_skipped` · `up_to_date` · `ci_environment` |
 | Browser assessment | required B scenarios or the isolation reason, recorded for this plan, reviewed tree and base |
 | `qa_receipt: ID` | optional ledger run ID after a successful audit and verified Build proof, for immediate QA only |
+| `decided: U<N>: <question>: <choice>, over <alternative>` | one line for each `manual` review finding settled under `--orchestrated`, for the caller to report |
 | audit verdict | `ok` · `failed` |
 | `gate_required: U<N>` | no question tool reached the user at a safety gate; the unit did not run, and earlier units stay committed |
 | `needs-decision: U<N>: <question>` | no question tool reached the user at another stop-and-ask; earlier units stay committed |

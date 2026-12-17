@@ -49,6 +49,15 @@ for line in 'gate_required: U<N>' 'needs-decision: U<N>: <question>'; do
     && pass "/en-conductor handles: $line" || fail "/en-conductor must handle: $line"
 done
 
+# A review decision Build settled must reach the report, and one it left open must
+# not pass the gate (D156).
+build_row=$(grep '^| Build |' "$SK")
+grep -qF 'decided: U<N>: <question>: <choice>, over <alternative>' "$REPO_ROOT/skills/en-build/CONTRACT.md" \
+  && pass "en-build's contract lists the decided: line" || fail "en-build's contract must list the decided: line"
+for line in "log each \`decided: \` line as \`decision build call" 'A `manual` finding still left for the user is handled as `needs-decision`'; do
+  case "$build_row" in *"$line"*) pass "the Build gate says: $line" ;; *) fail "the Build gate must say: $line" ;; esac
+done
+
 # What the conductor says en-build's review is, against what en-build invokes.
 # A restated callee internal has no reason to change when the original does.
 EN_BUILD="$REPO_ROOT/skills/en-build/SKILL.md"

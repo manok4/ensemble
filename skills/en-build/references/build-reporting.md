@@ -44,6 +44,8 @@ For an orchestrated Build only, insert `qa_receipt: ID` before the final contrac
 
 **The `Review:` line is mandatory and carries both halves.** *Found*, broken down by severity, and *addressed*, broken down the same way — a review that found eleven things and addressed six is a different outcome from one that found six and addressed six, and a line reporting only the second is unreadable as either. Deferred findings name their TD IDs so the paper trail is followable from the summary, and the changed-line check reports how many findings it checked, fixed and dropped (`references/post-build-protocol.md`); disagreed ones are counted so a silent drop is visible as a number. Where the review was skipped or fell back, this line says which and why, in place of the counts.
 
+For an orchestrated Build, put each `decided:` line from `references/post-build-protocol.md` directly under the `Review:` line. A summary that still lists a `manual` finding for the user is not finished.
+
 The `metrics:` line is the run ledger `references/run-metrics.md` describes, with the helper's own summary in the parentheses (`6 units, 3 phases, 1 suite runs`). When metrics were disabled it reads `metrics: disabled (<reason>)`, so a missing file is never mistaken for a run that recorded nothing.
 
 The `simplify_pass:` and `branch_review_pass:` lines are **mandatory** (EN07) - they echo the durable `simplify-verdict:` / `review-verdict:` trailers so a skipped simplify or an unrecorded review can never read as a clean finish. A `missing`/`failed` value on either blocks the learning checkpoint and the ship hand-off.

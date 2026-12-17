@@ -101,6 +101,13 @@ en-review returns the findings envelope with a `reviewer` field (`cross-agent` n
 - **True but needs a decision:** it is listed in the summary as a `manual` finding for the user. It is not filed as a TD.
 - **False, or not worth the change:** it is dropped, with one line of reason in the summary.
 
+**Under `--orchestrated`, no `manual` finding is left open (D156).** The caller ships what Build returns, and a commit after Build's audit ends its run. So settle each one before 10.4: those from the rule above, and the P1 and P2 `manual` rows in `references/severity.md`.
+
+- **A later commit on the branch can undo it:** take the answer you would have recommended. A code change joins the batch. Return one line for each, whether or not code changed: `decided: U<N>: <question>: <choice>, over <alternative>`.
+- **It cannot be undone that way:** do not act on it. Ask the user. With no question tool, run 10.4 on the rest of the batch, commit it without either verdict trailer so the audit cannot pass, and end with `needs-decision: U<N>: <question>`.
+
+The pauses in `references/severity.md`'s "When to surface to user" still stop the build. Leaving a security finding at confidence 8 or above as it is counts as deferring it. Run by hand, the build lists `manual` findings for the user as before.
+
 Only a finding outside the diff can be deferred, as `references/severity.md`'s "Agree but defer". The reason, from the triage that produced this rule: of 15 findings `/en-review` once filed below its threshold, 9 were true and small, every one in code its branch had just written, and confidence 4 to 6 did not predict which.
 
 ## The audit, in full
