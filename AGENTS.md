@@ -33,8 +33,8 @@ Put shared agent guidance here, never in `CLAUDE.md`, which only imports this fi
 |---|---|
 | `skills/<name>/` | One self-contained skill: `SKILL.md` plus its own `references/`, `scripts/` and, where it dispatches them, `agents/` |
 | `bin/` | `ensemble-lint` (a copy of `skills/en-setup/references/templates/ensemble-lint`) and `ensemble-metrics` |
-| `scripts/` | `check-health`, and `sync-to-codex`, which links skills into `~/.codex/` |
-| `setup` | Machine install for Claude Code, Codex or both |
+| `scripts/` | `check-health`: project diagnostics, and with `--models` the model each agent resolves to |
+| `setup` | Machine install for Claude Code, Codex and Antigravity CLI |
 | `tests/` | `run.sh` runs every `*.test.sh`; `select-for.sh` picks the tests a change can break; `parity/` pins duplicated files |
 | `tests/evals/` | `trigger-rank` checks skill descriptions route their prompts (in CI); `run-behavioral` drives real headless sessions on demand, never in CI |
 | `hooks/hooks.json` | Plugin hooks, light on purpose |

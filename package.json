@@ -23,7 +23,6 @@
   ],
   "scripts": {
     "lint": "bin/ensemble-lint",
-    "detect-host": "bin/ensemble-detect-host",
     "check-health": "scripts/check-health"
   }
 }
