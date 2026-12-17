@@ -29,10 +29,12 @@ set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 . "$REPO_ROOT/tests/lib/assert.sh"
+. "$REPO_ROOT/tests/lib/stub-host-clis.sh"
 TEST_NAME="setup never evals the resolver's stderr"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT INT TERM HUP
+stub_host_clis "$WORK/host-clis"
 SRC="$WORK/src"; mkdir -p "$SRC"
 cp "$REPO_ROOT/setup" "$SRC/setup"; cp -R "$REPO_ROOT/skills" "$SRC/skills"
 
