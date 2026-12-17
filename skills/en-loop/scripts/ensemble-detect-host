@@ -281,21 +281,21 @@ if [ "$SMOKE_TEST" = "true" ]; then
     if (cd "$_probe_dir" && claude -p --output-format json --max-turns 1 "$_probe" </dev/null >/dev/null 2>&1); then
       echo "  Claude CLI: ✓ flags accepted" >&2
     else
-      echo "  Claude CLI: ⚠ flag mismatch — check the flags in ensemble-peer-invoke" >&2
+      echo "  Claude CLI: ⚠ flag mismatch — check the peer flags in ensemble-detect-host" >&2
     fi
   fi
   if command -v codex >/dev/null 2>&1; then
     if (cd "$_probe_dir" && codex exec --skip-git-repo-check --json "$_probe" </dev/null >/dev/null 2>&1); then
       echo "  Codex CLI: ✓ flags accepted" >&2
     else
-      echo "  Codex CLI: ⚠ flag mismatch — check the flags in ensemble-peer-invoke" >&2
+      echo "  Codex CLI: ⚠ flag mismatch — check the peer flags in ensemble-detect-host" >&2
     fi
   fi
   if command -v agy >/dev/null 2>&1; then
     if (cd "$_probe_dir" && printf '%s' "$_probe" | agy --output-format json --print-timeout 60s >/dev/null 2>&1); then
       echo "  Antigravity CLI: ✓ flags accepted" >&2
     else
-      echo "  Antigravity CLI: ⚠ flag mismatch — check the flags in ensemble-peer-invoke" >&2
+      echo "  Antigravity CLI: ⚠ flag mismatch — check the peer flags in ensemble-detect-host" >&2
     fi
   fi
   [ "$_probe_dir" = "." ] || rm -rf "$_probe_dir"
