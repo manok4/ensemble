@@ -140,7 +140,7 @@ assert_rule_fires "<rule-name>" "<human description>"
 
 ## Running under CI
 
-`.github/workflows/ensemble-tests.yml` runs the full suite on every push and PR. Failures block merge.
+`.github/workflows/ensemble-tests.yml` runs the tests a PR can break, and the full suite on every push to `main`.
 
 ## Mock-peer harness
 
@@ -158,4 +158,4 @@ mock_peer_uninstall "$SHIM_DIR"
 
 ## Why bash (not bun/node)?
 
-The system under test is bash scripts (`bin/ensemble-*`, `setup`, `scripts/*`) plus markdown SKILL.md specs. Bash tests sit one abstraction layer below the system; no language-bridge overhead. Foundation §20.5 mentions `bun test` for the future when the lint runner ports to TypeScript; for now, bash assertions and `jq` cover everything we need.
+The system under test is bash scripts (`bin/ensemble-*`, `setup`, `scripts/*`) plus markdown SKILL.md specs. Bash tests sit one abstraction layer below the system; no language-bridge overhead. Bash assertions and `jq` cover everything we need.
