@@ -1177,7 +1177,7 @@ Both ecosystems change quickly, so the parts that change are kept in few places.
 
 - Concrete model IDs live in `~/.ensemble/config.json` or the per-repo overrides, never in skills, agents or this document, which name tier aliases only (D44, D100).
 - Peer CLI flags live in three scripts. `ensemble-detect-host` sets the output format and one-turn cap, `ensemble-peer-flags` the model and effort, and `ensemble-peer-invoke` adds the isolation and access flags, including the higher turn cap for a peer that reads the tree, and makes the call. Every copy is byte-identical, pinned by `tests/parity/`.
-- `setup` ends with a smoke test (`ensemble-cli-smoke`) that runs the Claude Code and Codex flags against the installed CLIs and reports a rejected one.
+- `setup` ends with a smoke test (`ensemble-cli-smoke`) that runs the Claude Code, Codex and Antigravity flags against the installed CLIs and reports a rejected one.
 
 ---
 
@@ -1470,7 +1470,7 @@ The `./setup` script:
 - Checks dependencies: `git` is required; a missing `gh` or `jq` is a warning.
 - **Surfaces single-agent fallback warning** if only one host CLI is detected (per D31 / §7.1). Doesn't block install.
 - Creates `~/.ensemble/config.json` with defaults if absent, and adds new default keys to an existing one.
-- Runs a one-prompt smoke test against the installed Claude Code and Codex CLIs.
+- Runs a one-prompt smoke test against the installed Claude Code, Codex and Antigravity CLIs.
 - **Does not touch any project repository.** Project setup is Phase B.
 
 Flags supported by `./setup`:

@@ -751,10 +751,17 @@ if [ "$QUIET" != "true" ]; then
   _smoke_dir=$(mktemp -d 2>/dev/null) || _smoke_dir=""
   (
     [ -z "$_smoke_dir" ] || cd "$_smoke_dir" || exit 0
-    # `if`, not `&&`: as the subshell's last command, a false `$HAS_CODEX_CLI`
+    # `if`, not `&&`: as the subshell's last command, a false `$HAS_..._CLI`
     # made it exit 1 and `set -e` ended a Claude-only setup there.
     if $HAS_CLAUDE_CLI; then ensemble_smoke_probe "Claude CLI" claude -p --output-format json --max-turns 1 "$_smoke_prompt"; fi
     if $HAS_CODEX_CLI; then ensemble_smoke_probe "Codex CLI" codex exec --skip-git-repo-check --json "$_smoke_prompt"; fi
+    # The session deny list is the agy peer's whole read-only boundary, and a CLI
+    # that rejects it fails every review closed (D153), so the probe sends both
+    # flags. -p goes last because it takes the prompt as its value.
+    if $HAS_AGY_CLI; then
+      ensemble_smoke_probe "Antigravity CLI" agy --output-format json --disable-slash-commands \
+        --settings '{"permissions":{"deny":["command(*)"]}}' --print-timeout 60s -p "$_smoke_prompt"
+    fi
   )
   [ -z "$_smoke_dir" ] || rm -rf "$_smoke_dir"
   log ""
