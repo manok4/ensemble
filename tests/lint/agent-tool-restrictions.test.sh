@@ -47,6 +47,7 @@ set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 . "$REPO_ROOT/tests/lib/assert.sh"
+. "$REPO_ROOT/tests/lib/stub-host-clis.sh"
 TEST_NAME="bundled agents restrict their tools in frontmatter"
 
 fm() {  # <file> <field> -> the field's value from the frontmatter, or empty
@@ -129,6 +130,7 @@ done
 # setup must still install the new field. A copy rendered for an effort key
 # keeps the restriction next to the injected effort: line.
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT INT TERM HUP
+stub_host_clis "$WORK/host-clis"
 H="$WORK/h"; mkdir -p "$H/.claude" "$H/.codex" "$H/.ensemble"
 echo '{"agent_effort_claude_evidence":"medium","agent_effort_claude_ceiling":"high"}' > "$H/.ensemble/config.json"
 ( cd "$WORK" && HOME="$H" bash "$REPO_ROOT/setup" --host claude --copy ) >"$WORK/out" 2>&1

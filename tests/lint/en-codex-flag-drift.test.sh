@@ -138,7 +138,7 @@ else
 fi
 # The probes run in a subshell. Written as `$HAS_CODEX_CLI && probe`, the last
 # one returned 1 on a Claude-only machine and `set -e` ended setup there.
-if ! grep -qE '^\s*\$HAS_(CLAUDE|CODEX)_CLI && ensemble_smoke_probe' "$SETUP" \
+if ! grep -qE '^\s*\$HAS_(CLAUDE|CODEX|AGY)_CLI && ensemble_smoke_probe' "$SETUP" \
    && grep -qE 'if \$HAS_CODEX_CLI; then ensemble_smoke_probe' "$SETUP"; then
   pass "setup probes cannot fail the subshell when a CLI is absent"
 else
@@ -162,6 +162,13 @@ printf '#!/usr/bin/env bash\necho "error: unexpected argument '"'"'--max-turns'"
 printf '#!/usr/bin/env bash\necho "You are not logged in. Run codex login." >&2; exit 1\n' > "$STMP/auth"
 printf '#!/usr/bin/env bash\necho "network unreachable" >&2; exit 1\n' > "$STMP/unk"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STMP/ok"
+# agy 1.5.32 prints its whole help after a rejected flag, and that help says
+# "Sign in to your account" (observed 2026-12-17).
+cat > "$STMP/agydrift" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' 'flags provided but not defined: -settings' 'Usage of agy:' '  login           Sign in to your account' >&2
+exit 2
+STUB
 chmod +x "$STMP"/*
 cls() {  # run a stub, capture stderr+rc errexit-safely, classify via the real fn
   local err rc
@@ -169,6 +176,7 @@ cls() {  # run a stub, capture stderr+rc errexit-safely, classify via the real f
   ensemble_smoke_classify "$err" "$rc"
 }
 assert_eq "flagdrift" "$(cls "$STMP/drift")" "real classifier: arg-parse error -> flag drift"
+assert_eq "flagdrift" "$(cls "$STMP/agydrift")" "real classifier: a flag agy rejects is drift, not a missing sign-in"
 assert_eq "auth"      "$(cls "$STMP/auth")"  "real classifier: auth error -> not-authenticated"
 assert_eq "unknown"   "$(cls "$STMP/unk")"   "real classifier: other error -> unknown"
 assert_eq "ok"        "$(cls "$STMP/ok")"    "real classifier: exit 0 -> ok"

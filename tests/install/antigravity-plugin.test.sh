@@ -252,4 +252,18 @@ run_setup "$H9" --host antigravity --symlink
 bad=""; for a in "$R9"/agents/*.md; do grep -qx 'model: inherit' "$a" || bad="$bad $(basename "$a")"; done
 assert_eq "" "$(echo $bad)" "a model id in a tier key, and Claude keys, leave every agy agent at model: inherit"
 
+# --- 10. the closing smoke test covers agy with the flags its peer boundary needs ---
+ln -sf "$WORK/agy-stub" "$BIN/agy"; : > "$AGY_LOG"
+run_setup "$H1" --host antigravity --symlink
+grep -q "Antigravity CLI: ✓ flags accepted" "$WORK/out" \
+  && pass "setup reports agy's flags" || fail "setup reports agy's flags" "$(grep -A4 'smoke test' "$WORK/out")"
+probe=$(grep -- '--output-format json' "$AGY_LOG")
+for flag in --disable-slash-commands --settings --print-timeout; do
+  case "$probe" in *"$flag"*) pass "the agy probe sends $flag" ;; *) fail "the agy probe sends $flag" "$probe" ;; esac
+done
+rm "$BIN/agy"
+run_setup "$H1" --host antigravity --symlink; rc=$?
+assert_exit_code 0 "$rc" "setup without agy on PATH exits 0"
+grep -q "Antigravity CLI:" "$WORK/out" && fail "no agy on PATH, no agy line" || pass "no agy on PATH, no agy line"
+
 report

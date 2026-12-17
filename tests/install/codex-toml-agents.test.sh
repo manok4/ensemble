@@ -13,10 +13,12 @@ set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 . "$REPO_ROOT/tests/lib/assert.sh"
+. "$REPO_ROOT/tests/lib/stub-host-clis.sh"
 TEST_NAME="setup renders Codex agents as TOML"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT INT TERM HUP
+stub_host_clis "$WORK/host-clis"
 
 # A private copy of the source tree, so fixtures can be added without touching
 # the repo. setup resolves everything from its own directory.

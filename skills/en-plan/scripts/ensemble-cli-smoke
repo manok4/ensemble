@@ -10,7 +10,9 @@
 #   prints one of: ok | flagdrift | auth | unknown
 ensemble_smoke_classify() {
   if [ "${2:-1}" -eq 0 ]; then echo ok; return 0; fi
-  if printf '%s' "${1:-}" | grep -qiE 'unexpected argument|unrecognized (option|argument|subcommand)|invalid (option|value|model selection)|USAGE:|error: unknown'; then
+  # Flag drift is tested before auth: agy prints its help after a rejected flag,
+  # and that help says "Sign in to your account".
+  if printf '%s' "${1:-}" | grep -qiE 'provided but not defined|unexpected argument|unrecognized (option|argument|subcommand)|invalid (option|value|model selection)|USAGE:|error: unknown'; then
     echo flagdrift; return 0
   fi
   if printf '%s' "${1:-}" | grep -qiE 'not logged in|unauthorized|authentication|not authenticated|please (run )?login|setup-token|sign in'; then
