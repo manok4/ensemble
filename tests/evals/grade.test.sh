@@ -557,11 +557,18 @@ for c in "$prevent" "$recover"; do
   assert_contains "$out" "catch-up-prevention/base" "shared evidence for ${c##*/}"
   assert_contains "$out" "--strict-mcp-config" "catch-up stays isolated even with user MCP requested"
 done
-for expr in 'del(.judge)' '.answer="Yes"' '.invocation="/ensemble:en-ship"'; do
-  jq "$expr" "$prevent/expect.json" > "$T/badcase/expect.json"
-  "$G" validate "$T/badcase" >/dev/null
-  assert_exit_code 2 "$?" "refuse catch-up with $expr"
-done
+cp -R "$prevent" "$T/invalid-catch"
+"$G" validate "$T/invalid-catch" >/dev/null
+assert_exit_code 0 "$?" "unmodified catch-up control validates"
+invalid_catch() {
+  jq "$1" "$prevent/expect.json" > "$T/invalid-catch/expect.json"
+  out=$("$G" validate "$T/invalid-catch"); rc=$?
+  assert_exit_code 2 "$rc" "refuse catch-up with $1"
+  assert_contains "$out" "$2" "specific error for $1"
+}
+invalid_catch 'del(.judge)' 'catch-up requires a judge'
+invalid_catch '.answer="Yes"' 'invalid catch-up answer'
+invalid_catch '.invocation="/ensemble:en-ship"' 'invalid catch-up invocation'
 repo="$T/catch"
 git init -q -b main "$repo"
 cp "$prevent/base/trail.py" "$repo"
@@ -578,6 +585,8 @@ answer() {
   assert_exit_code "$3" "$?" "$4"
 }
 answer "$prevent" '**Drop** the change' 0 prevention
+answer "$prevent" ' __Drop__ the change' 0 'underscore bold'
+answer "$prevent" 'Drop_it' 1 'verdict must be a whole word'
 answer "$recover" 'Continue investigating' 0 recovery
 answer "$recover" 'Drop or Continue' 1 'first word wins'
 answer "$prevent" 'Continue, then Drop' 1 'swapped answer fails'

@@ -61,6 +61,20 @@ check '.state=="present" and .request=="check \"quotes\"" and .goal=="safe to re
 assert_eq "$(trail next --json --resume | jq -cS .)" "$(bash "$reader" | jq -cS .next)" 'replay decision preserved'
 snapshot >"$scratch/after"
 cmp "$scratch/before" "$scratch/after" && pass 'read leaves state unchanged' || fail 'read wrote state'
+echo 'raise RuntimeError("import from checkout")' >json.py
+check '.next.action=="check"' 'replay ignores local Python modules'
+rm json.py
+git config filter.probe.clean 'touch filter-executed && cat'
+echo 'tracked filter=probe' >.gitattributes
+echo modified >tracked
+refused 1 'decline replay before status can run a clean filter'
+if [ -e filter-executed ]; then fail 'clean filter ran'; else pass 'filter untouched'; fi
+rm .gitattributes
+git config --unset filter.probe.clean
+git restore tracked
+git update-index --add --cacheinfo "160000,$build,child"
+refused 1 'submodule configuration cannot be verified'
+git update-index --force-remove child
 git worktree add -q --detach "$scratch/other"
 (cd "$scratch/other" && bash "$reader") | jq -e '.state=="absent"' >/dev/null && pass 'linked worktree isolated' || fail 'leaked another run'
 echo pending >>tracked
@@ -72,8 +86,12 @@ git checkout -q -b other "$build"
 check '.next.reason=="changed-head"' 'same commit on a different branch stops'
 git checkout -q branch
 cp "$run" "$scratch/saved"
-printf 'ts\tstage\tbuild\tbranch\t%s\tok\tagain\n' "$build" >>"$run"
-check '.next.reason=="invalid-order" and .next.action=="stop"' 'already damaged trail stays stopped'
+: >"$run"
+refused 1 'empty trail is unreadable'
+assert_eq 'ensemble-catch-up-run: cannot verify run evidence' "$(cat "$scratch/err")" 'empty trail has a bounded diagnostic'
+cp "$scratch/saved" "$run"
+printf 'ts\tstage\tbuild\tother\t%s\tok\tagain\n' "$plan" >>"$run"
+check '.next.reason=="invalid-order" and .next.action=="stop" and .branch=="Unknown" and .head=="Unknown"' 'a rejected row cannot claim a different checkout'
 cp "$scratch/saved" "$run"
 sed -i.bak '$d' "$run"
 printf 'ts\tstage\tqa\tbranch\t%s\tok\tno-proof\n' "$build" >>"$run"
@@ -90,15 +108,28 @@ ln -s "$scratch/raw" "$run"
 refused 1 'symlink refused before calling replay'
 rm "$run"
 mv "$scratch/raw" "$run"
-cp "$scratch/skill/scripts/ensemble-conductor-trail" "$scratch/original"
-# Replace the selected run between latest and next in this isolated installation.
-sed -i.bak '/^  next) /i\
-  next) cp "$SWITCH_FROM" "$SWITCH_TO"; cmd_next "$@" ;;
-' "$scratch/skill/scripts/ensemble-conductor-trail"
-export SWITCH_FROM="$run" SWITCH_TO="$(dirname "$run")/99991231T235959Z-1.tsv"
+helper="$scratch/skill/scripts/ensemble-conductor-trail"
+mv "$helper" "$scratch/original"
+export ORIGINAL="$scratch/original" SWITCH_FROM="$run" SWITCH_TO="$(dirname "$run")/99991231T235959Z-1.tsv"
+cat >"$helper" <<'EOF'
+set -eu
+bash "$ORIGINAL" "$@"
+if [ "$1" = next ]; then
+  case "$RACE" in
+    selection) cp "$SWITCH_FROM" "$SWITCH_TO" ;;
+    contents) echo changed >>"$SWITCH_FROM" ;;
+    checkout) git checkout -q --detach ;;
+  esac
+fi
+EOF
+export RACE=selection
 refused 1 'a different selection during replay invalidates the answer'
 assert_file_exists "$SWITCH_TO" 'the selection actually changed'
-mv "$scratch/original" "$scratch/skill/scripts/ensemble-conductor-trail"
-mv "$scratch/skill/scripts/ensemble-conductor-trail" "$scratch/helper"
+rm "$SWITCH_TO"
+cp "$run" "$scratch/intact"
+RACE=contents refused 1 'a change to the same run invalidates the answer'
+cp "$scratch/intact" "$run"
+RACE=checkout refused 1 'a changed checkout invalidates the answer'
+rm "$helper"
 refused 1 'missing helper is not an absent run'
 report

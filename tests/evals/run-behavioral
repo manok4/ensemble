@@ -176,8 +176,8 @@ print("\n".join(cfg + ["%s: inherit" % k for k in ("ship_model_claude", "ship_mo
     if [ "$kind" = catch-up ]; then
       mv "$out/output.txt" "$out/transcript.jsonl" || exit 2
       # A tool result or interim response must never supply the verdict.
-      if [ "$session_rc" -ne 0 ] || ! jq -ser '
-        map(select(.type == "result" and (.parent_tool_use_id == null)))
+      if [ "$session_rc" -ne 0 ] || ! jq -ner '
+        [inputs | select(.type == "result" and (.parent_tool_use_id == null))]
         | select(length == 1) | .[0] | select(.subtype == "success" and .is_error == false)
         | .result | strings | select(length > 0)
       ' "$out/transcript.jsonl" > "$out/output.txt"; then

@@ -33,6 +33,25 @@ def checkout():
     return git("rev-parse", "--abbrev-ref", "HEAD"), git("rev-parse", "HEAD")
 
 
+def check_status_inputs():
+    # Replay uses git status. A clean filter can write even with optional locks off.
+    root = git("rev-parse", "--show-toplevel")
+    files = subprocess.check_output(["git", "-C", root, "ls-files", "-z", "--stage"])
+    require(not files or files.endswith(b"\0"))
+    paths = []
+    for entry in files.split(b"\0")[:-1]:
+        mode, sep, name = entry.partition(b"\t")
+        # Submodule status can use an independent Git configuration.
+        require(sep and name and not mode.startswith(b"160000 "))
+        paths.append(name + b"\0")
+    if not paths:
+        return
+    # With --all, an absent filter cannot be confused with a driver named "unspecified".
+    attrs = subprocess.check_output(["git", "-C", root, "check-attr", "-z", "--stdin", "--all"],
+                                    input=b"".join(paths)).split(b"\0")
+    require(attrs.pop() == b"" and len(attrs) % 3 == 0 and b"filter" not in attrs[1::3])
+
+
 def latest(folder):
     # Conductor looks at the last row of every candidate before choosing.
     for directory in (folder.parent, folder):
@@ -69,6 +88,7 @@ def inspect():
         return {"state": "absent"}
 
     data = read(path)
+    check_status_inputs()
     replay = subprocess.run(["bash", helper, "next", "--json", "--resume"],
                             capture_output=True, check=True)
     decision = json.loads(replay.stdout)
@@ -78,11 +98,17 @@ def inspect():
 
     # Only extract identity. Replay owns order, eligibility and all stop reasons.
     lines = data.decode().split("\n")
-    require(lines.pop() == "" and lines[0].split() == "ts event stage branch head what why".split())
+    require(len(lines) >= 3 and lines.pop() == "" and lines[0].split() == "ts event stage branch head what why".split())
     rows = [line.split("\t") for line in lines[1:]]
     require(rows and all(len(row) == 7 and all(row) for row in rows))
     start = anchor = rows[0]
     require(start[1] == "start")
+    # A malformed history may contain a rejected stage claiming another branch.
+    # Only use its rows when replay reached the checkout checks or finished.
+    if decision["action"] == "stop" and decision.get("reason") not in (
+            "detached", "dirty", "diverged", "changed-head", "committed-fix", "unconfirmed-ship"):
+        return dict(state="present", request=start[5], goal=start[6],
+                    branch="Unknown", head="Unknown", next=decision)
     for row in rows[1:]:
         if row[1] == "stage" and (row[5] == "ok" or (row[2], row[5]) == ("plan", "skipped")):
             anchor = row

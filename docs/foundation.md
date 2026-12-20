@@ -623,13 +623,13 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 
 #### 5.2.19 `en-catch-up`
 
-Ask "catch me up" or use `/en-catch-up [target]` for one task. The skill checks
-each requested outcome against the current default branch, the PR base and
-related work. It distinguishes preventing new failures from recovering earlier
-damage. It recommends Continue, Revise or Drop with a source and one next step.
-Missing evidence that could change the answer yields Unknown. Ambiguous goals
-get one question. The skill only reads evidence. It opens no run and takes no
-action on the checkout or remote services.
+- **Purpose.** Ask "catch me up" or use `/en-catch-up [target]` to decide whether one task still needs work. The skill opens no run and changes no local or remote state.
+- **Process.**
+  1. Identify the goal. Ask one question if it is ambiguous.
+  2. Check each outcome against the current default branch, PR base and related work. Distinguish preventing new failures from recovering earlier damage. Check resume eligibility separately for a matching Conductor run.
+  3. Recommend Continue, Revise or Drop with a source and one next step. Missing evidence that could change the answer yields Unknown.
+- **Cross-review.** Off.
+- **Reference files.** `scripts/ensemble-catch-up-run` wraps `scripts/ensemble-conductor-trail`. The trail helper and `references/script-invocation.md` are shared with `/en-conductor`.
 
 ## 6. Agent Catalog
 

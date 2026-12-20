@@ -155,9 +155,12 @@ def validate(case_dir):
         need(bool(judges), "catch-up requires a judge")
     else:
         need("answer" not in exp, "answer applies only to catch-up")
-    need(isinstance(judges, list), "judge must be a list")
-    for j in judges if isinstance(judges, list) else []:
-        need(isinstance(j, dict) and all(isinstance(j.get(k), str) and j[k].strip()
+        judges = judges or []
+    if not isinstance(judges, list):
+        errors.append("judge must be a list")
+        judges = []
+    for j in judges:
+        need(isinstance(j, dict) and all(isinstance(j.get(k), str) and (kind != "catch-up" or j[k].strip())
                                          for k in ("id", "expectation")), "each judge entry needs id and expectation")
     if errors:
         fail("; ".join(errors))
@@ -672,7 +675,8 @@ def grade_catch_up(expect_path, output_path, repo, before_path):
         fail("missing or invalid evidence: %s" % exc, 1)
     expected = load_json(expect_path)["answer"]
     reasons = []
-    if not re.match(r"^\s*[*_]{0,2}" + re.escape(expected) + r"\b", text):
+    # A closing Markdown underscore is itself a word character.
+    if not re.match(r"^\s*[*_]{0,2}" + re.escape(expected) + r"(?=_{1,2}(?!\w)|\b)", text):
         reasons.append("expected first word " + expected)
     if snapshot(repo) != before:
         reasons.append("checkout or bare origin changed")
