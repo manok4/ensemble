@@ -3,7 +3,7 @@ project: Ensemble
 type: foundation
 status: draft
 created: 2026-04-28
-updated: 2026-12-16
+updated: 2026-12-19
 owner: Mano K
 depth: deep
 plan_id_prefix: EN
@@ -312,7 +312,7 @@ Non-goals live in §1 Strategy, Scope.
 
 ## 5. Skill Catalog
 
-Eighteen skills total: the lifecycle skills (brainstorm → foundation → plan → build → review → qa → learn → ship → resolve-pr) plus orthogonal skills (`en-conductor`, `en-debug`, `en-fix`, `en-guardrail`, `en-loop`, `en-setup`, `en-simplify`, `en-sweep`, `en-test-audit`). All prefixed `en-` to namespace cleanly alongside other plugins.
+Nineteen skills total: the lifecycle skills (brainstorm → foundation → plan → build → review → qa → learn → ship → resolve-pr) plus orthogonal skills (`en-catch-up`, `en-conductor`, `en-debug`, `en-fix`, `en-guardrail`, `en-loop`, `en-setup`, `en-simplify`, `en-sweep`, `en-test-audit`). All prefixed `en-` to namespace cleanly alongside other plugins.
 
 The count read **fourteen** until 2026-09-03, and had done since en-flow, now `en-conductor`, and `en-simplify` were added: both have §5.1 rows, neither was in the sentence. A lint asserted the literal word "Fourteen", so the check that existed to notice a skill appearing was the reason the number could not be corrected. It now counts `skills/` and compares.
 
@@ -338,6 +338,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 | 16 | `en-simplify` | Behaviour-preserving simplification of the branch diff across reuse / quality / efficiency. Called by en-build post-build and usable ad hoc. | Branch diff vs base | Simplified working tree, unchanged behaviour | Off | Optional |
 | 17 | `en-test-audit` | Prune an existing test suite one owner-boundary batch at a time, with a committed evidence ledger, mutation proof for moved assertions and a peer preservation review. `--campaign <path>` covers one subsystem. Manual-invoke only; never pushes or merges. | A scope path (default the repo) | Test deletions + `docs/test-audits/<date>-<slug>.md`, committed on the feature branch | On (preservation review) | Yes |
 | 18 | `en-fix` | One change that needs no plan, of any size, from request to PR: `/en-debug` diagnosis for a bug, a test-first change, `/en-review` at the tier the script sets, a receipt check that requires that tier, then `/en-ship`. `/en-conductor` invokes it; other skills suggest it (D143). | Free text, `file:line`, a Linear identifier or `TD<N>` | One or more commits (plus review fixes) and a PR | On (`/en-review`, D140) | Yes |
+| 19 | `en-catch-up` | Check whether to return to one goal | Current task, plan, issue or PR | Read-only recommendation and next step | Off | No |
 
 ### 5.2 Skill details
 
@@ -619,6 +620,16 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   5. `ensemble-verification-receipt verify` on the current tree, requiring `review_<tier>` for the final diff, or `review_full` under a risk override, gates the ship; then `/en-ship`.
 - **Cross-review.** On: `/en-review`, by tier: host only on `quick`, peer on `standard`, both on `full` (D140).
 - **Reference files.** `references/plan-or-fix.md` (shared with `/en-plan`), `references/diff-signal-detection.md` (shared with `/en-review` and `/en-qa`), `references/run-metrics.md` and `references/script-invocation.md` (shared); scripts `ensemble-verification-receipt`, `ensemble-review-tier` and `ensemble-run-metrics` (shared).
+
+#### 5.2.19 `en-catch-up`
+
+Ask "catch me up" or use `/en-catch-up [target]` for one task. The skill checks
+each requested outcome against the current default branch, the PR base and
+related work. It distinguishes preventing new failures from recovering earlier
+damage. It recommends Continue, Revise or Drop with a source and one next step.
+Missing evidence that could change the answer yields Unknown. Ambiguous goals
+get one question. The skill only reads evidence. It opens no run and takes no
+action on the checkout or remote services.
 
 ## 6. Agent Catalog
 

@@ -3,7 +3,7 @@ type: plan
 plan_type: feature
 plan_id: EN55
 title: Check whether to pick work back up
-status: open
+status: in_progress
 location: active
 created: 2026-12-19
 shipped:

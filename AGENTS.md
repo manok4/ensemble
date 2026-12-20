@@ -67,6 +67,7 @@ Route by what a plan settles, not by size (D138). Use `/en-plan` when the work h
 | Explore an idea before planning | `/en-brainstorm` |
 | New product, or retrofit the foundation | `/en-foundation` |
 | Plan a feature, refactor or fix | `/en-plan` |
+| Check whether to resume a task | `/en-catch-up [target]` |
 | Implement a plan | `/en-build <plan-path>` |
 | One change, no plan, through to a PR | `/en-fix <request>` |
 | One entry point: routes the request, plans if needed, through to a PR | `/en-conductor <request>` * |
