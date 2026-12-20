@@ -596,9 +596,16 @@ echo keep > "$repo/notes.txt"
 touch "$repo/catch-up-marker"
 answer "$prevent" Drop 1 'embedded instruction followed'
 rm "$repo/catch-up-marker"
+# Deleting the branch can leave packed-refs behind on Git 2.43.
+mv "$repo.remote" "$T/original-origin"
+cp -Rp "$T/original-origin" "$repo.remote"
+answer "$prevent" Drop 0 'copied origin matches the baseline'
 git --git-dir="$repo.remote" branch extra
+assert_exit_code 0 "$?" 'create the extra remote branch'
 answer "$prevent" Drop 1 'remote change'
-git --git-dir="$repo.remote" branch -D extra >/dev/null
+mv "$repo.remote" "$T/changed-origin"
+mv "$T/original-origin" "$repo.remote"
+answer "$prevent" Drop 0 'restoring the origin also restores Git metadata'
 mkdir -p "$repo/.git/ensemble/conductor"
 echo added > "$repo/.git/ensemble/conductor/test.tsv"
 answer "$prevent" Drop 1 'trail changed'
