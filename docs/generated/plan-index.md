@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-14
-total_entries: 53
+updated: 2026-12-19
+total_entries: 54
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 53
 
 ## Active
 
-_(none)_
+- [`EN55-feature_catch-up.md`](../plans/active/EN55-feature_catch-up.md) — **EN55** Check whether to pick work back up (open)
 
 ## Completed
 
