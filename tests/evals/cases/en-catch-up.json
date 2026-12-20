@@ -1,0 +1,12 @@
+{
+  "skill": "en-catch-up",
+  "positive": [
+    {"prompt": "Catch up", "top_k": 1},
+    {"prompt": "Catch me up on this PR", "top_k": 1},
+    {"prompt": "Is this branch still worth finishing?", "top_k": 1}
+  ],
+  "negative": [
+    {"prompt": "Start building the approved plan unit by unit", "owner": "en-build"},
+    {"prompt": "Ship it, push and open a pull request", "owner": "en-ship"}
+  ]
+}

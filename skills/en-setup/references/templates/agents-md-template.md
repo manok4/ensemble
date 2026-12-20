@@ -130,6 +130,7 @@ shared with the team and with CI, and `config.local.yaml` is gitignored.
 ## Working with this project
 
 - **Work with an open decision, a risk surface or ordered parts** → `/en-plan`
+- **Check whether to resume a task** → `/en-catch-up [target]`
 - **Implement a plan** → `/en-build <plan-path>`
 - **Bug fix or improvement that needs no plan** → `/en-fix <request>`
 - **Review code** → `/en-review`
