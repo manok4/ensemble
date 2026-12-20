@@ -3,10 +3,10 @@ type: plan
 plan_type: feature
 plan_id: EN55
 title: Check whether to pick work back up
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-19
-shipped:
+shipped: 2026-12-20
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -237,3 +237,4 @@ Use existing trigger ranking for discovery, a scratch Git worktree for the bundl
 > - 2026-12-19 (initial): Derived from the standalone read-only design. Reused the existing Conductor decision and checked installation, routing and evaluation boundaries.
 > - 2026-12-19 (review 1): Applied two P1 and five P2 findings. Distinguished prevention from recovery, aligned the answer and grader, and specified identity, parity, scenario and read-only checks.
 > - 2026-12-19 (review 2): Claude Opus approved all seven revisions with no further findings. The review covered the plan. Live behavioral runs remain part of the build.
+> - 2026-12-20 (build): All three units passed review. Replay now uses isolated Python in both copies. The reader declines status checks for filtered files or submodules and reports unknown identity for malformed histories. Both live cases passed. A separate live case ruled out an unrelated eligible run. The closed PR with an open replacement remains unverified.
