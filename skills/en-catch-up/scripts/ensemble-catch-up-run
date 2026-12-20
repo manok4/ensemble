@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Read one worktree's goal and Conductor's own resume decision. No passthrough.
+set -eu
+if [ "$#" -ne 0 ]; then
+  echo 'usage: ensemble-catch-up-run' >&2
+  exit 2
+fi
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+exec python3 -I - "$dir/ensemble-conductor-trail" <<'PY'
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+helper = sys.argv[1]
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("inconsistent run evidence")
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+
+
+def checkout():
+    return git("rev-parse", "--abbrev-ref", "HEAD"), git("rev-parse", "HEAD")
+
+
+def latest(folder):
+    # Conductor looks at the last row of every candidate before choosing.
+    for directory in (folder.parent, folder):
+        require(not directory.is_symlink())
+    try:
+        for entry in folder.iterdir():
+            if entry.name.endswith(".tsv"):
+                require(stat.S_ISREG(entry.lstat().st_mode) and "\n" not in entry.name)
+    except FileNotFoundError:
+        require(not folder.exists())
+    result = subprocess.run(["bash", helper, "latest"], capture_output=True, text=True)
+    require(not result.stderr)
+    if result.returncode == 3 and result.stdout == "no-open-run\n":
+        return None
+    result.check_returncode()
+    path = Path(result.stdout.rstrip("\n"))
+    require(path.parent == folder and path.suffix == ".tsv")
+    return path
+
+
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        require(stat.S_ISREG(os.fstat(fd).st_mode))
+        return stream.read()
+
+
+def inspect():
+    folder = Path(git("rev-parse", "--absolute-git-dir")) / "ensemble" / "conductor"
+    identity = checkout()
+    path = latest(folder)
+    if path is None:
+        require(latest(folder) is None and identity == checkout())
+        return {"state": "absent"}
+
+    data = read(path)
+    replay = subprocess.run(["bash", helper, "next", "--json", "--resume"],
+                            capture_output=True, check=True)
+    decision = json.loads(replay.stdout)
+    require(not replay.stderr and isinstance(decision, dict))
+    require(decision.get("run_id") == path.stem and decision.get("action") in ("check", "stop", "finish"))
+    require(latest(folder) == path and read(path) == data and checkout() == identity)
+
+    # Only extract identity. Replay owns order, eligibility and all stop reasons.
+    lines = data.decode().split("\n")
+    require(lines.pop() == "" and lines[0].split() == "ts event stage branch head what why".split())
+    rows = [line.split("\t") for line in lines[1:]]
+    require(rows and all(len(row) == 7 and all(row) for row in rows))
+    start = anchor = rows[0]
+    require(start[1] == "start")
+    for row in rows[1:]:
+        if row[1] == "stage" and (row[5] == "ok" or (row[2], row[5]) == ("plan", "skipped")):
+            anchor = row
+    require(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", anchor[4]))
+    return dict(state="present", request=start[5], goal=start[6],
+                branch=anchor[3], head=anchor[4], next=decision)
+
+
+try:
+    print(json.dumps(inspect()))
+except (OSError, ValueError, subprocess.SubprocessError):
+    sys.exit("ensemble-catch-up-run: cannot verify run evidence")
+PY
