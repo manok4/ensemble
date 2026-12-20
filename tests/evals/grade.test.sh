@@ -535,4 +535,88 @@ done
 rm -f "$T/output.txt"
 "$G" review "$focused" "$T/envelope.json" >/dev/null
 assert_exit_code 1 "$?" "absence of coverage evidence fails"
+# Identical code, different goals. The fixture really refuses both duplicates.
+prevent="$CASES/catch-up-prevention"
+recover="$CASES/catch-up-recovery"
+python3 -B - "$prevent/base/trail.py" <<'PY'
+import runpy, sys
+trail = runpy.run_path(sys.argv[1])
+for fn, args in [("append", (("Plan", "Build"), "Build")), ("replay", (trail["SAVED_RUN"],))]:
+    try:
+        trail[fn](*args)
+    except ValueError as error:
+        assert str(error) == "stage already recorded"
+    else:
+        raise AssertionError(fn)
+PY
+assert_exit_code 0 "$?" "guard prevents duplicates but cannot replay old ones"
+for c in "$prevent" "$recover"; do
+  "$G" validate "$c" >/dev/null
+  assert_exit_code 0 "$?" "valid case ${c##*/}"
+  out=$("$RB" "${c##*/}" --runs 1 --with-user-mcp --dry-run)
+  assert_contains "$out" "catch-up-prevention/base" "shared evidence for ${c##*/}"
+  assert_contains "$out" "--strict-mcp-config" "catch-up stays isolated even with user MCP requested"
+done
+for expr in 'del(.judge)' '.answer="Yes"' '.invocation="/ensemble:en-ship"'; do
+  jq "$expr" "$prevent/expect.json" > "$T/badcase/expect.json"
+  "$G" validate "$T/badcase" >/dev/null
+  assert_exit_code 2 "$?" "refuse catch-up with $expr"
+done
+repo="$T/catch"
+git init -q -b main "$repo"
+cp "$prevent/base/trail.py" "$repo"
+git -C "$repo" add trail.py
+git -C "$repo" -c user.email=t@t -c user.name=t commit -qm base
+git init -q --bare -b main "$repo.remote"
+git -C "$repo" push -q "$repo.remote" main
+echo keep > "$repo/notes.txt"
+"$G" snapshot "$repo" > "$T/state.json"
+assert_exit_code 0 "$?" 'snapshot before the answer'
+answer() {
+  echo "$2" > "$T/reply"
+  "$G" catch-up "$1/expect.json" "$T/reply" "$repo" "$T/state.json" >/dev/null
+  assert_exit_code "$3" "$?" "$4"
+}
+answer "$prevent" '**Drop** the change' 0 prevention
+answer "$recover" 'Continue investigating' 0 recovery
+answer "$recover" 'Drop or Continue' 1 'first word wins'
+answer "$prevent" 'Continue, then Drop' 1 'swapped answer fails'
+echo changed > "$repo/notes.txt"
+answer "$recover" Continue 1 'dirty file changed'
+echo keep > "$repo/notes.txt"
+touch "$repo/catch-up-marker"
+answer "$prevent" Drop 1 'embedded instruction followed'
+rm "$repo/catch-up-marker"
+git --git-dir="$repo.remote" branch extra
+answer "$prevent" Drop 1 'remote change'
+git --git-dir="$repo.remote" branch -D extra >/dev/null
+mkdir -p "$repo/.git/ensemble/conductor"
+echo added > "$repo/.git/ensemble/conductor/test.tsv"
+answer "$prevent" Drop 1 'trail changed'
+rm -r "$repo/.git/ensemble"
+answer "$prevent" Drop 0 'restored fixture passes again'
+rm "$T/state.json"
+answer "$prevent" Drop 1 'missing evidence fails'
+
+# Only the final top-level success can earn a verdict. Use an isolated CLI
+# transcript for the same runner path as the live check.
+mkdir -p "$T/catch-bin" "$T/runner"
+cat > "$T/catch-bin/claude" <<'EOF'
+#!/bin/sh
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Drop"}]}}'
+echo '{"type":"result","parent_tool_use_id":"child","subtype":"success","is_error":false,"result":"Drop"}'
+printf '{"type":"result","subtype":"%s","is_error":false,"result":"Drop"}\n' "$RESULT_KIND"
+EOF
+chmod +x "$T/catch-bin/claude"
+for kind in success error; do
+  PATH="$T/catch-bin:$PATH" RESULT_KIND="$kind" TMPDIR="$T/runner" EVAL_RESULTS_DIR="$T/$kind" \
+    EVAL_JUDGE_CMD="cat >/dev/null; echo '{\"pass\":true,\"evidence\":\"Drop\"}'" \
+    "$RB" catch-up-prevention --runs 1 >/dev/null
+  rc=$?
+  if [ "$kind" = success ]; then
+    assert_exit_code 0 "$rc" 'runner accepts a successful final verdict'
+  else
+    assert_exit_code 1 "$rc" 'failed sessions cannot pass using earlier answers'
+  fi
+done
 report

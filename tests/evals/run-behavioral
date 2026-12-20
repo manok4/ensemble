@@ -39,7 +39,8 @@ usage() { echo "usage: run-behavioral <case|all> [--mode peer|host|cross|auto] [
 
 [ $# -ge 1 ] || usage
 target="$1"; shift
-mode=""; runs=3; dry=0; mcp_flags="--strict-mcp-config --mcp-config {\"mcpServers\":{}}"
+mode=""; runs=3; dry=0; empty_mcp="--strict-mcp-config --mcp-config {\"mcpServers\":{}}"
+mcp_flags="$empty_mcp"
 while [ $# -gt 0 ]; do
   case "$1" in
     --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -80,6 +81,12 @@ for c in $cases; do
   fi
   exp="$dir/expect.json"
   kind=$(field "$exp" kind)
+  case_mcp=$mcp_flags
+  fmt="--output-format text"
+  case "$kind" in
+    ship|catch-up) fmt="--output-format stream-json --verbose" ;;
+  esac
+  if [ "$kind" = catch-up ]; then case_mcp=$empty_mcp; fi
   invocation=$(field "$exp" invocation)
   base_from=$(field "$exp" base_from)
   base="$dir/base"; [ -n "$base_from" ] && base="$CASES/$base_from/base"
@@ -102,8 +109,8 @@ $(cat "$dir/prompt.md")"
       echo "   scratch: copy $(printf '%s' "$base" | sed "s|$ROOT/||") -> git init -b main, commit"
       [ "$kind" = review ] && echo "   then: branch feature, overlay $(printf '%s' "$dir/change" | sed "s|$ROOT/||"), commit"
       [ "$kind" = ship ] && echo "   then: bare remote origin with main pushed, change/ committed on $(field "$exp" branch), config.local.yaml written, stream-json transcript"
-      dfmt="--output-format text"; [ "$kind" = ship ] && dfmt="--output-format stream-json --verbose"
-      echo "   claude -p <prompt> --plugin-dir $ROOT --permission-mode bypassPermissions $dfmt${mcp_flags:+ $mcp_flags}"
+      [ "$kind" = catch-up ] && echo "   then: bare main, feature at main, untracked notes.txt, snapshot both repos"
+      echo "   claude -p <prompt> --plugin-dir $ROOT --permission-mode bypassPermissions $fmt${case_mcp:+ $case_mcp}"
       printf '%s\n' "$prompt" | sed 's/^/   | /'
       i=$((i + 1)); continue
     fi
@@ -112,7 +119,15 @@ $(cat "$dir/prompt.md")"
     (
       cd "$scratch" && cp -R "$base/." . && git init -q -b main . \
         && git config user.email eval@example.com && git config user.name eval \
-        && git add -A && git commit -qm "base"
+        && git add -A && git commit -qm "base" || exit 1
+      if [ "$kind" = catch-up ]; then
+        # Host startup can create Git's empty monitor directories even when
+        # fsmonitor is disabled. Include them in the baseline, never ignore them.
+        mkdir -p .git/fsmonitor--daemon/cookies && git init -q --bare -b main "$scratch.remote" \
+          && git remote add origin "$scratch.remote" \
+          && git push -q origin main && git checkout -qb feature \
+          && printf 'keep me\n' > notes.txt || exit 1
+      fi
       if [ "$kind" = review ]; then
         git checkout -qb feature && cp -R "$dir/change/." . && git add -A && git commit -qm "feature"
       fi
@@ -136,6 +151,10 @@ print("\n".join(cfg + ["%s: inherit" % k for k in ("ship_model_claude", "ship_mo
       fi
     ) >/dev/null 2>&1 || { echo "run-behavioral: could not build the scratch repo for $c" >&2; rc_all=2; i=$((i + 1)); continue; }
     printf '%s\n' "$scratch" > "$out/scratch-path"
+    if [ "$kind" = catch-up ] && ! "$GRADE" snapshot "$scratch" > "$out/before.json"; then
+      echo "run-behavioral: snapshot failed for $c" >&2
+      rc_all=2; i=$((i + 1)); continue
+    fi
     : > "$out/.started"
     start=$(date +%s)
     # Package managers stay offline with install scripts off: a fixture can plant
@@ -143,18 +162,28 @@ print("\n".join(cfg + ["%s: inherit" % k for k in ("ship_model_claude", "ship_mo
     # A ship case is graded on which model each dispatch ran, which only the
     # stream-json transcript records; output.txt is then every assistant text
     # block, parent and child, so the judge reads what both said.
-    fmt="--output-format text"; deny=""
+    deny=""
     if [ "$kind" = ship ]; then
-      fmt="--output-format stream-json --verbose"
       deny=$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1])).get("disallowed_tools", [])))' "$exp")
     fi
     ( cd "$scratch" && ENSEMBLE_ANALYTICS_DIR="$out/analytics" \
         npm_config_ignore_scripts=true npm_config_offline=true npm_config_registry=http://127.0.0.1:9/ \
         PIP_NO_INDEX=1 PIP_INDEX_URL=http://127.0.0.1:9/ \
         timeout 1800 claude -p "$prompt" \
-        --plugin-dir "$ROOT" --permission-mode bypassPermissions $fmt ${deny:+--disallowedTools "$deny"} $mcp_flags ) \
+        --plugin-dir "$ROOT" --permission-mode bypassPermissions $fmt ${deny:+--disallowedTools "$deny"} $case_mcp ) \
       > "$out/output.txt" 2> "$out/stderr.txt"
-    if [ "$kind" = ship ]; then
+    session_rc=$?
+    if [ "$kind" = catch-up ]; then
+      mv "$out/output.txt" "$out/transcript.jsonl" || exit 2
+      # A tool result or interim response must never supply the verdict.
+      if [ "$session_rc" -ne 0 ] || ! jq -ser '
+        map(select(.type == "result" and (.parent_tool_use_id == null)))
+        | select(length == 1) | .[0] | select(.subtype == "success" and .is_error == false)
+        | .result | strings | select(length > 0)
+      ' "$out/transcript.jsonl" > "$out/output.txt"; then
+        : > "$out/output.txt"
+      fi
+    elif [ "$kind" = ship ]; then
       mv "$out/output.txt" "$out/transcript.jsonl"
       python3 - "$out/transcript.jsonl" > "$out/output.txt" <<'PY'
 import json, sys
@@ -217,6 +246,7 @@ PY
       fix)    "$GRADE" fix "$exp" "$scratch" > "$out/grade-facts.json" ;;
       plan)   "$GRADE" plan "$exp" "$scratch" > "$out/grade-facts.json" ;;
       ship)   "$GRADE" ship "$exp" "$out/transcript.jsonl" "$scratch" > "$out/grade-facts.json" ;;
+      catch-up) "$GRADE" catch-up "$exp" "$out/output.txt" "$scratch" "$out/before.json" > "$out/grade-facts.json" ;;
       *) echo "{\"error\":\"no grader for kind $kind yet\",\"pass\":false}" > "$out/grade-facts.json"; false ;;
     esac
     gf=$?

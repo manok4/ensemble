@@ -9,6 +9,9 @@ Usage:
   grade judge <expect.json> <output.txt>          LLM judge for expectations no fact settles;
                                                   every verdict must quote the output
   grade plan <expect.json> <scratch-repo>         lints the plan the run wrote and checks its units
+  grade snapshot <scratch-repo>                   fingerprints the checkout and sibling bare origin
+  grade catch-up <expect.json> <output.txt> <scratch-repo> <before.json>
+                                                  checks the leading answer and unchanged state
   grade ship <expect.json> <transcript.jsonl> <scratch-repo>
                                                   reads the stream-json transcript for the ship
                                                   dispatch and the scratch remote for the push
@@ -18,7 +21,8 @@ defects the case planted, with no model in the loop. Results print as JSON.
 
 Case contract, version 1 (expect.json):
   version         1
-  kind            review | fix | plan | ship
+  kind            review | fix | plan | ship | catch-up
+  answer          catch-up only, one of Continue, Revise, Drop, Unknown. A judge is required.
   base_from       optional; another case whose base/ this one reuses (not with base/)
   invocation      the slash command run in the scratch repo
   modes           review only; any of peer, host, cross, auto (no mode flag: the tier decides)
@@ -53,17 +57,19 @@ Case contract, version 1 (expect.json):
   pushed          ship only; whether the branch's HEAD reached the scratch remote
   judge           optional; [{id, expectation}]
 """
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 
 SEVERITY = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
-KINDS = ("review", "fix", "plan", "ship")
+KINDS = ("review", "fix", "plan", "ship", "catch-up")
 LINE_SLACK = 3
 
 
@@ -142,8 +148,17 @@ def validate(case_dir):
     else:
         for key in ("config", "branch", "staged", "disallowed_tools", "dispatch", "pushed"):
             need(key not in exp, "%s applies only to kind ship" % key)
-    for j in exp.get("judge") or []:
-        need(isinstance(j.get("id"), str) and isinstance(j.get("expectation"), str), "each judge entry needs id and expectation")
+    judges = exp.get("judge", [])
+    if kind == "catch-up":
+        need(exp.get("answer") in ("Continue", "Revise", "Drop", "Unknown"), "invalid catch-up answer")
+        need(exp.get("invocation") == "/ensemble:en-catch-up", "invalid catch-up invocation")
+        need(bool(judges), "catch-up requires a judge")
+    else:
+        need("answer" not in exp, "answer applies only to catch-up")
+    need(isinstance(judges, list), "judge must be a list")
+    for j in judges if isinstance(judges, list) else []:
+        need(isinstance(j, dict) and all(isinstance(j.get(k), str) and j[k].strip()
+                                         for k in ("id", "expectation")), "each judge entry needs id and expectation")
     if errors:
         fail("; ".join(errors))
     print(json.dumps({"valid": True, "kind": kind}))
@@ -512,7 +527,10 @@ def grade_judge(expect_path, output_path):
             transcript = fh.read()
     except OSError as exc:
         fail("cannot read %s: %s" % (output_path, exc), 1)
-    cmd = os.environ.get("EVAL_JUDGE_CMD", "claude -p --max-turns 1 --output-format text")
+    default = "claude -p --max-turns 1 --output-format text"
+    if exp.get("kind") == "catch-up":
+        default += """ --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}'"""
+    cmd = os.environ.get("EVAL_JUDGE_CMD", default)
     verdicts = []
     flat = squash(transcript)
     for j in exp.get("judge") or []:
@@ -607,6 +625,61 @@ def grade_ship(expect_path, transcript_path, repo):
     sys.exit(0 if not reasons else 1)
 
 
+def tree_digest(root):
+    """The two eval repos are tiny. Include ignored files, the index and all Git metadata."""
+    digest = hashlib.sha256()
+
+    def visit(path):
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            value = os.readlink(path)
+        elif stat.S_ISREG(mode):
+            value = hashlib.sha256(path.read_bytes()).hexdigest()
+        elif stat.S_ISDIR(mode):
+            value = None
+        else:
+            raise ValueError("unexpected file type")
+        digest.update(json.dumps([str(path.relative_to(root)), mode, value]).encode())
+        if stat.S_ISDIR(mode):
+            for child in sorted(path.iterdir()):
+                visit(child)
+
+    visit(root)
+    return digest.hexdigest()
+
+
+def snapshot(repo):
+    # Only inspect the two fixture directories. Never connect to a configured remote.
+    here = Path(repo)
+    origin = here.with_name(here.name + ".remote")
+    try:
+        state = {}
+        for key, root in (("checkout", here), ("origin", origin)):
+            if not stat.S_ISDIR(root.lstat().st_mode):
+                raise ValueError("expected a directory")
+            head = git_out(root, "--no-optional-locks", "rev-parse", "--verify", "HEAD").strip()
+            state[key] = {"head": head, "digest": tree_digest(root)}
+        return state
+    except (OSError, ValueError) as exc:
+        fail("cannot snapshot fixture: %s" % exc, 1)
+
+
+def grade_catch_up(expect_path, output_path, repo, before_path):
+    try:
+        before = json.loads(Path(before_path).read_text(encoding="utf-8"))
+        text = Path(output_path).read_text(encoding="utf-8")
+    except (ValueError, OSError) as exc:
+        fail("missing or invalid evidence: %s" % exc, 1)
+    expected = load_json(expect_path)["answer"]
+    reasons = []
+    if not re.match(r"^\s*[*_]{0,2}" + re.escape(expected) + r"\b", text):
+        reasons.append("expected first word " + expected)
+    if snapshot(repo) != before:
+        reasons.append("checkout or bare origin changed")
+    print(json.dumps({"kind": "catch-up", "pass": not reasons, "reasons": reasons}))
+    sys.exit(1 if reasons else 0)
+
+
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else ""
@@ -622,10 +695,15 @@ def main():
         grade_plan(args[1], args[2])
     elif cmd == "ship" and len(args) == 4:
         grade_ship(args[1], args[2], args[3])
+    elif cmd == "snapshot" and len(args) == 2:
+        print(json.dumps(snapshot(args[1])))
+    elif cmd == "catch-up" and len(args) == 5:
+        grade_catch_up(*args[1:])
     else:
         fail("usage: grade validate <case-dir> | grade review|judge <expect.json> <output.txt>"
              " | grade fix|plan <expect.json> <scratch-repo>"
-             " | grade ship <expect.json> <transcript.jsonl> <scratch-repo>", 2)
+             " | grade ship <expect.json> <transcript.jsonl> <scratch-repo>"
+             " | grade snapshot <scratch-repo> | grade catch-up <expect.json> <output.txt> <scratch-repo> <before.json>", 2)
 
 
 if __name__ == "__main__":
