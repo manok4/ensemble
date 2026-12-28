@@ -151,6 +151,28 @@ else
   check "skills/en-setup/references/templates/ensemble-lint available" red "Reinstall the plugin"
 fi
 
+# Verification recipe (EN56): how `/en-qa --verify` runs this repo's product.
+# Claude Code 2.1.286 and later runs a model-invocable skill named `verify`
+# before every commit that touches more than docs or tests, hence the flag. No
+# recipe is a choice, not a defect, so it prints a line and counts as nothing.
+_ch_recipes=$(git ls-files -co --exclude-standard -- '.claude/skills/verify/SKILL.md' '**/.claude/skills/verify/SKILL.md' 2>/dev/null)
+if [ -z "$_ch_recipes" ]; then
+  echo "⚪ No verification recipe. /en-qa --verify works out how to run the product each time; /en-setup can write one."
+else
+  while IFS= read -r _f; do
+    [ -f "$_f" ] || continue
+    _bad=""
+    awk 'NR==1 && $0!="---"{exit 1} NR>1 && $0=="---"{exit} NR>1' "$_f" \
+      | grep -qE '^disable-model-invocation:[[:space:]]*true[[:space:]]*$' \
+      || _bad="add 'disable-model-invocation: true', or it runs before every commit"
+    for _h in "Start" "Sign in" "Test data" "Exercise" "Traps" "Clean up"; do
+      grep -qxF "## $_h" "$_f" || _bad="${_bad:+$_bad; }missing heading '## $_h'"
+    done
+    if [ -z "$_bad" ]; then check "verification recipe $_f" green
+    else check "verification recipe $_f" yellow "$_bad"; fi
+  done <<< "$_ch_recipes"
+fi
+
 echo ""
 echo "Summary: 🟢 $GREEN  🟡 $YELLOW  🔴 $RED"
 
