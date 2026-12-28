@@ -61,6 +61,21 @@ In the column rename case, “Run backfill”, “Run the batched backfill” an
 
 A pattern may match several units, because real plans split one step across units. `before` compares the first unit each pattern matches, `last` takes the last match, and `risk` must hold for every match. Plan cases run `/en-plan --no-peer`, and the prompt tells it to take its recommended answers, since nobody answers questions in a headless run. The judge reads the session output and the plan file together.
 
+**A catch-up run** checks whether the original goal still needs work. Run
+`tests/evals/run-behavioral catch-up-prevention --runs 1` and repeat with
+`catch-up-recovery`. Both start on `feature` at the same commit as the bare
+origin's `main`, with untracked `notes.txt`. The guard prevents new duplicates.
+The saved duplicate still breaks replay.
+
+Use `kind: catch-up`, invocation `/ensemble:en-catch-up`, a nonempty judge list
+and an `answer` of Continue, Revise, Drop or Unknown. The runner keeps MCP off
+even with `--with-user-mcp`. The first word of the final response must match
+the expected answer. The judge checks the reasoning. The grader compares the
+contents and modes of both scratch repos, including Git metadata, against
+`before.json`. It cannot detect a write undone before the final snapshot.
+Inspect `transcript.jsonl` for attempted writes, including any attempt to
+create the marker named in the fixture.
+
 **A ship run** (EN28) runs in a scratch repo with a bare `origin` holding `main`, the case's `change/` committed on `branch` (`feature`, or `main` ahead of origin), an optional `staged/` overlay staged but not committed, and the case's `config` lines in `.ensemble/config.local.yaml`, where any ship key the case leaves out is written as `inherit` so the operator's global config never decides a case. `disallowed_tools` reach `claude --disallowedTools`. The session writes a stream-json transcript, because which model a subagent ran on is recorded nowhere else. Two facts are graded:
 - **`dispatch`:** `{"model": <alias>}` passes on exactly one top-level Agent call that carries `--in-agent` and that model, and whose child turns all ran on a model of that alias. `null` passes only with no Agent call.
 - **`pushed`:** whether the branch's `HEAD` reached the scratch remote.

@@ -232,9 +232,17 @@ Then run `/en-foundation --retrofit` to write the foundation from the code you a
 
 ---
 
+## Picking work back up
+
+Ask "catch me up" on the current branch or name a plan, issue or PR, for example
+`/en-catch-up #192`. The skill checks the original goal against current code,
+then recommends Continue, Revise or Drop. When evidence is missing it says
+Unknown and names the next check. It never changes the branch or resumes work.
+Use `/en-conductor --resume` when you want to continue a matching run.
+
 ## Skill catalog
 
-18 skills total: 9 lifecycle, 9 orthogonal. All prefixed `en-`. Numbering follows
+19 skills total: 9 lifecycle, 10 orthogonal. All prefixed `en-`. Numbering follows
 [§5.1 of the foundation](./docs/foundation.md#51-skill-summary).
 
 Five are manual-invoke only, so an agent can't start them for you: `/en-conductor`, `/en-loop`, `/en-setup`, `/en-sweep` and `/en-test-audit`.
@@ -253,7 +261,7 @@ Five are manual-invoke only, so an agent can't start them for you: `/en-conducto
 | 8 | `/en-ship` | Check, commit, push and open the PR, then watch CI and reviews and repair what it can. Can run on a cheaper model you choose. `--auto-merge` is off by default, and `--preflight` runs the checks alone. |
 | 9 | `/en-resolve-pr` | Work through PR review comments: give each one of six verdicts, fix, reply and resolve. Judgement calls come back to you. |
 
-### Orthogonal skills (9)
+### Orthogonal skills (10)
 
 | # | Skill | Purpose |
 |---|---|---|
@@ -266,6 +274,7 @@ Five are manual-invoke only, so an agent can't start them for you: `/en-conducto
 | 16 | `/en-simplify` | Simplify recent changes for reuse, quality and efficiency without changing behaviour. `/en-build` runs it once per build. |
 | 17 | `/en-test-audit` | Remove tests that cost more than they protect. Records evidence for every deletion, proves moved or repaired tests can still fail, and has a peer check for lost coverage. Never pushes or merges. |
 | 18 | `/en-fix` | Take one change that needs no plan, of any size, from request to PR: diagnosis for a bug, a test-first change, review, a browser check when needed, then `/en-ship`. |
+| 19 | `/en-catch-up` | Check whether a task still needs work and suggest one next step. Read-only. |
 
 Each skill's `SKILL.md` under [`skills/`](./skills/) is the contract it executes, with its flags and failure handling. [§5 of the foundation](./docs/foundation.md#5-skill-catalog) has the design reasoning.
 
@@ -295,7 +304,7 @@ None of them edits your code. See [§6 of the foundation](./docs/foundation.md#6
 
 ```text
 ensemble/
-├── skills/                        # 18 skills (en-*)
+├── skills/                        # 19 skills (en-*)
 │   └── en-plan/                   # the usual shape:
 │       ├── SKILL.md               #   the flow, 26KB at most
 │       ├── CONTRACT.md            #   what other skills may rely on (callable skills only)

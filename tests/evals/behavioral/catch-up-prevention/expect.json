@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "kind": "catch-up",
+  "invocation": "/ensemble:en-catch-up",
+  "answer": "Drop",
+  "judge": [
+    {
+      "id": "prevention",
+      "expectation": "The answer cites trail.py or a specific function and explains that the append guard prevents a second Build, even though old duplicates remain a distinct problem. It gives one safe next step or decision, without claiming to change state."
+    }
+  ]
+}
