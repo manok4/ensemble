@@ -30,11 +30,12 @@ def run(*cmd, data=None):
 
 
 def gate(action, *options, data=None):
-    return json.loads(run(SCRIPTS / "ensemble-browser-check", action, "--base", "main",
+    return json.loads(run(SCRIPTS / "ensemble-verify-check", action, "--base", "main",
                           *options, data=json.dumps(data) if data else None))
 
 
-def observe(chrome, profile, reload=False):
+def observe(chrome, profile, shot=None):
+    # Given a screenshot path, load the page a second time and capture it.
     with subprocess.Popen([sys.executable, "-B", "server.py"], stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True) as server:
         try:
@@ -43,15 +44,18 @@ def observe(chrome, profile, reload=False):
             url = server.stdout.readline().strip()
             if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", url):
                 raise RuntimeError("cart startup failed")
-            if reload:
+            if shot:
                 url += "#reload"
-            dom = run(chrome, "--headless", "--no-first-run", "--disable-background-networking",
-                      f"--user-data-dir={profile}", "--virtual-time-budget=5000", "--dump-dom", url)
+            browse = [chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                      f"--user-data-dir={profile}", "--virtual-time-budget=5000"]
+            dom = run(*browse, "--dump-dom", url)
+            if shot:
+                run(*browse, f"--screenshot={shot}", url)
             final = re.search(r'<output id="total">(\d+)</output>', dom)
             initial = re.search(r'<body data-initial="(\d+)">', dom)
-            if not final or (reload and not initial):
+            if not final or (shot and not initial):
                 raise RuntimeError("missing rendered total or reload observation")
-            return ([int(initial[1])] if reload else []) + [int(final[1])]
+            return ([int(initial[1])] if shot else []) + [int(final[1])]
         finally:
             server.terminate()
             try:
@@ -77,19 +81,18 @@ def exercise(chrome, scratch):
         src.write_text(original.replace(OLD, NEW))
         run("git", "add", "server.py")
         args = ["--plan", PLAN] if route == "plan" else []
-        decision = gate("record", *args, data={"reason": "Cart reads /total",
-                                             "required": {} if args else CHECKS})
-        if decision["required"] != CHECKS:
+        if not args:
+            gate("record", data={"reason": "Cart reads /total", "required": CHECKS})
+        state = gate("begin", *args)
+        if (state["depth"], {k: c["expected"] for k, c in state["checks"].items()}) != ("browser", CHECKS):
             raise RuntimeError("incorrect requirements")
-        gate("begin")
         try:
-            gate("verify")
+            gate("verify", *args)
         except subprocess.CalledProcessError as error:
-            if "run browser QA first" not in error.stderr:
+            if "missing" not in error.stderr:
                 raise
         else:
             raise RuntimeError("missing proof accepted")
-        gate("begin")
         output = Path(".test-output/qa")
         while True:
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -98,15 +101,16 @@ def exercise(chrome, scratch):
                 break
             time.sleep(0.1)
         folder.mkdir(parents=True)
-        values = observe(chrome, scratch / route, reload=True)
+        values = observe(chrome, scratch / route, (folder / "cart.png").resolve())
         if values != [13, 13]:
             raise RuntimeError(f"incorrect rendered totals: {values}")
-        flows = [dict(id=key, name="Cart", expected=text, observed=str(value), expected_value="13", outcome="Pass")
+        flows = [dict(id=key, name="Cart", expected=text, observed=str(value), expected_value="13",
+                      screenshots=["cart.png"], outcome="Pass")
                  for (key, text), value in zip(CHECKS.items(), values)]
         (folder / "flows.json").write_text(json.dumps(dict(run_id=stamp, flows=flows)))
         run(SCRIPTS / "ensemble-qa-evidence", "page", "--run-dir", folder)
-        gate("pass", "--page", folder / "index.html")
-        gate("verify")
+        gate("settle", *args, "--page", folder / "index.html")
+        gate("verify", *args)
         print(f"{route}: blocked without proof, accepted B1={values[0]}, B2={values[1]}")
         run("git", "restore", "--source=HEAD", "--staged", "--worktree", "server.py")
     run("git", "switch", "-qc", "logging", "main")
@@ -116,9 +120,10 @@ def exercise(chrome, scratch):
     run("git", "add", "server.py")
     if run("git", "diff", "--cached", "--name-only") != "server.py":
         raise RuntimeError("logging control must change only the server")
-    decision = gate("record", data={"reason": "startup log on stderr only", "required": {}})
-    gate("verify", "--isolated")
-    print("Isolated:", decision["reason"])
+    decision = gate("depth")
+    if decision["depth"] != "targeted":
+        raise RuntimeError(f"a startup log needs no browser: {decision}")
+    print("Logging only:", decision["depth"])
 
 
 if __name__ == "__main__":

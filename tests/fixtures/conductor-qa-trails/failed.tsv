@@ -1,0 +1,8 @@
+ts	event	stage	branch	head	what	why
+2026-12-01T00:00:00Z	start	plan	@BRANCH@	@HEAD@	add a cart total	PR open
+2026-12-01T00:00:00Z	decision	route	@BRANCH@	@HEAD@	options	remote_present --no-watch
+2026-12-01T00:00:00Z	stage	plan	@BRANCH@	@HEAD@	skipped	docs/plans/active/P1.md
+2026-12-01T00:00:00Z	decision	build	@BRANCH@	@HEAD@	started	20261201T000000Z-1
+2026-12-01T00:00:00Z	stage	build	@BRANCH@	@HEAD@	ok	verdict: ok; review-verdict in log
+2026-12-01T00:00:00Z	decision	qa	@BRANCH@	@HEAD@	started	20261201T000000Z-1
+2026-12-01T00:00:00Z	stage	qa	@BRANCH@	@HEAD@	failed	1 flows: 0 Pass, 1 Fail, 0 Skip; 0 bugs fixed

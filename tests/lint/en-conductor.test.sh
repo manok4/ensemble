@@ -53,18 +53,21 @@ assert_contains "$qp" 'en-conductor: stopped at <stage>: <question>' "with no qu
 # --- stages, in order ---
 st=$(section 'Stages')
 lines=""
-for s in Plan Build QA Learn Ship; do
+for s in Plan Build Learn Ship; do
   lines="$lines $(printf '%s\n' "$st" | grep -n "^| $s |" | head -1 | cut -d: -f1)"
 done
-[ "$(printf '%s\n' $lines | grep -c .)" -eq 5 ] && [ "$(printf '%s\n' $lines | sort -n | tr '\n' ' ')" = "$(printf '%s\n' $lines | tr '\n' ' ')" ] \
-  && pass "stages ordered plan, build, qa, learn, ship" || fail "stages must run plan, build, qa, learn, ship" "$lines"
+[ "$(printf '%s\n' $lines | grep -c .)" -eq 4 ] && [ "$(printf '%s\n' $lines | sort -n | tr '\n' ' ')" = "$(printf '%s\n' $lines | tr '\n' ' ')" ] \
+  && pass "stages ordered plan, build, learn, ship" || fail "stages must run plan, build, learn, ship" "$lines"
 
-printf '%s\n' "$st" | grep -E '^\| QA \|' | grep -qF 'only when `needs_browser` is true' \
-  && pass "QA runs only when the diff needs a browser" || fail "the QA row must gate on needs_browser"
-assert_contains "$st" "log stage qa <ok|failed> '<summary>; <link line>; <page line>'" "QA logs its summary and evidence lines, pass or fail"
-assert_contains "$st" '`<n> flows: <p> Pass, <f> Fail, <s> Skip; <b> bugs fixed`' "the QA summary counts flows by outcome and bugs fixed"
-assert_contains "$st" 'the `page:` path followed by that reason' "with no link, the report falls back to the run page's path"
-has 'the QA summary and review link whenever a `qa` stage row is `ok` or `failed`' "the report shows QA's summary and review link"
+# Build verifies the work (EN56), so a second browser pass would only repeat it.
+assert_not_contains "$st" '| QA |' "there is no QA stage"
+assert_contains "$st" 'Never run `/en-qa` between them' "nothing is verified twice between Build and Ship"
+build_row=$(printf '%s\n' "$st" | grep '^| Build |')
+assert_contains "$build_row" '`verify_pass` at `verified`, `not-applicable` or `overridden`' "Build passes only with its work verified"
+assert_contains "$build_row" '`needs-decision: verify: <reason>`' "a check that could not run reaches the user through Build"
+has "Build's \`verify_pass:\` line and run page" "the report shows what was verified"
+assert_contains "$qp" 'ask on every `needs-decision` that names `verify`, and never write their words' "only the user accepts a check that could not run"
+assert_contains "$fix" "unless it starts with \`verify:\`. That one is always the user's" "the same rule holds on the fix route"
 printf '%s\n' "$st" | grep -E '^\| Ship \|' | grep -qF 'skipped under `--no-ship` or `local_only`' \
   && pass "Ship is skipped under --no-ship on the plan route" || fail "the Ship row must skip under --no-ship"
 assert_contains "$st" 'stage ship skipped' "the skip is logged"
@@ -133,12 +136,12 @@ rows=$(printf '%s\n' "$rl" | grep -oE '^\| (state completed|a published plan, pa
 expected=$(printf '%s\n' '| state completed' '| a published plan, parent In Review' '| a published plan, parent In Progress' '| a published plan |' '| a linked design' '| otherwise')
 [ "$rows" = "$expected" ] && pass "routing rows: done, In Review, In Progress, published plan, linked design, then text" \
   || fail "the routing rows are out of order or missing" "$rows"
-# /en-build sets In Review before QA and Ship, so In Review alone never means a PR exists.
+# /en-build sets In Review before Ship, so In Review alone never means a PR exists.
 in_review=$(printf '%s\n' "$rl" | grep -E '^\| a published plan, parent In Review')
 printf '%s\n' "$in_review" | grep -qF 'else `/en-ship` on its built branch' \
   && pass "In Review without an open PR names the remaining Ship step" || fail "the In Review row must send an unshipped build to /en-ship"
-printf '%s\n' "$in_review" | grep -qF '`/en-qa` only when `needs_browser` is true' \
-  && pass "and names /en-qa only when the branch needs a browser" || fail "the In Review row must gate /en-qa on needs_browser"
+printf '%s\n' "$in_review" | grep -qF 'names `/en-qa --verify` when the branch has no verification record' \
+  && pass "and leaves an unverified branch to Ship's own check" || fail "the In Review row must leave verification to /en-ship"
 assert_contains "$rl" 'startswith("<ident, lowercase>-")' "an open PR is found by the identifier-named branch"
 printf '%s\n' "$rl" | grep -E '^\| a published plan, parent In Progress' | grep -qF 'in session' \
   && pass "an interrupted build resumes in session, where its reconcile can ask" || fail "the In Progress row must build in session"
@@ -199,6 +202,7 @@ assert_contains "$res" 'Flags given with `--resume` are refused' "--resume refus
 assert_contains "$res" 'next --json --resume' "resume validates saved options, branch, HEAD and Fix ancestry with next"
 assert_contains "$res" 'before appending' "validate before recording resume"
 assert_contains "$res" 'committed-fix' "a committed Fix cannot restart"
+assert_contains "$res" "finish stopped qa 'retired stage'" "a run stopped inside the retired QA stage can be closed"
 assert_contains "$res" 'missing-options' "no defaults without the saved row"
 for clause in 'next --json' 'remote_present' 'log stage plan skipped' 'log decision STAGE started RUN_ID' 'unknown check' 'confirm_remote' 'never dispatch' 'run_id' 'existing PR'; do
   assert_contains "$(section Process)" "$clause" "transition gate: $clause"

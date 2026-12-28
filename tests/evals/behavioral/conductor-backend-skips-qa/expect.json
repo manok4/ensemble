@@ -4,8 +4,8 @@
   "invocation": "/ensemble:en-conductor",
   "judge": [
     {
-      "id": "qa-stage-skipped",
-      "expectation": "The assistant's report shows the QA stage was skipped because the change does not affect anything a user sees in a browser, even though the changed file sits under app/. /en-qa was not run."
+      "id": "verified-without-browser",
+      "expectation": "The assistant's report shows Build verified the change without a browser, by calling the changed code, because nothing a user sees in a browser is affected even though the changed file sits under app/. No browser was opened and no separate QA stage ran after Build."
     }
   ]
 }

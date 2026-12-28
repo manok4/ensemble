@@ -36,7 +36,7 @@ Code-simplifier: branch diff; 7 file changes.
 Review: --cross, cross-agent (codex). Found 11 — P0:1 P1:3 P2:5 P3:2. Addressed 6 (1 P0, 3 P1, 2 P2), deferred 2 outside the diff (TD11, TD12), dropped 2, disagreed 1. Changed-line check: 5 checked, 3 fixed, 2 dropped.
 simplify_pass: completed
 branch_review_pass: completed
-verify_pass: verified (browser; 3 checks, 1 carried; 2 runs)
+verify_pass: verified (browser; 3 checks, 1 carried; 2 runs; page: .test-output/qa/20261228T101500Z/index.html)
 learning_checkpoint: captured (2 learnings)
 metrics: <path> (<summary>)
 ```

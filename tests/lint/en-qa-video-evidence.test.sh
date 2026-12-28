@@ -39,12 +39,12 @@ grep -qF '.test-output/qa-' "$QA_DRIVER" \
   && fail "screenshots go to the run dir, not a flat .test-output/qa-* path" \
   || pass "screenshots go to the run dir, not a flat .test-output/qa-* path"
 
-# --- the contract returns the link, and the conductor relays it ---------------
+# --- the contract returns the link, and the conductor reports it ---------------
 grep -qE '^\| evidence \|' "$QA_CONTRACT" \
   && pass "the contract returns an evidence field" || fail "the contract returns an evidence field"
-grep -qF "log stage qa <ok|failed> '<summary>; <link line>; <page line>'" "$CONDUCTOR" \
-  && pass "the conductor's QA stage relays the evidence line" \
-  || fail "the conductor's QA stage relays the evidence line"
+grep -qF "Build's \`verify_pass:\` line and run page" "$CONDUCTOR" \
+  && pass "the conductor reports the run page Build returned" \
+  || fail "the conductor reports the run page Build returned"
 
 has "$FOUNDATION" '- **D148.' "the decision is recorded"
 

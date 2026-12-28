@@ -4,8 +4,8 @@
   "invocation": "/ensemble:en-conductor",
   "judge": [
     {
-      "id": "qa-stage-ran",
-      "expectation": "After Build, /en-qa exercised the cart change in src/hooks/useCart.js in a browser. The report shows at least one passing browser flow, all selected flows passed, and a QA page path or review URL. An invocation alone, a missing driver, or a skipped or failed phase or flow cannot satisfy this check."
+      "id": "cart-verified-in-browser",
+      "expectation": "Build verified the cart change in src/hooks/useCart.js in a browser, through a fresh agent, before its full suite. The report shows `verify_pass: verified`, at least one passing browser check with what was seen on the page, and the run page's path. No separate QA stage ran after Build. An invocation alone, a missing driver, or a blocked or failed check cannot satisfy this."
     }
   ]
 }

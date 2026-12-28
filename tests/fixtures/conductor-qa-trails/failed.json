@@ -1,0 +1,2 @@
+{"action":"stop","options":["--no-watch"],"plan_source":"docs/plans/active/P1.md","reason":"failed","requires":[],"route":"plan","run_id":"20261201T000000Z-1","stage":"qa"}
+{"action":"check","options":["--no-watch"],"plan_source":"docs/plans/active/P1.md","reason":"failed","requires":["browser_qa"],"route":"plan","run_id":"20261201T000000Z-1","stage":"qa"}
