@@ -356,6 +356,46 @@ test_override() {
   assert_eq '["verified",null]' "$(check verdict | jq -c '[.verdict,.override]')" "a passing run clears it"
 }
 
+test_a_failure_cannot_be_accepted_by_reopening_it() {
+  repo laundered
+  put src/app.py two; commit
+  record "$TWO" >/dev/null; check begin >/dev/null; run_dir
+  edit_ledger '.flows[0] |= (.outcome="Fail" | .reason="prints 12")'
+  settle >/dev/null 2>&1
+  check begin >/dev/null
+  assert_eq missing "$(verdict)" "begin reopens the failed check"
+  refuses "a reopened failure" "prints 12" check override --words "ship it" --unverified
+  run_dir; edit_ledger '.flows[0] = {id:"C1", outcome:"Skip", reason:"server down"}'
+  settle >/dev/null 2>&1
+  refuses "a failure that then could not run" "prints 12" check override --words "ship it"
+  put docs/a.md later; commit docs
+  refuses "a failure behind a docs commit" "prints 12" check override --words "ship it" --unverified
+  put src/app.py fixed; git add src
+  record '{"reason":"the total","affected":["C1"]}' >/dev/null
+  check begin >/dev/null; run_dir; edit_ledger '.flows[0] = {id:"C1", outcome:"Skip", reason:"server down"}'
+  settle >/dev/null 2>&1
+  check override --words "fixed, the server is down" >/dev/null
+  assert_eq overridden "$(verdict)" "a fix whose recheck could not run may be accepted"
+}
+
+test_an_override_covers_only_what_was_known() {
+  repo narrow
+  put src/app.py two; commit
+  record "$TWO" >/dev/null
+  check override --words "I tried both" --unverified >/dev/null
+  record '{"reason":"one more","required":{"C3":"a refund prints -13"}}' >/dev/null
+  assert_eq missing "$(verdict)" "a check added later is not accepted"
+}
+
+test_nothing_to_verify_is_judged_on_the_real_base() {
+  repo wrongbase
+  put src/app.py two; commit
+  "$TOOL" record --base HEAD <<<'{"reason":"nothing changed","required":{}}' >/dev/null
+  assert_eq not-applicable "$("$TOOL" verdict --base HEAD | jq -r .verdict)" "nothing changed since HEAD"
+  assert_eq missing "$(verdict)" "app code since the real base needs checks"
+  refuses "verify on the real base" "src/app.py" check verify
+}
+
 test_verdict_order() {
   repo order
   put src/app.py two; commit

@@ -33,7 +33,7 @@ Inert paths are test folders and test files, `.github/`, `.claude/skills/verify/
 | `verdict` | Prints one line of JSON and always exits 0. |
 | `verify` | Exits 0 only for `verified`, `not-applicable` and `overridden`. |
 | `verify --freeze`, `verify --push` | Bind the accepted tree after the last commit, then check it immediately before every push. |
-| `override --words TEXT` | Accepts blocked checks in the user's own words. `--unverified` accepts a `missing` or `stale` result. A failed check cannot be accepted. |
+| `override --words TEXT` | Accepts blocked checks in the user's own words. `--unverified` accepts a `missing` or `stale` result. A check that failed on this code cannot be accepted, even once reopened. A check added later ends the override. |
 | `holds --from TREE --to TREE` | Exits 0 when only inert paths differ. |
 | `recipe` | Prints the repo's verification recipes that apply, nearest first, or `none`. |
 

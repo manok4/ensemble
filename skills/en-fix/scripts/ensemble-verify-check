@@ -225,6 +225,9 @@ def add_checks(checks, additions, tree):
 
 
 def reopen(check):
+    # Kept until the check passes, so reopening a failure cannot make it acceptable.
+    if check["status"] == "failed":
+        check["failure"] = dict(tree=check["tree"], reason=check["reason"])
     check.update(status="open", reason=None, run=None, carried=False)
 
 
@@ -286,6 +289,10 @@ def record(args, scope, state):
             elif paths and check["status"] == "pass":
                 check.update(tree=scope["tree"], carried=True)
     complete(state)
+    if any(c["status"] == "open" for c in checks.values()):
+        # An override accepts what was known when the user gave it.
+        state.pop("override", None)
+        state.pop("frozen", None)
     state["reason"] = data["reason"]
     return state
 
@@ -402,6 +409,8 @@ def settle(args, scope, state):
         checks[key].update(status=status, reason=rows[key].get("reason") or None, run=run,
                            tree=scope["tree"], carried=False, row=row_digest(rows[key]),
                            page=digest(page.read_bytes()))
+        if status == "pass":
+            checks[key].pop("failure", None)
     state["used"] = run
     state["runs"] += 1
     del state["attempt"]
@@ -447,6 +456,9 @@ def verdict(state, scope):
         return "stale", f"app code changed since verification: {names(paths)}"
     if scope["dirty"]:
         return "stale", f"unstaged edits: {names(scope['dirty'])}"
+    if not checks and app_changes(scope["base"], scope["tree"]):
+        # Recorded as nothing to verify, against another base.
+        return "missing", f"no checks recorded for {names(app_changes(scope['base'], scope['tree']))}"
     if having("blocked"):
         return "blocked", "; ".join(having("blocked"))
     return ("verified" if checks else "not-applicable"), state["reason"]
@@ -458,6 +470,9 @@ def override(args, scope, state):
     allowed = ("blocked", "missing", "stale") if args.unverified else ("blocked",)
     require(now in allowed, f"cannot override: the verdict is {now} ({reason})")
     state = state or new_state(scope)
+    failed = [f"{k}: {c['failure']['reason']}" for k, c in state["checks"].items()
+              if c.get("failure") and not moved_since(c["failure"], scope)]
+    require(not failed, f"cannot override: this code failed {'; '.join(failed)}")
     if not state["checks"]:
         refresh(state, scope, args)
     state["override"] = dict(words=args.words.strip(), tree=scope["tree"])
