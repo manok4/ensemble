@@ -20,15 +20,12 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 2c. **Read the record.** Run `"$SKILL_DIR/scripts/ensemble-verify-check" verify` per `references/verify-check.md`, with the plan and base. Exit 0 means this branch is verified: print `already verified`, then the date and checks of each run, its page and what `--deeper` would add, and stop. `--deeper`, `--flow` and `--all-flows` go on. `--deeper` runs only edge cases with no row in an earlier run of this branch. `--system-only` is a diagnostic and skips this step.
 
    Otherwise trace the scope with `references/browser-impact.md`, `record` the checks, naming the affected ones when the record is stale, and `begin`, even on a retry. With no valid snapshot, continue as a diagnostic and report no proof.
-3. **Phase 1 — system checks.** With `--after-build ID` from Conductor, try the handoff below. Otherwise ask first whether they already ran on this tree: `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --project-checks --json`. On `valid: true` report them as reused and go on. On anything else run in this order; stop on first failure:
+3. **Phase 1 — system checks.** Ask first whether they already ran on this tree: `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --project-checks --json`. On `valid: true` report them as reused and go on. On anything else run in this order; stop on first failure:
    - Project lint (the lint command `AGENTS.md` declares).
    - Typecheck if applicable.
    - Project test suite, including every named suite.
    On failure: report what failed, surface to user, exit. Don't proceed to browser QA on a broken build.
 
-   **Immediate Build handoff.** Require caller-driven QA and a nonempty `ENSEMBLE_QA_ENV_ID`. Independently read the current project map. LIST starts with `full_suite`, plus every declared lint and typecheck except explicit `<unset>`. Include every test suite. A single command or `test` maps to `unit`, and `test:NAME` to `NAME`. Names must be unique and match `[A-Za-z0-9_.-]+`. Named suites cannot use `unit`, `lint`, `typecheck`, `full_suite`, `targeted_tests` or `red_test`. Resolve `git symbolic-ref refs/remotes/origin/HEAD` locally and strip `refs/remotes/` for REF. On missing or ambiguous inputs, skip lookup and run all checks.
-
-   From the root run `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --qa-run "$ID" --base "$REF" --requires "$LIST" --json` with comma-separated LIST. The helper checks LIST against the project map. Exit 0 with `valid: true` permits reuse for Phase 1 only. Any other result runs the entire phase in order. Label each check reused, executed or unset. Keep browser work, evidence, CI and every post-edit regression check unchanged. Never reuse proof after an edit.
 4. **Detect URL.** Browser QA needs a URL. Sources, in order:
    - `--url <url>` flag.
    - PR comment containing a Vercel/Cloudflare preview URL (regex match).
@@ -87,7 +84,6 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 |---|---|
 | `--verify [--base REF] [--plan PATH]` | One verification by a fresh agent that cannot edit code. What `/en-build`, `/en-fix`, `/en-resolve-pr` and `/en-loop` call. |
 | `--deeper` | On a verified branch, run the edge cases no earlier run covered |
-| `--after-build ID` | Optional immediate handoff from Conductor only |
 | `--url <url>` | Override URL detection |
 | `--system-only` | Skip Phase 2 (browser QA). Wins over `--browser`. |
 | `--browser` | Force Phase 2 even when the detector finds no browser-visible effect. |

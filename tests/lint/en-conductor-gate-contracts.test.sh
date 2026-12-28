@@ -72,9 +72,6 @@ else
 fi
 
 QA="$REPO_ROOT/skills/en-qa"
-for term in 'verify --qa-run' 'origin/HEAD' 'full_suite' 'test:NAME' 'Phase 1 only' 'regression' 'standalone'; do
-  grep -qiF "$term" "$QA/SKILL.md" && pass "QA requires $term" || fail "missing $term"
-done
 for pair in Plan:plan_source_check Build:build_audit Learn:learn_signal \
             Ship:pr_reconcile Fix:pr_reconcile Brainstorm:stage_result Foundation:stage_result; do
   gate=$(awk -F'|' -v stage=" ${pair%:*} " '$2 == stage {print $4}' "$SK")

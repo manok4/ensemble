@@ -8,10 +8,6 @@ never on `SKILL.md` internals and never on a file inside this directory.
 | Form | Caller |
 |---|---|
 | `/en-qa --verify [--base REF] [--plan PATH]` | `en-build`, `en-fix`, `en-resolve-pr` and `en-loop`. One verification by a fresh agent that cannot edit. Stage the reviewed work first. |
-| `/en-qa` | `en-loop`'s Morning Review, as independent verification of the loop's branch |
-| `/en-qa` | `en-conductor`, on the plan route, when the branch diff needs a browser |
-| `/en-qa --browser --no-fix` | `en-fix` or an orchestrated `en-resolve-pr` repair passes the base and required B checks in the request. Return observations without editing. |
-| `/en-qa --after-build ID` | `en-conductor` only, immediately after a successful Build. Verified proof may cover Phase 1. Browser and post-edit checks still run. |
 | `/en-qa [--url <url>] [--browser \| --system-only] [--flow <name> \| --all-flows] [--driver <auto\|host\|playwright>] [--no-fix] [--deeper]` | a person |
 
 This skill is model-invocable on purpose. A `disable-model-invocation: true`

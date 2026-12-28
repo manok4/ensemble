@@ -32,14 +32,6 @@ being paid for from the first unit onwards. The rules did not change when they m
 
 **Report the elapsed time in the summary.** A full suite over ~10 minutes is worth the user knowing about; sharding it is their call, and they cannot make it if the number is never surfaced.
 
-### Immediate QA, opt in per checkout shell
-
-Only consider reuse with `--orchestrated`, a Build ledger run ID and a nonempty `ENSEMBLE_QA_ENV_ID` set before testing. The operator supplies a stable, nonsecret ID for a pinned toolchain, services and all inputs Git cannot see. Never print its value. Leave it unset for nonhermetic checks, ignored or externally managed locks, or unsupported layouts. A failed or uncertain step below disables reuse without changing Build's verdict.
-
-1. From the project map, require every configured lint, typecheck and full test command. Record only checks that actually ran and passed. An explicit `<unset>` lint or typecheck needs no check. A single test command or `test` maps to `unit`, and `test:NAME` to `NAME`. Require unique, unambiguous names matching `[A-Za-z0-9_.-]+`. Reject named suites called `unit`, `lint`, `typecheck`, `full_suite`, `targeted_tests` or `red_test`. Include `full_suite` only when every suite passed. The helper checks the root `AGENTS.md` Test, Lint and Typecheck bullets independently. For multiple suites it accepts `&&` between test script commands, for example `npm test && npm run test:db`. Unrecognized layouts run fresh checks.
-2. At the repo root, resolve `git symbolic-ref refs/remotes/origin/HEAD` to `origin/<default>` by stripping `refs/remotes/`. Use a checked `git ls-files -z --cached --others --exclude-standard` listing, split on NUL only. Pass one `--dep PATH` for every package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, poetry.lock, uv.lock, Pipfile.lock, Cargo.lock, go.sum, composer.lock and Gemfile.lock at any depth. Stop reuse on a failed listing, missing, unreadable or symlinked lock, or unencodable path.
-3. Keep the ordinary 10.4 receipt. Save this invocation's exact check and dependency arguments. Only after 10.5 and a successful 10.6 audit, verify the 10.4 receipt against the final tree with `verify --requires LIST --json`. Require the same base, runtime and tested files, including hook edits. On a hit, repeat that successful Build write once with the saved arguments and `--qa-run ID` so proof names the final HEAD. Never reconstruct checks from the merged receipt. The helper independently checks lock membership and hashes. If either write failed, or `verify --qa-run ID --base origin/<default> --requires LIST --json` on the final receipt misses, omit the ID. LIST is the complete comma-separated set from step 1.
-
 ## The three trailers
 
 **Trailer schemas.** These three are the branch's whole evidence record, so they live here rather than in a reference:

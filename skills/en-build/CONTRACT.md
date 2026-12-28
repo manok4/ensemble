@@ -37,7 +37,6 @@ A build summary. Callers branch on:
 | `branch_review_pass` | `completed` · `fallback_completed` · `failed` · `missing` |
 | `verify_pass` | `verified` · `not-applicable` · `overridden` · `blocked` · `failed` · `stale` · `missing` (EN56). Only the first three hold |
 | `learning_checkpoint` | `captured (N learnings)` · `intentionally_skipped` · `up_to_date` · `ci_environment` |
-| `qa_receipt: ID` | optional ledger run ID after a successful audit and verified Build proof, for immediate QA only |
 | `decided: U<N>: <question>: <choice>, over <alternative>` | one line for each `manual` review finding settled under `--orchestrated`, for the caller to report |
 | audit verdict | `ok` · `failed` |
 | `gate_required: U<N>` | no question tool reached the user at a safety gate; the unit did not run, and earlier units stay committed |

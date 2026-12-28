@@ -39,8 +39,6 @@ assert_eq '1 check-not-recorded' "$(probe "$ship" "$full" --project-checks)" "ta
 assert_eq '0 ok' "$(probe "$ship" "$target" --project-checks)" "targeted evidence still requires a real run"
 "$ship" verify --requires lint --project-checks >/dev/null 2>&1
 assert_exit_code 3 "$?" "cannot generalize the exception to arbitrary lists"
-"$ship" verify --requires "$full" --qa-run live --project-checks >/dev/null 2>&1
-assert_exit_code 3 "$?" "QA cannot opt into the ordinary exception"
 map_checks '<unset>' typecheck
 "$build" write --by en-build --check full_suite=passed >/dev/null
 assert_eq '1 check-not-recorded' "$(probe "$review" "$full" --project-checks)" "configured typecheck is mandatory"

@@ -41,8 +41,6 @@ learning_checkpoint: captured (2 learnings)
 metrics: <path> (<summary>)
 ```
 
-For an orchestrated Build only, insert `qa_receipt: ID` before the final contract line when the audit passed and the final QA proof verified under [Immediate QA](post-build-protocol.md#immediate-qa-opt-in-per-checkout-shell). Use the ledger run ID. On any missing check, skipped suite, unavailable ID, write or verification error, or failed audit, omit the field. Preserve the verdict and final line.
-
 **The `Review:` line is mandatory and carries both halves.** *Found*, broken down by severity, and *addressed*, broken down the same way — a review that found eleven things and addressed six is a different outcome from one that found six and addressed six, and a line reporting only the second is unreadable as either. Deferred findings name their TD IDs so the paper trail is followable from the summary, and the changed-line check reports how many findings it checked, fixed and dropped (`references/post-build-protocol.md`); disagreed ones are counted so a silent drop is visible as a number. Where the review was skipped or fell back, this line says which and why, in place of the counts.
 
 For an orchestrated Build, put each `decided:` line from `references/post-build-protocol.md` directly under the `Review:` line. A summary that still lists a `manual` finding for the user is not finished.
