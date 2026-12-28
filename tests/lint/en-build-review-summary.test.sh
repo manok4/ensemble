@@ -88,7 +88,7 @@ fi
 
 # D156: a caller ships what Build returns, so nothing may be left for the user there.
 for clause in 'Under `--orchestrated`, no `manual` finding is left open' 'decided: U<N>: <question>: <choice>, over <alternative>' \
-              'commit it without either verdict trailer' '"When to surface to user" still stop the build'; do
+              'commit it without the verdict trailers' '"When to surface to user" still stop the build'; do
   grep -qF -- "$clause" "$PB" && pass "orchestrated findings: $clause" || fail "the protocol must say: $clause"
 done
 

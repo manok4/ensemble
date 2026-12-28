@@ -45,6 +45,26 @@ else
        "gate=$gate review=$rev suite=$full — running it first pays for it three times"
 fi
 
+# --- 1b. verification sits between review and the suite (EN56) ---
+# Its fixes are app code, so a suite that ran first would have proved a tree
+# that no longer exists. The commit carries the verdict, so it comes last.
+in_sequence() { # <SKILL.md>
+  local last=0 line text
+  for text in 'Branch-level Outside Voice review' '**10.3a. Verify the work.**' '**The full suite, once.**' \
+              'Commit the simplify + review changes' 'End-of-build evidence audit'; do
+    line=$(grep -nF -- "$text" "$1" | head -1 | cut -d: -f1)
+    [ -n "$line" ] && [ "$line" -gt "$last" ] || return 1
+    last=$line
+  done
+}
+in_sequence "$SKILL" && pass "review, verify, suite, commit, audit" \
+  || fail "the post-build order must be review, verify, suite, commit, audit"
+moved=$(mktemp)
+awk '/\*\*10\.3a\. Verify the work\.\*\*/{held=$0; next} {print} /\*\*The full suite, once\.\*\*/{print held}' "$SKILL" > "$moved"
+in_sequence "$moved" && fail "control: verification below the suite is caught" \
+  || pass "control: verification below the suite is caught"
+rm -f "$moved"
+
 # --- 2. step 10.1 is cheap, and says so ---
 if grep -qiE 'The full suite does not run here' "$SKILL"; then
   pass "the pre-review gate is explicitly not the full suite"

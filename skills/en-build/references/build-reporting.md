@@ -36,6 +36,7 @@ Code-simplifier: branch diff; 7 file changes.
 Review: --cross, cross-agent (codex). Found 11 — P0:1 P1:3 P2:5 P3:2. Addressed 6 (1 P0, 3 P1, 2 P2), deferred 2 outside the diff (TD11, TD12), dropped 2, disagreed 1. Changed-line check: 5 checked, 3 fixed, 2 dropped.
 simplify_pass: completed
 branch_review_pass: completed
+verify_pass: verified (browser; 3 checks, 1 carried; 2 runs)
 learning_checkpoint: captured (2 learnings)
 metrics: <path> (<summary>)
 ```
@@ -48,4 +49,4 @@ For an orchestrated Build, put each `decided:` line from `references/post-build-
 
 The `metrics:` line is the run ledger `references/run-metrics.md` describes, with the helper's own summary in the parentheses (`6 units, 3 phases, 1 suite runs`). When metrics were disabled it reads `metrics: disabled (<reason>)`, so a missing file is never mistaken for a run that recorded nothing.
 
-The `simplify_pass:` and `branch_review_pass:` lines are **mandatory** (EN07) - they echo the durable `simplify-verdict:` / `review-verdict:` trailers so a skipped simplify or an unrecorded review can never read as a clean finish. A `missing`/`failed` value on either blocks the learning checkpoint and the ship hand-off.
+The `simplify_pass:`, `branch_review_pass:` and `verify_pass:` lines are **mandatory** (EN07, EN56) - they echo the durable `simplify-verdict:`, `review-verdict:` and `verify-verdict:` trailers so a skipped simplify, an unrecorded review or unverified work can never read as a clean finish. A `missing`/`failed` value on any of them blocks the learning checkpoint and the ship hand-off, and so does a `blocked` or `stale` `verify_pass`. An `overridden` one quotes the user's words, and `not-applicable` gives the reason.

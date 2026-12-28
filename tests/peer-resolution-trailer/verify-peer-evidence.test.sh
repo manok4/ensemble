@@ -212,4 +212,63 @@ assert_eq "missing" "$(echo "$out" | jq -r .simplify_pass)" "EN07 unpaired: simp
 rc=0; "$VERIFY" --branch-coverage "${pairA_sha}~1..${pairB_sha}" --require-simplify --json >/dev/null 2>&1 || rc=$?
 assert_eq "1" "$rc" "EN07 unpaired: --require-simplify FAILS when no single commit carries BOTH trailers"
 
+# === EN56: the verify-verdict trailer ===
+# Each case is its own branch from one base, so an earlier trailer never leaks in.
+git checkout -q -b vbase "$plain_sha"
+PAIR='review-verdict: {"verdict":"approve","reviewer":"cross-agent","mode":"headless","units_covered":["U1"],"findings_count":0}
+simplify-verdict: {"outcome":"completed","reason":"","findings_count":0,"units_covered":["U1"]}'
+start() { git checkout -q -b "$1" vbase; mkdir -p src docs; echo "$1" > src/app.py; git add -A; git commit -q -m "unit"; }
+vv() { # <verdict> [tree] [extra JSON]
+  local extra=${3:-}; [ -n "$extra" ] || extra='{}'
+  jq -cn --arg v "$1" --arg t "${2:-$(git write-tree)}" --argjson x "$extra" \
+    '{verdict:$v,depth:"targeted",reason:"r",checks:{pass:1},carried:0,runs:1,tree:$t} + $x'
+}
+gatecommit() { git commit -q --allow-empty -m "chore(build): post-build" -m "$PAIR${1:+
+verify-verdict: $1}"; }
+audit() { "$VERIFY" --branch-coverage vbase..HEAD --require-simplify --require-verify --json 2>"$TMP/.git/verr"; }
+expect() { # <verify_pass> <exit> <what>
+  local out rc=0; out=$(audit) || rc=$?
+  assert_eq "$1 $2" "$(printf '%s' "$out" | jq -r .verify_pass) $rc" "EN56 $3"
+  [ "$2" = 0 ] || assert_contains "$(cat "$TMP/.git/verr")" "verify_pass: $1" "EN56 $3: the failure names verify_pass"
+}
+
+start verified; gatecommit "$(vv verified)"; expect verified 0 "a verified tree passes"
+rc=0; "$VERIFY" --branch-coverage vbase..HEAD --require-verify --json >/dev/null 2>&1 || rc=$?
+assert_eq 0 "$rc" "EN56 --require-verify works without --require-simplify"
+assert_contains "$("$VERIFY" --branch-coverage vbase..HEAD)" "verify_pass: verified" "EN56 the plain report carries the line"
+echo note > docs/a.md; git add -A; git commit -q -m docs
+expect verified 0 "a docs commit after the verified tree still passes"
+echo later > src/app.py; git commit -qam later
+expect stale 1 "app code in a later commit"
+# The flag is what fails a branch, so Ship can still read an older one.
+rc=0; "$VERIFY" --branch-coverage vbase..HEAD --require-simplify --json >/dev/null 2>&1 || rc=$?
+assert_eq 0 "$rc" "EN56 without --require-verify the exit code does not change"
+
+start samecommit; v=$(vv verified); echo sneaked > src/app.py; git add -A; gatecommit "$v"
+expect stale 1 "app code in the trailer's own commit"
+start docsame; v=$(vv verified); echo note > docs/b.md; git add -A; gatecommit "$v"
+expect verified 0 "docs in the trailer's own commit"
+start gone; gatecommit "$(vv verified 1234567890123456789012345678901234567890)"
+expect stale 1 "a tree git no longer holds"
+
+start na; gatecommit "$(vv not-applicable)"; expect not-applicable 0 "nothing to verify passes"
+start over; gatecommit "$(vv overridden '' '{"override":"ship it, I checked by hand"}')"
+expect overridden 0 "the user's own words pass"
+start nowords; gatecommit "$(vv overridden)"; expect failed 1 "an override without words"
+for v in blocked failed stale missing; do
+  start "not-$v"; gatecommit "$(vv "$v")"; expect "$v" 1 "$v never passes"
+done
+start none; gatecommit ""; expect missing 1 "no trailer"
+start malformed; gatecommit '{"verdict":"verified",'; expect failed 1 "malformed JSON"
+start unknown; gatecommit "$(vv passed)"; expect failed 1 "an unknown verdict"
+start notree; gatecommit '{"verdict":"verified"}'; expect failed 1 "a verdict with no tree"
+start older; gatecommit "$(vv verified)"; gatecommit ""
+expect missing 1 "a trailer on an older commit than the last review"
+
+# The audit asks the helper beside it, so a copy without one cannot pass anything.
+mkdir -p "$TMP/lone"; cp "$VERIFY" "$TMP/lone/"
+git checkout -q verified; git reset -q --hard HEAD~2
+rc=0; "$TMP/lone/ensemble-verify-peer-evidence" --branch-coverage vbase..HEAD --require-verify --json >/dev/null 2>&1 || rc=$?
+assert_eq 1 "$rc" "EN56 without ensemble-verify-check the gate fails closed"
+
 report
