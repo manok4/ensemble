@@ -149,20 +149,24 @@ if not isinstance(data, dict) or not isinstance(data.get("flows"), list):
 NAMED = re.compile(r"^(?:(?:Bearer|Basic|Token)\s+|[\w.@$-]*:)?\$(?:\w+|\{\w+\})$", re.I)
 SECRET_NAME = (r"[\w-]*(?:token|passw(?:or)?d|passphrase|secret|credential|session[_-]?id"
                r"|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*")
-VALUE = r"""(?:"[^"]*"|'[^']*'|[^\s"'&,;]+)"""
+Q = r"""\\*["']"""  # a quote, which a shell string may have escaped
+VALUE = r"""(?:"[^"]*"|'[^']*'|\\+"[^"]*"|[^\s"'&,;]+)"""
 MASKS = [re.compile(p, re.I) for p in (
-    r"(?P<keep>\b(?:proxy-authorization|authorization|set-cookie|cookie|x-[\w-]*(?:key|token))\s*:\s*)"
-    r"""(?P<value>[^"'\n]+)""",
+    r"(?P<keep>\b(?:proxy-authorization|authorization|set-cookie|cookie|x-[\w-]*(?:key|token))"
+    r"(?:" + Q + r")?\s*:\s*(?:" + Q + r""")?)(?P<value>[^"'\\\n]+)""",
     r"(?P<keep>://)(?P<value>[^\s/@\"']+)(?=@)",
-    r"(?P<keep>(?<!\S)(?:-u|--user|--proxy-user)(?:\s+|=)?)(?P<value>(?:\"[^\"]*:[^\"]*\"|'[^']*:[^']*'|[^\s:\"']+:\S+))",
+    r"(?P<keep>(?<!\S)(?:-u|--user|--proxy-user)(?:\s+|=)?)"
+    r"""(?P<value>"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s:"']+:\S+)""",
+    r"(?P<keep>(?<!\S)(?:-b|--cookie)(?:\s+|=)?)(?P<value>(?:\"[^\"]*=[^\"]*\"|'[^']*=[^']*'|[^\s=\"']+=\S+))",
     r"(?P<keep>--" + SECRET_NAME + r"\s+)(?P<value>" + VALUE + ")",
-    r"(?P<keep>(?<![\w-])" + SECRET_NAME + r"[\"']?\s*[=:]\s*)(?P<value>" + VALUE + ")",
-    r"(?P<keep>\bBearer\s+)(?P<value>[\w.~+/=-]{8,})",
+    r"(?P<keep>(?<![\w-])" + SECRET_NAME + r"(?:" + Q + r")?\s*[=:]\s*)(?P<value>" + VALUE + ")",
+    r"(?P<keep>\b(?:Bearer|Basic)\s+)(?P<value>[\w.~+/=-]{8,})",
     r"(?P<keep>)(?P<value>\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}"
     r"|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]*))",
 )]
 
 # `settle` compares id and expected with the record, and the rest are file names.
+# expected is written from the plan before anything runs, and is masked on the page.
 AS_WRITTEN = ("id", "expected", "video", "screenshots")
 
 def mask(v):
@@ -226,7 +230,7 @@ for fl in data["flows"]:
                % (esc(fl.get("id")), esc(fl.get("name")), outcome.lower(), outcome))
     for key in ("expected", "observed", "command"):
         if fl.get(key):
-            out.append('<p><strong>%s</strong> %s</p>' % (key.capitalize(), esc(fl[key])))
+            out.append('<p><strong>%s</strong> %s</p>' % (key.capitalize(), esc(mask(fl[key]))))
     if fl.get("reason"):
         out.append('<p class="reason">%s</p>' % esc(fl.get("reason")))
     v = fl.get("video")

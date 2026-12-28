@@ -243,12 +243,17 @@ commands = [
     "tool --client-secret=leak-09 list",
     """curl -d '{"password":"leak-10"}' http://localhost/login""",
     "curl 'http://localhost/x?access_token=leak-11&page=2'",
+    r"""sh -c "curl -d '{\\"password\\":\\"leak-13\\"}' http://localhost/login\"""",
+    "curl -b 'sid=leak-14' http://localhost/x",
+    "curl --cookie sid=leak-15 http://localhost/x",
+    """fetch(u, {headers: {"Authorization": "Basic leak-16-YWJj"}})""",
+    "sent Basic leak-17-YWJjZGVm",
     "echo ghp_" + "leak12" + "a" * 30,
 ]
 flows = [{"id": "B%d" % n, "name": "n", "expected": "password: required", "outcome": "Pass",
           "observed": "ran " + c, "command": c, "video": None, "screenshots": []}
          for n, c in enumerate(commands, 1)]
-flows.append({"id": "B99", "name": "n", "expected": "e", "outcome": "Pass", "observed": "HTTP 200 and 3 rows",
+flows.append({"id": "B99", "name": "n", "expected": "with token=leak-18 as recorded", "outcome": "Pass", "observed": "HTTP 200 and 3 rows",
               "command": "curl -H \"Authorization: Bearer $API_TOKEN\" -u alice:$PW http://localhost/x?page=2",
               "video": None, "screenshots": []})
 json.dump({"run_id": "r", "flows": flows}, open(sys.argv[1], "w"))
@@ -256,7 +261,7 @@ PY
 run "$BARE" page --run-dir "$M"
 assert_eq "0" "$RC" "a masked credential does not fail the page"
 assert_contains "$ERRTXT" "masked a credential" "the masking is reported"
-assert_eq "" "$(grep -ohE 'leak-?[0-9]+' "$M/index.html" "$M/flows.json" | sort -u | tr '\n' ' ')" \
+assert_eq "" "$( { grep -ohE 'leak-?[0-9]+' "$M/index.html"; jq -c '.flows[] | del(.expected)' "$M/flows.json" | grep -oE 'leak-?[0-9]+'; } | sort -u | tr '\n' ' ')" \
   "no credential is left on the page or in the ledger"
 assert_eq "true" "$(jq -r '[.flows[:-1][] | .command | contains("[masked]")] | all' "$M/flows.json")" "each command says what was masked"
 assert_eq "password: required" "$(jq -r '.flows[0].expected' "$M/flows.json")" "expected stays as recorded, so settle can match it"
