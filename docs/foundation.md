@@ -640,7 +640,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 > seven (TD9). `references/peer-contract.md` owns the output format and severity
 > scale.
 
-Seven agents total: 1 reviewer, 5 researchers and 1 refiner. None edits project files (§6.4). Each is a short specialist prompt. Each skill carries its own copy of the agents it dispatches, and dispatches them via the platform's task primitive (Claude Code `Agent`, Codex `spawn_agent`, Antigravity `invoke_subagent`).
+Eight agents total: 1 reviewer, 5 researchers, 1 refiner and 1 verifier. None edits project files (§6.5). Each is a short specialist prompt. Each skill carries its own copy of the agents it dispatches, and dispatches them via the platform's task primitive (Claude Code `Agent`, Codex `spawn_agent`, Antigravity `invoke_subagent`).
 
 ### 6.1 Reviewer agents (1)
 
@@ -666,7 +666,13 @@ A refiner proposes edits rather than reporting defects. It once wrote files itse
 |---|---|---|---|
 | `code-simplifier` | Reviews a diff along one simplification dimension (reuse, quality or efficiency) and returns findings with the proposed edit and a behaviour-preservation note; read-only, the dispatching skill applies what it accepts (D60, D86). Model: sonnet (evidence tier). | `en-simplify` (three at once, one dimension each, over the branch diff) | Adapted from [Anthropic claude-plugins-official](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md), rebuilt as a reviewer |
 
-### 6.4 Agent invariants
+### 6.4 Verification agent (1)
+
+| Agent | Purpose | Dispatched by |
+|---|---|---|
+| `verifier` | Run a finished change in the real product and report each check with evidence; evidence tier, no edit or write tool, shell writes limited to its run directory (D157) | `en-qa` |
+
+### 6.5 Agent invariants
 
 - **No agent edits project files.** Agents return findings or data, and the orchestrating skill applies any change. Some research agents may write a large result to a scratch file and return its path.
 - **The skill that applies an agent's edits verifies them.** `/en-simplify` runs the project's tests and lint after applying, and reverts what fails.
@@ -900,6 +906,7 @@ brainstorm → docs/designs/*.md
 | `en-review` | `dimension-reviewer`, one instance per dimension (4 always-on, 3 conditional), + `learnings-research` |
 | `en-learn` | `learnings-research` |
 | `en-debug` | `repo-research` (mapping fallback) |
+| `en-qa` | `verifier`, once per verification attempt |
 | `en-sweep` | `repo-research`; also invokes `en-review --mode report-only` on each batch PR |
 | `en-test-audit` | `test-lane-auditor`, one instance per lane |
 

@@ -67,6 +67,8 @@ assert_eq "$(printf 'read_file\nrun_command')" "$(fm_list "$R1/agents/dimension-
   "dimension-reviewer (Read, Grep, Glob) searches through run_command, agy's only search tool"
 assert_eq "$(printf 'read_file\nwrite_file\nsearch_web')" "$(fm_list "$R1/agents/web-research.md")" \
   "web-research (no tools line, Edit, NotebookEdit and Bash disallowed) renders read_file, write_file, search_web"
+assert_eq "$(printf 'read_file\nrun_command\nsearch_web')" "$(fm_list "$R1/agents/verifier.md")" \
+  "verifier (Edit, Write and NotebookEdit disallowed) renders no write tool"
 assert_eq "$(printf 'read_file\nrun_command')" "$(fm_list "$R1/agents/code-simplifier.md")" "code-simplifier (Read, Bash) renders read_file, run_command"
 bad_model=""; claude_tool=""; for a in "$R1"/agents/*.md; do
   grep -qx 'model: inherit' "$a" || bad_model="$bad_model $(basename "$a")"

@@ -7,11 +7,12 @@ never on `SKILL.md` internals and never on a file inside this directory.
 
 | Form | Caller |
 |---|---|
+| `/en-qa --verify [--base REF] [--plan PATH]` | `en-build`, `en-fix`, `en-resolve-pr` and `en-loop`. One verification by a fresh agent that cannot edit. Stage the reviewed work first. |
 | `/en-qa` | `en-loop`'s Morning Review, as independent verification of the loop's branch |
 | `/en-qa` | `en-conductor`, on the plan route, when the branch diff needs a browser |
 | `/en-qa --browser --no-fix` | `en-fix` or an orchestrated `en-resolve-pr` repair passes the base and required B checks in the request. Return observations without editing. |
 | `/en-qa --after-build ID` | `en-conductor` only, immediately after a successful Build. Verified proof may cover Phase 1. Browser and post-edit checks still run. |
-| `/en-qa [--url <url>] [--browser \| --system-only] [--flow <name> \| --all-flows] [--driver <auto\|host\|playwright>] [--no-fix]` | a person |
+| `/en-qa [--url <url>] [--browser \| --system-only] [--flow <name> \| --all-flows] [--driver <auto\|host\|playwright>] [--no-fix] [--deeper]` | a person |
 
 This skill is model-invocable on purpose. A `disable-model-invocation: true`
 flag would let only a person run it, and the callers above would have nothing
@@ -25,6 +26,16 @@ framework to bootstrap, each become a `Skip` with its reason, and the run
 continues. Inside the flow window it pauses only for the five enumerated cases
 in its autonomy contract, and a bug that needs judgment is reported, not
 guessed. A caller may run it unattended.
+
+## Return from `--verify`
+
+The last line is `verify: <verdict>; checks: <p> pass, <f> fail, <b> blocked; runs: <n>; page: <path or none>`.
+Verdicts are `verified`, `not-applicable`, `overridden`, `failed`, `blocked` and `missing`.
+Only the first three mean the branch may go on. On `failed` the caller fixes the cause,
+stages it, names the affected checks with `ensemble-verify-check record`, and calls again.
+Before the last line come the checks that did not pass, with steps to reproduce them, and any
+`recipe_fix: <recipe path>: <step>: <was>, <works>`. This mode applies none of them. It never
+edits, never asks, and never runs lint, typecheck or the suite.
 
 ## Return
 

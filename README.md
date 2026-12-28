@@ -282,7 +282,7 @@ Each skill's `SKILL.md` under [`skills/`](./skills/) is the contract it executes
 
 ## Agent catalog
 
-7 agent definitions. Skills orchestrate and agents specialize. No agent invokes
+8 agent definitions. Skills orchestrate and agents specialize. No agent invokes
 another agent. Each skill carries its own copy of the agents it dispatches, in
 its `agents/` directory.
 
@@ -295,6 +295,7 @@ its `agents/` directory.
 | `repo-fact-lookup` | Answers specific questions about what the repo contains, and checks claims that something is absent, by quoting it. | `/en-brainstorm` |
 | `code-simplifier` | Reviews a diff for reuse, quality or efficiency and proposes edits. The calling skill applies them. | `/en-simplify` |
 | `test-lane-auditor` | Judges every test in one part of a suite against the retention bar, with evidence. | `/en-test-audit` |
+| `verifier` | Runs a finished change in the real product and reports each check with evidence. | `/en-qa` |
 
 None of them edits your code. See [§6 of the foundation](./docs/foundation.md#6-agent-catalog) for the rules they follow.
 

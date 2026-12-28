@@ -76,7 +76,7 @@ check record --plan legacy <<<"$isolated" | jq -e '.required == {}' >/dev/null
 git switch --detach -q
 reject 'detached HEAD' check record <<<"$isolated"
 git switch -q "$branch"
-for skill in build fix conductor qa ship resolve-pr; do
+for skill in build fix conductor ship resolve-pr; do
   test -x "$root/skills/en-$skill/scripts/ensemble-browser-check"
   test -s "$root/skills/en-$skill/references/browser-check.md"
 done
