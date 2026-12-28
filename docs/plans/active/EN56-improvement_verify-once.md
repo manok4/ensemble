@@ -15,7 +15,7 @@ resolves: []
 peer_review_verdict: revise
 peer_review_iterations: 2
 peer_review_last_run: 2026-12-28
-peer_review_plan_hash: c90cb8d2c0b351ce9a6ef28109c18a22f630c9a8bd792424f36dae5d9b8d6592
+peer_review_plan_hash: 1ad41aa4b6db809eb79e31ee562c20d791f577634c47c979db4c6655ad70b44c
 peer_review_resolutions:
   - finding_id: "1-1"
     iteration: 1
@@ -359,10 +359,16 @@ An override stores the tree it accepts. It lapses when app code changes after it
   - `.claude/skills/verify/SKILL.md` (create)
   - `tests/lint/verify-recipe.test.sh` (create)
 - **Approach:** `/en-setup` offers the recipe and never creates one without a yes. The first draft comes from the repo's own scripts, its `AGENTS.md` and its learnings on running the app. `/en-setup` then runs the steps once and saves only what worked.
+  - **A new recipe must catch a planted bug before it is saved.** Once per recipe, at creation only, never during a build:
+    1. In a scratch worktree, undo the app code of one recent fix without committing. When no recent fix suits, break one visible behaviour.
+    2. Dispatch a fresh agent with the recipe and the behaviour the app should have. Do not say a bug was planted, and tell it not to read git history, the diff or the status.
+    3. The recipe passes when the agent reports that behaviour as failed, and its own checks pass once the code is restored.
+    4. Fix what the agent found wrong or unclear in the recipe, then remove the scratch worktree.
+    A miss, a blocked trial or a check that stays red on restored code means the recipe is offered as a draft with the reason, not reported as working. `skills/en-setup/references/verify-recipe.md` owns these steps.
   - The recipe names environment variables and never holds a secret value.
   - A monorepo may keep one recipe per package. U1's `recipe` action finds the nearest.
   - An existing file is left alone. `check-health` reports a recipe that lacks `disable-model-invocation: true`, because Claude Code 2.1.286 and later runs a model-invocable skill named `verify` before every commit that touches more than docs or tests. It also reports a missing heading. Both are warnings.
-  - Ensemble's own recipe has no app to start. It says which command proves each kind of change: run the changed script on a scratch repo, run the matching case in `tests/evals/` for a `SKILL.md`, and run `setup` against a scratch home for an install change.
+  - Ensemble's own recipe has no app to start. It says which command proves each kind of change: run the changed script on a scratch repo, run the matching case in `tests/evals/` for a `SKILL.md`, and run `setup` against a scratch home for an install change. It passes the same planted-bug trial.
   - The lint fails when any folder under `skills/`, or any `name:` in one, is `verify`.
   - Browser none: developer setup files
 - **Risk:** low
@@ -375,7 +381,8 @@ An override stores the tree it accepts. It lapses when app code changes after it
   - *Edge case:* a repo with no recipe gets one advisory line from `check-health`, and its exit code does not change.
   - *Error path:* a scratch recipe with no flag, or with a heading removed, is reported by name.
   - *Error path:* a scratch `skills/verify/SKILL.md` turns the lint red.
-- **Verification:** `./tests/run.sh -k verify-recipe` passes and `scripts/check-health` reports Ensemble's own recipe as valid.
+  - *Integration:* a fresh agent given Ensemble's own recipe and a planted bug reports it as failed, and its checks pass on the restored code.
+- **Verification:** `./tests/run.sh -k verify-recipe` passes, `scripts/check-health` reports Ensemble's own recipe as valid, and the planted-bug trial's result is in the unit's commit message.
 
 ### U4. Verify inside `/en-build`
 
@@ -636,7 +643,8 @@ An override stores the tree it accepts. It lapses when app code changes after it
 - **Alternative:** Run a repo's `verify` skill through Claude Code's own pre-commit trigger. Rejected: it runs before each commit, so a build with five units would verify five times, and Codex and Antigravity do not have it.
 - **Alternative:** Extend `ensemble-browser-check` under its old name. Rejected: most checks will have no browser, and the name would mislead every later reader.
 - **Assumption:** The research behind this plan was done in the planning session on 2026-12-28, over the run ledgers, git history and Claude Code's documentation. No research agent was dispatched.
-- **Assumption:** A recipe cuts setup time. In eight timed QA runs the first browser action came after 127 to 741 seconds. The targets are under one minute of setup and about five minutes for a typical check, and neither has been measured. Write the `emble` recipe first, by hand, and time today's `/en-qa` with it. If setup does not drop clearly, revisit U3 before building it.
+- **Assumption:** A recipe cuts setup time. In eight timed QA runs the first browser action came after 127 to 741 seconds. The targets are under one minute of setup and about five minutes for a typical check. The hand-written `emble` recipe supports it in one trial on 2026-12-28: a fresh agent with no knowledge of the repo had its first answer from the app after 25 seconds and a correct verdict after 73. That was a plain agent, not `/en-qa`, and one repo, so U8's ledger still has to confirm it.
+- **Decision:** A recipe is tried once by a fresh agent against a planted bug before it is saved. In the `emble` trial the agent caught the bug and also found four gaps its author had missed, one of which, a response cache, could have produced a wrong verdict. It costs one agent run per recipe and nothing per build.
 - **Risk:** Each build that used to skip QA now pays for a check. **Mitigation:** 7 to 9 of the last 30 merges in each app repo changed only inert paths and cost nothing, `targeted` starts no browser, and `ready_s` and `seconds` show the real cost.
 - **Risk:** The verifier reports a pass it did not see. **Mitigation:** expected results are recorded before the run, `settle` needs a concrete observation and a screenshot or command for each check, and the run page keeps the evidence.
 - **Risk:** The builder under-reports the affected checks. **Mitigation:** the full suite and CI still run, and the carried count is visible to the reviewer.
@@ -648,3 +656,4 @@ An override stores the tree it accepts. It lapses when app code changes after it
 > - 2026-12-28 (peer pass 1, Antigravity, revise): applied all 12 findings. Fixed the helper's snapshot, depth, merge, carry and override rules, set who calls `begin` and `ready`, gave `recipe_fix` a place in each caller, and split U7 into U7 and U9.
 > - 2026-12-28 (peer pass 2, Antigravity, revise): applied all 5 findings. Reordered the verdicts so an override can take effect, defined `begin` on a stale record, counted staged edits in `depth`, moved U9 ahead of U8, and corrected U6's interface. This reached the two-pass cap, so no third pass ran.
 > - 2026-12-28: the operator accepted the plan as it stands and opened it.
+> - 2026-12-28: after the `emble` pilot the operator asked for the planted-bug trial. Added it to U3 and replaced the unmeasured setup assumption with the pilot's numbers. No peer pass ran on this edit.
