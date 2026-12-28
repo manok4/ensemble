@@ -16,7 +16,7 @@ System checks plus live browser end-to-end testing. Bug fixes commit atomically 
 
 2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit (peer subprocess shouldn't QA in CI).
 2a. **Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-qa`. Fire-and-forget; it never blocks a run, and `references/run-metrics.md` states the contract.
-2b. **Bind the checks.** Follow `references/browser-check.md`. Read the assessment for this plan and base, or trace and record the scope when missing or stale. Keep all required B IDs, adding any newly affected behaviour before `begin`. For required coverage run `begin` now, even on retry. A diagnostic `--system-only` or narrower `--flow` cannot satisfy required coverage. With no valid snapshot, continue standalone diagnostics only and report no proof.
+2b. **Bind the checks.** Follow `references/browser-check.md`. Read the assessment for this plan and base, or trace and record the scope when missing or stale. Keep all required B IDs, adding any newly affected behaviour before `begin`. For required coverage run `begin` now, even on retry. A diagnostic `--system-only` or narrower `--flow` cannot satisfy required coverage. With no valid snapshot, continue standalone diagnostics only and report no proof. The branch's verification record is kept by `"$SKILL_DIR/scripts/ensemble-verify-check"`, per `references/verify-check.md`.
 3. **Phase 1 — system checks.** With `--after-build ID` from Conductor, try the handoff below. Otherwise, including standalone QA, run in this order; stop on first failure:
    - Project lint (the lint command `AGENTS.md` declares).
    - Typecheck if applicable.

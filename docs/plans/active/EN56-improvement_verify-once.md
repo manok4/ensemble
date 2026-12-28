@@ -3,7 +3,7 @@ type: plan
 plan_type: improvement
 plan_id: EN56
 title: Verify every behaviour change once per branch
-status: open
+status: in_progress
 location: active
 created: 2026-12-28
 shipped:
