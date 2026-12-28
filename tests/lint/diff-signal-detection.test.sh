@@ -84,7 +84,7 @@ else
 fi
 
 grep -qF 'references/browser-impact.md' "$REF" && pass "detector uses shared browser assessment" || fail "browser assessment disconnected"
-for skill in plan fix qa review ship conductor resolve-pr foundation; do
+for skill in plan fix qa review conductor foundation; do
   carrier="$REPO_ROOT/skills/en-$skill/references/browser-impact.md"
   [ -s "$carrier" ] && pass "$skill carries the detector" || fail "$skill missing detector"
 done

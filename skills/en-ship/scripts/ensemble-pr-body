@@ -16,7 +16,7 @@
 #
 # Usage:
 #   ensemble-pr-body --base <ref> [--summary <line>]... [--plan <path>]
-#                    [--tests <line>] [--selection <tier>] [--qa <line>]
+#                    [--tests <line>] [--selection <tier>]
 #   ensemble-pr-body --base <ref> --overrides-only
 #
 # --overrides-only prints the Risk override section alone, or nothing, for a PR
@@ -26,7 +26,7 @@
 
 set -u
 
-BASE=""; PLAN=""; TESTS=""; SELECTION=""; QA=""; SUMMARY=""; OVERRIDES_ONLY=""
+BASE=""; PLAN=""; TESTS=""; SELECTION=""; SUMMARY=""; OVERRIDES_ONLY=""
 die() { printf '%s\n' "$*" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
@@ -37,7 +37,6 @@ while [ $# -gt 0 ]; do
     --plan)      [ $# -ge 2 ] || die "--plan needs a path";  PLAN="$2"; shift 2 ;;
     --tests)     [ $# -ge 2 ] || die "--tests needs text";   TESTS="$2"; shift 2 ;;
     --selection) [ $# -ge 2 ] || die "--selection needs a tier"; SELECTION="$2"; shift 2 ;;
-    --qa)        [ $# -ge 2 ] || die "--qa needs text";      QA="$2"; shift 2 ;;
     --overrides-only) OVERRIDES_ONLY=1; shift ;;
     *) die "ensemble-pr-body: unknown argument $1" ;;
   esac
@@ -53,7 +52,8 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 # a message counts, so a misplaced trailer still shows. Each value is a code span,
 # so a commit message cannot open a comment or close an issue from here, and
 # control characters go first because a carriage return can end a code span.
-OVERRIDES=$(git log "$BASE"..HEAD --format=%B | LC_ALL=C tr '\000-\011\013-\037\177' ' ' | grep '^Risk-Override:' | sed -e 's/^Risk-Override:[[:space:]]*//' -e "s/\`/'/g")
+clean() { LC_ALL=C tr '\000-\011\013-\037\177' ' ' | sed "s/\`/'/g"; }
+OVERRIDES=$(git log "$BASE"..HEAD --format=%B | clean | grep '^Risk-Override:' | sed 's/^Risk-Override:[[:space:]]*//')
 if [ -n "$OVERRIDES" ]; then
   printf '## Risk override\n\nThis change touches a risk surface and skipped a plan. The agent recorded these as the user'"'"'s words:\n\n'
   printf '%s\n' "$OVERRIDES" | sed -e 's/^/- `/' -e 's/$/`/'
@@ -75,11 +75,24 @@ printf '\n## Test plan\n\n'
 if [ -n "$TESTS" ]; then
   printf -- '- %s\n' "$TESTS"
   [ -n "$SELECTION" ] && printf -- '- selection: %s\n' "$SELECTION"
-  [ -n "$QA" ] && printf -- '- %s\n' "$QA"
 else
   # The one line this script exists to protect. See the header.
   printf 'No test run recorded for this branch.\n'
 fi
+
+# What the product was seen to do, which is not what the tests covered. The
+# record's reasons and evidence paths stay on this machine; a reader of the PR
+# cannot open them.
+printf '\n## Verification\n\n'
+verdict=$("$SELF_DIR/ensemble-verify-check" verdict --base "$BASE" 2>/dev/null) || verdict='{}'
+field() { printf '%s' "$verdict" | jq -r "$1 // empty" 2>/dev/null; }
+now=$(field .verdict)
+case "$now" in
+  verified)       printf -- '- verified (%s): %s checks, %s carried from an earlier run\n' "$(field .depth)" "$(field '.checks|tostring')" "$(field '.carried|tostring')" ;;
+  not-applicable) printf -- '- not applicable: nothing here changes what the product does\n' ;;
+  overridden)     printf -- "- Not verified. Accepted by the user: \`%s\`\n" "$(field '.override|gsub("\n"; " ")' | clean)" ;;
+  *)              printf -- '- Not verified: %s\n' "${now:-missing}" ;;
+esac
 
 printf '\n## Verified locally\n\n'
 receipt="$SELF_DIR/ensemble-verification-receipt"

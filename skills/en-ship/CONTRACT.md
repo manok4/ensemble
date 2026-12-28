@@ -13,7 +13,7 @@ Owned by `en-ship`. Callers depend on this page, not on `SKILL.md`.
 |---|---|
 | `/en-ship --in-agent [--no-watch]` | `en-conductor`, after a green build, from a Ship agent already on `ship_model_<host>` and `ship_effort_<host>`, and on that agent's in-session fallback rerun |
 | `/en-ship [--no-watch]` | `en-conductor`, after a green build, where stages run in session; `/en-ship` places itself |
-| `/en-ship [--no-watch] [--auto-merge]` | `en-fix`, after its receipt and browser gates pass on a tree that started clean; each flag only when the user gave it |
+| `/en-ship [--no-watch] [--auto-merge]` | `en-fix`, after the change is verified and its receipt gate passes, on a tree that started clean; each flag only when the user gave it |
 | `--auto-merge` | arms `gh pr merge --auto --squash`; default OFF |
 | `--draft` · `--no-pr` · `--base <branch>` · `--reviewers <list>` | PR shape |
 | `--no-watch` | open the PR and stop, skipping the watch loop |
@@ -36,6 +36,10 @@ the receipt, and no PR. On a stop, the failing check and its output.
 Run in a subagent (`--in-agent`), a question it cannot ask ends the run with
 the last line `en-ship: needs-input <question>`; the caller asks the user, or
 stops and names `/en-ship` to run in session.
+A branch with no usable verification stops with
+`en-ship: needs-input verification <verdict>: <reason>`. Ship never runs it:
+the caller runs `/en-qa --verify`, or passes back the user's own words that
+accept the gap. A `failed` check cannot be accepted.
 A caller must not treat a reported URL as a completed hand-off when the watch
 loop is still running.
 

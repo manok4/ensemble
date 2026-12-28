@@ -5,7 +5,7 @@ TEST_NAME="browser assessment and proof"
 (
 set -eo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-tool="$root/skills/en-ship/scripts/ensemble-browser-check"
+tool="$root/skills/en-conductor/scripts/ensemble-browser-check"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -76,7 +76,7 @@ check record --plan legacy <<<"$isolated" | jq -e '.required == {}' >/dev/null
 git switch --detach -q
 reject 'detached HEAD' check record <<<"$isolated"
 git switch -q "$branch"
-for skill in conductor ship resolve-pr; do
+for skill in conductor; do
   test -x "$root/skills/en-$skill/scripts/ensemble-browser-check"
   test -s "$root/skills/en-$skill/references/browser-check.md"
 done
