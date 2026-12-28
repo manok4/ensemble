@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-20
-total_entries: 54
+updated: 2026-12-28
+total_entries: 55
 ---
 
 # Plans — index
@@ -12,7 +12,7 @@ total_entries: 54
 
 ## Active
 
-_(none)_
+- [`EN56-improvement_verify-once.md`](../plans/active/EN56-improvement_verify-once.md) — **EN56** Verify every behaviour change once per branch (open)
 
 ## Completed
 
