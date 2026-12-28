@@ -227,6 +227,44 @@ printf '%s' "$H" | grep -qE '(src|href)="https?:|<link |<script' \
   && fail "the page loads no external asset and runs no script" \
   || pass "the page loads no external asset and runs no script"
 
+# --- page: a credential reaches neither the page nor the served ledger ---------
+M="$WORK/mask"; mkdir -p "$M"
+python3 - "$M/flows.json" <<'PY'
+import json, sys
+commands = [
+    "curl -H 'Authorization: Bearer leak-01-abcdef' http://localhost/x",
+    'curl -H "Cookie: sid=leak-02" http://localhost/x',
+    "curl -H 'X-Api-Key: leak-03' http://localhost/x",
+    "curl -u alice:leak-04 http://localhost/x",
+    "curl --user 'alice:leak-05' http://localhost/x",
+    "psql postgres://app:leak-06@db.local/app -c 'select 1'",
+    "API_TOKEN=leak-07 ./run.sh",
+    "tool --password leak-08 --port 80",
+    "tool --client-secret=leak-09 list",
+    """curl -d '{"password":"leak-10"}' http://localhost/login""",
+    "curl 'http://localhost/x?access_token=leak-11&page=2'",
+    "echo ghp_" + "leak12" + "a" * 30,
+]
+flows = [{"id": "B%d" % n, "name": "n", "expected": "password: required", "outcome": "Pass",
+          "observed": "ran " + c, "command": c, "video": None, "screenshots": []}
+         for n, c in enumerate(commands, 1)]
+flows.append({"id": "B99", "name": "n", "expected": "e", "outcome": "Pass", "observed": "HTTP 200 and 3 rows",
+              "command": "curl -H \"Authorization: Bearer $API_TOKEN\" -u alice:$PW http://localhost/x?page=2",
+              "video": None, "screenshots": []})
+json.dump({"run_id": "r", "flows": flows}, open(sys.argv[1], "w"))
+PY
+run "$BARE" page --run-dir "$M"
+assert_eq "0" "$RC" "a masked credential does not fail the page"
+assert_contains "$ERRTXT" "masked a credential" "the masking is reported"
+assert_eq "" "$(grep -ohE 'leak-?[0-9]+' "$M/index.html" "$M/flows.json" | sort -u | tr '\n' ' ')" \
+  "no credential is left on the page or in the ledger"
+assert_eq "true" "$(jq -r '[.flows[:-1][] | .command | contains("[masked]")] | all' "$M/flows.json")" "each command says what was masked"
+assert_eq "password: required" "$(jq -r '.flows[0].expected' "$M/flows.json")" "expected stays as recorded, so settle can match it"
+assert_eq 'curl -H "Authorization: Bearer $API_TOKEN" -u alice:$PW http://localhost/x?page=2' \
+  "$(jq -r '.flows[-1].command' "$M/flows.json")" "a variable name is not masked"
+before=$(cat "$P/flows.json"); run "$BARE" page --run-dir "$P"
+assert_eq "$before" "$(cat "$P/flows.json")" "a ledger with no credential is not rewritten"
+
 # --- page: a missing or malformed ledger is an error --------------------------
 E="$WORK/empty"; mkdir -p "$E"
 run "$BARE" page --run-dir "$E"

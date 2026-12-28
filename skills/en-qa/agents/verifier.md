@@ -48,7 +48,8 @@ caller fixes it, and your results are thrown away if the tree changed.
 5. **Write `flows.json`** in `run_dir` through `Bash`:
    `{"run_id": "<run ID>", "flows": [...]}`, one row for each open check.
    `references/verify-check.md` lists what a row must hold. Screenshot entries are file
-   names relative to `run_dir`. A defect outside the checks is a new check: record it,
+   names relative to `run_dir`. The page is shared, so write a credential as its variable
+   (`$API_TOKEN`), never its value, and keep it out of `observed` and screenshots. A defect outside the checks is a new check: record it,
    then report it as a Fail.
 6. **Clean up.** When every check passed or was skipped, stop what you started, and only
    that. When one failed, leave the app running for the next round.
