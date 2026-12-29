@@ -3,10 +3,10 @@ type: plan
 plan_type: improvement
 plan_id: EN56
 title: Verify every behaviour change once per branch
-status: in_progress
-location: active
+status: completed
+location: completed
 created: 2026-12-28
-shipped:
+shipped: 2026-12-28
 deepened:
 covers_requirements: []
 requirements_pending: true
@@ -649,6 +649,12 @@ An override stores the tree it accepts. It lapses when app code changes after it
 - **Risk:** The verifier reports a pass it did not see. **Mitigation:** expected results are recorded before the run, `settle` needs a concrete observation and a screenshot or command for each check, and the run page keeps the evidence.
 - **Risk:** The builder under-reports the affected checks. **Mitigation:** the full suite and CI still run, and the carried count is visible to the reviewer.
 - **Risk:** Edits to Build and Ship pass the size limit, since both have under 250 bytes left. **Mitigation:** U4 and U6 remove more text than they add, and the size test runs in each unit.
+
+## What shipped differently
+
+- `/en-build` can resume at an open verification check. The branch review found that a second run repeated simplify and review. The rule is in `skills/en-build/references/build-preflight.md`.
+- `ensemble-review-tier` changed too. It shared a fault with the new depth script and missed names such as `OAuth2.ts`.
+- U8's planned control could not fail, because a second rule also prevents the repeat. `tests/evals/ledger.md` records the control that replaced it.
 
 ## Iteration log
 

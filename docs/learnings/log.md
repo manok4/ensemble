@@ -24,3 +24,4 @@ updated: 2026-11-03
 ## [2026-12-09] capture | EN33 build: an agent CLI can accept a permission rule or tool name and silently ignore it (agy search_web and invoke_subagent deny rules, grep_search agent tools, {} hook verdict); plan moved to completed; no new terms | 6d58c83
 ## [2026-12-10] capture | EN34 build: gate skipped the agy facts (held by D154); TD54 filed for the stage-agent background-suite lesson | e696a7d
 ## [2026-12-20] capture | A size change can hide a Git filter write | 2c39d505
+## [2026-12-28] capture | EN56 build: a replay that writes its own inputs agrees with itself; plan moved to completed; no new terms | d6a4ad6e

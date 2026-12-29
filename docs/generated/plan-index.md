@@ -12,7 +12,7 @@ total_entries: 55
 
 ## Active
 
-- [`EN56-improvement_verify-once.md`](../plans/active/EN56-improvement_verify-once.md) — **EN56** Verify every behaviour change once per branch (open)
+_(none)_
 
 ## Completed
 
@@ -70,3 +70,4 @@ total_entries: 55
 - [`EN53-improvement_browser-evaluation.md`](../plans/completed/EN53-improvement_browser-evaluation.md) — **EN53** Exercise backend browser impact with a live application (shipped 2026-12-14)
 - [`EN54-improvement_targeted-review-coverage.md`](../plans/completed/EN54-improvement_targeted-review-coverage.md) — **EN54** Targeted review coverage (shipped 2026-12-14)
 - [`EN55-feature_catch-up.md`](../plans/completed/EN55-feature_catch-up.md) — **EN55** Check whether to pick work back up (shipped 2026-12-20)
+- [`EN56-improvement_verify-once.md`](../plans/completed/EN56-improvement_verify-once.md) — **EN56** Verify every behaviour change once per branch (shipped 2026-12-28)
