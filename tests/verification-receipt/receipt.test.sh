@@ -146,6 +146,10 @@ G=$(new_repo base)
     && git add other.txt && git commit -qm "base advances" && git checkout -q - ) >/dev/null 2>&1
 assert_eq "1 base-moved" "$(verdict "$G")" \
   "the base advancing invalidates the receipt"
+# Merging the new base beside the old checks would make both look current.
+( cd "$G" && "$R" write --check lint=passed --base base-ref ) >/dev/null
+assert_eq '["lint"]' "$( cd "$G" && "$R" show --json | jq -c '.checks | keys' )" \
+  "a write on the advanced base drops the checks made on the old one"
 
 # A receipt written without a base makes no claim about one, so a moving base
 # must not invalidate it. Otherwise every caller would be forced to pass --base.

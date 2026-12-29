@@ -70,14 +70,16 @@ show.
 ## Writes accumulate; a tree change resets
 
 Layers prove different things about the same tree, so a write **merges** into an
-existing receipt when the fingerprint and repo match. Without that, the second
+existing receipt when the fingerprint, repo, base and dependencies match. Without that, the second
 writer erased the first's evidence: `/en-build` proved the full suite, `/en-ship`
 wrote its own receipt seconds later on the identical tree, and the project's
 pre-push hook then asked for `full_suite`, got `check-not-recorded`, and re-ran
 the suite the build had just paid for.
 
 When the fingerprint differs the prior checks describe code that is no longer
-here, so the receipt is **replaced outright**. That fence is what makes merging
+here, so the receipt is **replaced outright**. The same goes for a base or a
+dependency that moved: recording the new value beside the old checks would hide
+the move from `verify`. That fence is what makes merging
 safe, and it is the half to preserve in any future change.
 
 The merged receipt keeps the **oldest** `written_at` and names every writer

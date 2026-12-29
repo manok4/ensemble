@@ -77,9 +77,9 @@
 # WRITES ACCUMULATE ON AN UNCHANGED TREE.  Layers prove different things about
 # the same tree: /en-build the full suite, /en-review lint and targeted tests,
 # /en-ship its own set. A write MERGES into an existing receipt when the
-# fingerprint and repo match, so the second writer cannot erase the first's
-# evidence. When the fingerprint differs the old checks describe a tree that no
-# longer exists, so the receipt is replaced outright rather than merged.
+# fingerprint, repo, base and dependencies match, so the second writer cannot
+# erase the first's evidence. When one differs the old checks describe something
+# that is gone, so the receipt is replaced outright rather than merged.
 #
 # The merged receipt keeps the OLDEST `written_at`, so the TTL expires it when
 # its oldest evidence expires. Refreshing the clock on a re-write would let an
@@ -311,7 +311,9 @@ if os.environ.get('CARRIED'):
     doc["carried"] = json.loads(os.environ['CARRIED'])
 
 # Merge, but ONLY into a receipt describing this exact tree in this exact repo.
-# Anything else and the prior checks are about code that is no longer here.
+# Anything else and the prior checks are about code that is no longer here. The
+# same goes for a base or a dependency that has moved since: taking the new value
+# beside the old checks would hide the move from `verify`.
 try:
     with open(sys.argv[1]) as fh:
         prior = json.load(fh)
@@ -320,7 +322,9 @@ except (OSError, ValueError):
 if (isinstance(prior, dict)
         and prior.get('schema') == 1
         and prior.get('source_fingerprint') == doc['source_fingerprint']
-        and prior.get('repo_path') == doc['repo_path']):
+        and prior.get('repo_path') == doc['repo_path']
+        and (prior.get('base_ref') != doc['base_ref'] or prior.get('base_sha') == doc['base_sha'])
+        and all((prior.get('dependency_hashes') or {}).get(d, h) == h for d, h in deps.items())):
     merged = dict(prior.get('checks') or {})
     merged.update(doc['checks'])
     doc['checks'] = merged
