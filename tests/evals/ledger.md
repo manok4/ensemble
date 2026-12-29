@@ -299,3 +299,25 @@ The operator used Claude Code 2.1.346, `claude-sonnet-5-5`, high effort, the bun
 The opt-in `tests/evals/browser-impact` exercise saw 8 in headless Chrome before the server change. The plan and Fix records each refused verification without evidence. After a new attempt Chrome rendered 13 on both page loads for each route. The existing QA page generator produced the local reports. The isolated startup log change passed with an empty requirement set.
 
 This exercises the real server, browser, Git state and local proof checks. It supplies the impact decisions itself. It does not measure agent routing, autonomous recovery or workflow latency.
+
+## EN56 one verification per branch, 2026-12-28
+
+`build-verifies-once` ran `/en-build`, a manual `/en-qa` and `/en-ship --preflight` on a small HTTP API whose start script and full suite each log a line. Claude Code 2.1.358, one session per row.
+
+| Skills | App starts | Full suites | Result | Seconds |
+|---|---:|---:|---|---:|
+| as built | 1 | 1 | pass | 280 |
+| control 1, the `already verified` stop removed | 1 | 1 | the starts did not change | 303 |
+| control 2, as control 1, and each manual run told to test the branch afresh | 2 | 1 | fail, as it should | 260 |
+| as shipped, after the fixes below | 1 | 1 | pass | 286 |
+
+Control 1 shows that two rules prevent the repeat. Without the stop, `begin` still reopens nothing that already passed, so the plan's control could not fail and control 2 replaced it. Across the runs a verification took 40 to 45 seconds, with the first answer from the app after 25 to 29.
+
+An earlier run was stopped and is not counted: the app had one test file, so the unit gate's selection was the whole suite. It now has three.
+
+The live runs found three defects that the offline tests had passed:
+- Ship's secret scan asked about the tree hash in the `verify-verdict:` trailer. The field is now `tree_hash`, which the scan knows as a digest.
+- That rename first missed the build's audit, which then failed every record. The offline replay now runs the real audit and the real scan on the real trailer.
+- A manual `/en-qa` on a change with no page left the non-browser checks unrun.
+
+One small app and one run per row show that the rule holds and can fail. They do not measure the saving on a real repo.

@@ -44,7 +44,7 @@ being paid for from the first unit onwards. The rules did not change when they m
 ```
 review-verdict: {"verdict":"approve","reviewer":"cross-agent","mode":"headless","units_covered":["U1","U2","U3"],"findings_count":1}
 simplify-verdict: {"outcome":"completed","reason":"","findings_count":2,"units_covered":["U1","U2","U3"]}
-verify-verdict: {"verdict":"verified","depth":"browser","reason":"started from the plan and the diff","checks":3,"carried":1,"runs":2,"tree":"<tree>"}
+verify-verdict: {"verdict":"verified","depth":"browser","reason":"started from the plan and the diff","checks":3,"carried":1,"runs":2,"tree_hash":"<tree>"}
 ```
 
 `ensemble-verify-peer-evidence --branch-coverage <range> --require-simplify --require-verify` derives `simplify_pass`, `branch_review_pass` and `verify_pass` from these. It fails when either of the first two is `missing`/`failed`, and when `verify_pass` is anything but `verified`, `not-applicable` or `overridden`. App code that differs from the verified tree, in that commit or a later one, reads as `stale`. Trailers rather than sidecar files because `git interpret-trailers --parse` and `git log --grep` are stable and scriptable.

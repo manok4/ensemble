@@ -400,7 +400,7 @@ test_verdict_order() {
   repo order
   put src/app.py two; commit
   assert_eq '["missing",0,0]' "$(check verdict | jq -c '[.verdict,.checks,.runs]')" "no record"
-  assert_eq "$(git write-tree)" "$(check verdict | jq -r .tree)" "with the current tree"
+  assert_eq "$(git write-tree)" "$(check verdict | jq -r .tree_hash)" "with the current tree"
   refuses "verify with no record" "missing" check verify
   record "$THREE" >/dev/null; check begin >/dev/null; run_dir
   edit_ledger '.flows[0] |= (.outcome="Skip" | .reason="no browser") | .flows[1] |= (.outcome="Fail" | .reason="500")'

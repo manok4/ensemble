@@ -9,6 +9,7 @@ Usage:
   grade judge <expect.json> <output.txt>          LLM judge for expectations no fact settles;
                                                   every verdict must quote the output
   grade plan <expect.json> <scratch-repo>         lints the plan the run wrote and checks its units
+  grade lines <expect.json> <scratch-repo>        counts the lines of each log the run left
   grade snapshot <scratch-repo>                   fingerprints the checkout and sibling bare origin
   grade catch-up <expect.json> <output.txt> <scratch-repo> <before.json>
                                                   checks the leading answer and unchanged state
@@ -21,7 +22,7 @@ defects the case planted, with no model in the loop. Results print as JSON.
 
 Case contract, version 1 (expect.json):
   version         1
-  kind            review | fix | plan | ship | catch-up
+  kind            review | fix | plan | ship | catch-up | lines
   answer          catch-up only, one of Continue, Revise, Drop, Unknown. A judge is required.
   base_from       optional; another case whose base/ this one reuses (not with base/)
   invocation      the slash command run in the scratch repo
@@ -41,6 +42,8 @@ Case contract, version 1 (expect.json):
   plan_checks     plan only; [{unit_matching, must_contain, risk, last, before, scope}]
                   scope "plan" checks must_contain against the whole plan file, for
                   policy a plan may settle in Technical design rather than a unit
+  lines           lines only; {path: count}, the exact number of lines each log in the
+                  scratch repo must hold. A log the run never made holds zero
   config          ship only; lines written to the scratch repo's .ensemble/config.local.yaml
   branch          ship only; "feature" (change/ committed on a new branch) or "main"
                   (change/ committed on main, ahead of origin)
@@ -69,7 +72,7 @@ import sys
 import tempfile
 
 SEVERITY = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
-KINDS = ("review", "fix", "plan", "ship", "catch-up")
+KINDS = ("review", "fix", "plan", "ship", "catch-up", "lines")
 LINE_SLACK = 3
 
 
@@ -133,6 +136,12 @@ def validate(case_dir):
              "test_command, trailers and stops apply only to kind fix")
     if kind != "plan":
         need("plan_checks" not in exp, "plan_checks applies only to kind plan")
+    if kind == "lines":
+        need(isinstance(exp.get("lines"), dict) and exp["lines"]
+             and all(type(n) is int and n >= 0 for n in exp["lines"].values()),
+             "lines must map each log to a count for kind lines")
+    else:
+        need("lines" not in exp, "lines applies only to kind lines")
     if kind == "ship":
         need(exp.get("branch") in ("feature", "main"), "branch must be feature or main for kind ship")
         need(isinstance(exp.get("config", []), list) and all(isinstance(c, str) for c in exp.get("config", [])),
@@ -501,6 +510,17 @@ def grade_plan(expect_path, repo):
     sys.exit(0 if not reasons else 1)
 
 
+def grade_lines(expect_path, repo):
+    found, reasons = {}, []
+    for name, want in load_json(expect_path)["lines"].items():
+        log = Path(repo, name)
+        found[name] = len(log.read_text().splitlines()) if log.is_file() else 0
+        if found[name] != want:
+            reasons.append("%s holds %d lines, want %d" % (name, found[name], want))
+    print(json.dumps({"kind": "lines", "lines": found, "reasons": reasons, "pass": not reasons}))
+    sys.exit(0 if not reasons else 1)
+
+
 # --- judge ---------------------------------------------------------------------
 JUDGE_PROMPT = """You grade one expectation against the transcript of an AI coding session.
 
@@ -697,6 +717,8 @@ def main():
         grade_judge(args[1], args[2])
     elif cmd == "plan" and len(args) == 3:
         grade_plan(args[1], args[2])
+    elif cmd == "lines" and len(args) == 3:
+        grade_lines(args[1], args[2])
     elif cmd == "ship" and len(args) == 4:
         grade_ship(args[1], args[2], args[3])
     elif cmd == "snapshot" and len(args) == 2:
@@ -705,7 +727,7 @@ def main():
         grade_catch_up(*args[1:])
     else:
         fail("usage: grade validate <case-dir> | grade review|judge <expect.json> <output.txt>"
-             " | grade fix|plan <expect.json> <scratch-repo>"
+             " | grade fix|plan|lines <expect.json> <scratch-repo>"
              " | grade ship <expect.json> <transcript.jsonl> <scratch-repo>"
              " | grade snapshot <scratch-repo> | grade catch-up <expect.json> <output.txt> <scratch-repo> <before.json>", 2)
 

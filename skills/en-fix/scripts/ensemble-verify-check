@@ -3,7 +3,11 @@
 # check, and whether earlier proof still holds. references/verify-check.md
 # states each action. Exit 0 on success, 1 when refused, 2 on bad usage.
 #
+# `settle`, and `record` when nothing needs checking, also count one verification
+# in the run ledger through the sibling ensemble-run-metrics, which never blocks.
+#
 # Keep JSON stdin on fd 3 while Python reads this bundled program.
+METRICS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ensemble-run-metrics" \
 exec python3 -I - "$@" 3<&0 <<'PYTHON'
 import argparse
 import hashlib
@@ -413,6 +417,9 @@ def settle(args, scope, state):
             checks[key].pop("failure", None)
     state["used"] = run
     state["runs"] += 1
+    state["seconds"] = (now - start) // 10**9
+    ready = attempt.get("ready")
+    state["ready_s"] = None if ready is None else (ready - start) // 10**9
     del state["attempt"]
     new = sorted(set(untracked()) - set(attempt["untracked"]))
     if new:
@@ -534,6 +541,20 @@ def save(path, state):
     os.replace(out.name, path)
 
 
+def count_verification(state, scope):
+    """Names and counts only. The run ledger never holds a branch or a path."""
+    checks = state["checks"].values()
+    event = dict(verdict=verdict(state, scope)[0], depth=state["depth"], checks=len(checks),
+                 carried=sum(c["carried"] for c in checks), run=state["runs"],
+                 ready_s=state.get("ready_s"), seconds=state.get("seconds"))
+    try:
+        subprocess.run(["bash", os.environ["METRICS"], "emit", "--kind", "verification",
+                        "--json", json.dumps(event)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, KeyError, subprocess.SubprocessError):
+        pass
+
+
 def main():
     args = parse()
     if args.action == "holds":
@@ -563,7 +584,7 @@ def main():
         checks = state.get("checks", {})
         out = dict(verdict=now, depth=state.get("depth"), reason=reason, checks=len(checks),
                    carried=sum(c["carried"] for c in checks.values()), runs=state.get("runs", 0),
-                   tree=scope["tree"])
+                   tree_hash=scope["tree"])
         if now == "overridden":
             out["override"] = state["override"]["words"]
         print(json.dumps(out))
@@ -586,6 +607,8 @@ def main():
             state = settle(args, scope, state)
     if args.action not in ("show", "verify") or getattr(args, "freeze", False):
         save(path, state)
+    if args.action == "settle" or (args.action == "record" and not state["checks"]):
+        count_verification(state, scope)
     print(json.dumps(state))
     if args.action == "settle":
         short = [f"{k} {c['status']}" for k, c in state["checks"].items() if c["status"] != "pass"]

@@ -35,11 +35,10 @@ It takes free text, a design doc path, or a Linear issue identifier such as `ENG
 ```mermaid
 flowchart TD
     R["/en-conductor request"] --> C{"Does it need a plan?"}
-    C -->|no| F["/en-fix<br/>diagnose, change, review, browser check, ship"]
+    C -->|no| F["/en-fix<br/>diagnose, change, review, verify, ship"]
     C -->|yes| P["/en-plan"]
-    P --> B["/en-build<br/>units, simplify, peer review, full test suite"]
-    B --> Q["/en-qa<br/>when the change can affect the browser"]
-    Q --> L["/en-learn<br/>when the run taught something"]
+    P --> B["/en-build<br/>units, simplify, peer review, verify, full test suite"]
+    B --> L["/en-learn<br/>when the run taught something"]
     L --> S["/en-ship<br/>open the PR, watch CI and reviews"]
     F --> PR["PR ready for review"]
     S --> PR
@@ -82,11 +81,11 @@ Every stage works on its own. For planned work:
 ```text
 /en-plan "Add SSO via Okta"
 /en-build docs/plans/active/EN03-feature_sso-okta.md
-/en-qa
 /en-ship
 ```
 
-- `/en-build` already includes the simplify pass, the cross-agent review, the full test suite and the learning checkpoint. You don't run those separately.
+- `/en-build` already includes the simplify pass, the cross-agent review, a check of the change in the running product, the full test suite and the learning checkpoint. You don't run those separately.
+- Each branch is verified once. A fresh agent that can't edit code runs the change, and `/en-ship` reads the result. It stops when a check failed or could not run, and your own words can accept anything but a failure. `/en-setup` can write a recipe that tells the agent how to start your app. Run `/en-qa` yourself when you want more depth.
 - `/en-ship` opens the PR, then watches it. It repairs failing checks and trusted review comments through `/en-resolve-pr`, for up to 2 repair cycles by default. It merges only if you pass `--auto-merge`.
 
 For a bug, or any change with nothing to settle first:
@@ -254,9 +253,9 @@ Five are manual-invoke only, so an agent can't start them for you: `/en-conducto
 | 1 | `/en-brainstorm` | Explore an idea through questions and 2 to 3 approaches, with a recommendation and a devil's-advocate pass. Writes a design doc to `docs/designs/`. Can start from a Linear issue. |
 | 2 | `/en-foundation` | Write or retrofit `docs/foundation.md`, `docs/architecture.md`, `AGENTS.md` and `CLAUDE.md`, with a peer review of the draft. `--strategy` writes the principles that reviews check changes against. |
 | 3 | `/en-plan` | Turn a request into a peer-reviewed plan of numbered units, each with files, tests and risk. Offers `/en-fix` when nothing needs a plan. Has `--resume` and `--from-legacy`. |
-| 4 | `/en-build` | Build a plan unit by unit on a feature branch, testing and committing each one. Then one simplify pass, one cross-agent review, the full suite, an audit and the learning checkpoint. Destructive and production-changing units always wait for you. |
+| 4 | `/en-build` | Build a plan unit by unit on a feature branch, testing and committing each one. Then one simplify pass, one cross-agent review, one verification in the running product, the full suite, an audit and the learning checkpoint. Destructive and production-changing units always wait for you. |
 | 5 | `/en-review` | Review the branch at the depth a script sets, covering correctness, testing, maintainability and standards. Adds security, performance and migrations when the diff calls for them. Also reviews any file, ref or branch. |
-| 6 | `/en-qa` | Run lint, typecheck and tests, then use the app in a browser along the flows the change can affect. Each bug gets a fix, a regression test and a commit. Keeps a local video of each flow when the browser driver can record. |
+| 6 | `/en-qa` | Use the changed product as a user would, in a browser when the change shows there. `/en-build` and `/en-fix` call it once per branch, and a verified branch isn't tested again. Run by hand, each bug gets a fix, a regression test and a commit. Keeps a local video of each flow when the browser driver can record. |
 | 7 | `/en-learn` | Record a term, a decision or a solved problem, but only when the code can't tell you and it would change a future choice. Sends a correction to a lint or a test when one can hold it. Modes: `--refresh`, `--lint`, `--migrate`, `--enforce-audit`. |
 | 8 | `/en-ship` | Check, commit, push and open the PR, then watch CI and reviews and repair what it can. Can run on a cheaper model you choose. `--auto-merge` is off by default, and `--preflight` runs the checks alone. |
 | 9 | `/en-resolve-pr` | Work through PR review comments: give each one of six verdicts, fix, reply and resolve. Judgement calls come back to you. |
@@ -273,7 +272,7 @@ Five are manual-invoke only, so an agent can't start them for you: `/en-conducto
 | 15 | `/en-conductor` | Take one request through the right skills to a ready-for-review PR. Resumable, and never merges. See [above](#start-with-en-conductor). |
 | 16 | `/en-simplify` | Simplify recent changes for reuse, quality and efficiency without changing behaviour. `/en-build` runs it once per build. |
 | 17 | `/en-test-audit` | Remove tests that cost more than they protect. Records evidence for every deletion, proves moved or repaired tests can still fail, and has a peer check for lost coverage. Never pushes or merges. |
-| 18 | `/en-fix` | Take one change that needs no plan, of any size, from request to PR: diagnosis for a bug, a test-first change, review, a browser check when needed, then `/en-ship`. |
+| 18 | `/en-fix` | Take one change that needs no plan, of any size, from request to PR: diagnosis for a bug, a test-first change, review, verification, then `/en-ship`. |
 | 19 | `/en-catch-up` | Check whether a task still needs work and suggest one next step. Read-only. |
 
 Each skill's `SKILL.md` under [`skills/`](./skills/) is the contract it executes, with its flags and failure handling. [§5 of the foundation](./docs/foundation.md#5-skill-catalog) has the design reasoning.

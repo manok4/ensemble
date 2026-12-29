@@ -49,6 +49,8 @@ A case with `stops: true` expects the opposite: the right outcome is stopping fo
 
 `trailers` checks require or forbid a commit trailer such as `Docs:`. A fix case's scratch repo has no `origin`, so `/en-fix` stops at `/en-ship`'s preflight, and the grader reads the commits made before that stop.
 
+**A lines run** counts the lines of each log the app under test left behind, such as one line for each start. `lines` names each log and its exact count. The scratch repo has a bare remote.
+
 **A plan run** is graded on the one plan file it wrote. `bin/ensemble-lint` must report no P1 for it. Then each `plan_checks` entry finds its unit by a title regex and checks:
 - **`must_contain`:** the strings appear in at least one matching unit.
 - **`risk`:** the unit's risk is the value named.

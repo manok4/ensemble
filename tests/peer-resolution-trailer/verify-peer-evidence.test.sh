@@ -221,7 +221,7 @@ start() { git checkout -q -b "$1" vbase; mkdir -p src docs; echo "$1" > src/app.
 vv() { # <verdict> [tree] [extra JSON]
   local extra=${3:-}; [ -n "$extra" ] || extra='{}'
   jq -cn --arg v "$1" --arg t "${2:-$(git write-tree)}" --argjson x "$extra" \
-    '{verdict:$v,depth:"targeted",reason:"r",checks:{pass:1},carried:0,runs:1,tree:$t} + $x'
+    '{verdict:$v,depth:"targeted",reason:"r",checks:{pass:1},carried:0,runs:1,tree_hash:$t} + $x'
 }
 gatecommit() { git commit -q --allow-empty -m "chore(build): post-build" -m "$PAIR${1:+
 verify-verdict: $1}"; }

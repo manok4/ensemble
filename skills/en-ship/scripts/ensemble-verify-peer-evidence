@@ -64,7 +64,7 @@
 #
 #   verify-verdict: <single-line JSON>   (EN56)
 #       The output of `ensemble-verify-check verdict`, copied. Required: verdict,
-#       and tree, the index tree it was printed for. overridden also needs
+#       and tree_hash, the index tree it was printed for. overridden also needs
 #       override, the user's own words. Derived into verify_pass:
 #         verified | not-applicable | overridden   the gate holds
 #         blocked | failed | stale | missing       it does not; an invalid
@@ -159,7 +159,7 @@ derive_verify_pass() { # <trailer JSON> <gate commit> <end of the range>
       printf '%s\t%s\n' "$v" "$(printf '%s' "$vjson" | jq -r '.reason // "no reason recorded" | tostring | gsub("\\s+"; " ")')"; return ;;
     *) printf 'failed\tunknown verdict: %s\n' "${v:-none}"; return ;;
   esac
-  tree=$(printf '%s' "$vjson" | jq -r '.tree // empty | tostring')
+  tree=$(printf '%s' "$vjson" | jq -r '.tree_hash // empty | tostring')
   printf '%s' "$tree" | grep -qE '^[0-9a-f]{40,64}$' || { printf 'failed\tthe verdict names no tree\n'; return; }
   check="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/ensemble-verify-check"
   [ -x "$check" ] || { printf 'failed\tensemble-verify-check is not beside this script\n'; return; }

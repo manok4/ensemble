@@ -8,7 +8,8 @@
   --efficiency   skill duration and per-provider peer usage
   --workflow     root duration, child coverage and linked peer usage
   --review-value applied findings by source, severity, mode and tier
-  --verification receipt hits, misses, checks and selection coverage
+  --verification verdicts, depth and repeats per branch, then receipt hits,
+                 misses, checks and selection coverage
 
 The four baseline reports exclude tagged test runs. Unknown counters are
 excluded from distributions. Peer usage does not include host session tokens.
@@ -345,6 +346,9 @@ def report_verification(rows):
     reasons = Counter()
     selections = 0
     by_skill = defaultdict(Counter)
+    # A row from before the event existed has no field, so it adds no event.
+    verified = [event for r in rows for event in events(r, "verifications")]
+    repeats = sum(1 for event in verified if count(event.get("run")) and event["run"] > 1)
     for r in rows:
         receipts = events(r, "receipts")
         recorded = (r.get("counts") or {}).get("receipt", 0)
@@ -374,6 +378,12 @@ def report_verification(rows):
     return {"report": "verification", "runs": len(rows), "hits": hits, "misses": misses,
             "writes": writes, "unknown_receipts": unknown, "miss_reasons": reasons,
             "by_skill": by_skill, "selections": selections, "measured_selections": measured,
+            "verifications": len(verified), "repeats": repeats,
+            "repeat_share": round(repeats / len(verified), 2) if verified else None,
+            "verdicts": Counter(event.get("verdict") or "unknown" for event in verified),
+            "depths": Counter(event.get("depth") or "unknown" for event in verified),
+            "ready_s": distribution(event.get("ready_s") for event in verified),
+            "seconds": distribution(event.get("seconds") for event in verified),
             **{key: distribution(s for r in rows for s in events(r, key))
                for key in ("suite_seconds", "verify_seconds")}}
 
@@ -420,6 +430,15 @@ def render_baseline(doc):
                          + json.dumps(group["applied_by_source"], sort_keys=True))
         lines.append("Incomplete reviewer results: " + summary(doc["incomplete"]))
     else:
+        if doc["verifications"]:
+            lines.append("Verifications: {verifications}, {repeats} of them a repeat on the same branch "
+                         "({repeat_share:.0%}).".format(**doc))
+            lines.append("Verdicts: " + json.dumps(doc["verdicts"], sort_keys=True))
+            lines.append("Depths: " + json.dumps(doc["depths"], sort_keys=True))
+            lines.append("Seconds until the app answered " + summary(doc["ready_s"]))
+            lines.append("Seconds per verification " + summary(doc["seconds"]))
+        else:
+            lines.append("Verifications: none recorded.")
         lines.append("Receipt events: {hits} hits, {misses} misses, {writes} writes, "
                      "{unknown_receipts} unknown.".format(**doc))
         for skill, counts in sorted(doc["by_skill"].items()):
