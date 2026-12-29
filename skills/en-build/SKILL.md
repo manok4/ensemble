@@ -33,7 +33,7 @@ Execute a plan, unit by unit. **The host implements every unit**: the session ru
 
    **4a. Plan-hash baseline.** Record `peer_review_plan_hash` as the build's baseline for the checkpoint at 9f. Absent (legacy plan) → compute one with `$SKILL_DIR/scripts/ensemble-plan-hash <plan-path>`, record it, skip the boundary check this run, surface a notice. **Always that helper, never your own canonicalization**, or the baseline and the check will disagree and refuse a plan nobody edited.
 
-   **4b. Status flip.** If `status: open`, flip to `in_progress` (frontmatter-only edit; plan content is untouched). Already-`in_progress` (resume) leaves status unchanged. In `linear` mode, also move the parent to In Progress, first reconciling one already In Progress (`references/build-preflight.md`, *Linear state*).
+   **4b. Status flip.** If `status: open`, flip to `in_progress` (frontmatter-only edit; plan content is untouched). Already-`in_progress` (resume) stays, and may start at 10.3a (`references/build-preflight.md`). In `linear` mode, also move the parent to In Progress, first reconciling one already In Progress (`references/build-preflight.md`, *Linear state*).
 
    **4c. Start the run ledger.** `bash "$SKILL_DIR/scripts/ensemble-run-metrics" start --skill en-build --plan <plan_id>`, then record at the call points in `references/run-metrics.md`: unit start/end, each checkpoint, every full-suite run, and the review pass. Fire-and-forget: it never blocks a build (D106).
 5. **Set up branch.**

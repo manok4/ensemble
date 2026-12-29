@@ -41,6 +41,25 @@ Recovery prompt (when offering finalize-and-build):
 
 Declining the offer at the prompt is how you skip it; `--finalize-only` runs finalize and stops without building.
 
+## When only verification is open
+
+A build whose check could not run ends with its units committed, simplified, reviewed and
+tested. Running the same command again must not pay for those twice. So when
+`git log <merge-base>..HEAD` holds a `verify-verdict:` trailer and neither `--unit` nor `--from`
+was given, run step 10.6's audit command before the first unit. **Skip the unit loop and 10.1 to
+10.3, and start at 10.3a, only when all of these hold:**
+
+- every plan U-ID is in `covered_units`
+- `simplify_pass` is `completed` or `not_applicable`, and `branch_review_pass` is `completed` or `fallback_completed`
+- `verify_pass` is `blocked` or `missing`
+- the first of `review_verdict_commits`, which lists the newest first, is `HEAD`, and no tracked file is edited
+
+Otherwise build as usual. From there:
+
+1. Ask first, as step 4 of *Verify the work* in `references/post-build-protocol.md` says. Verify again only when the user cleared the cause. That runs the open checks alone.
+2. At 10.4, `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" verify --requires lint,typecheck,full_suite --project-checks` at exit 0 means they already passed on this tree. Run them on any other exit.
+3. At 10.5, commit again, empty when nothing changed. Copy `review-verdict:` and `simplify-verdict:` from the earlier commit and add the new `verify-verdict:`. The audit reads all three from one commit.
+
 ## Resolving the argument: path or Linear identifier
 
 **Resolve the configuration fail-closed, with these exact invocations.** The reader is

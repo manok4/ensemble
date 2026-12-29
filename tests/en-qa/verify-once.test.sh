@@ -67,7 +67,8 @@ verifier() {
   check qa ready >/dev/null
   check qa show | jq --arg id "$id" --arg seen "$seen" '{run_id: $id, flows: [.checks | to_entries[]
     | select(.value.status == "open") | {id: .key, expected: .value.expected, outcome: "Pass",
-      observed: $seen, command: "sh start.sh"} + (if $seen == "13" then {expected_value: "13"} else {outcome: "Fail", reason: "wrong total"} end)]}' >"$RUN/flows.json"
+      observed: $seen, command: "sh start.sh"} + (if $seen == "13" then {expected_value: "13"} else {outcome: "Fail", reason: "wrong total"} end)
+      + (if .key == env.BLOCK then {outcome: "Skip", reason: "no login"} else {} end)]}' >"$RUN/flows.json"
   run qa ensemble-qa-evidence page --run-dir "$RUN" >/dev/null
 }
 # /en-qa --verify, which Build and a repair both call.
@@ -84,22 +85,47 @@ en_qa_verify() {
 en_build() {
   local args
   check build record <<<'{"reason":"the plan","required":{"C1":"total prints 13","C2":"Break: a second read still prints 13"}}' >/dev/null
-  en_qa_verify || return 1
+  # With no one to ask, a blocked check still gets its suite and its commit.
+  en_qa_verify || [ "$(check build verdict | jq -r .verdict)" = blocked ] || return 1
   sh suite.sh
   args=$(args_of build references/post-build-protocol.md ensemble-verification-receipt 'write --check full_suite=passed') || return 1
   # Lint and typecheck did not run here, so they are left out as the text says.
   args=$(sed -E 's/ --check (lint|typecheck)=passed//g; s/<default-branch>/main/' <<<"$args")
   # shellcheck disable=SC2086
   run build ensemble-verification-receipt $args >/dev/null
+  gate
+}
+# Step 10.5's commit and step 10.6's audit.
+gate() {
   git commit -q --allow-empty -m 'chore: record the build' -m "$(cat <<EOF
 review-verdict: {"verdict":"approve","reviewer":"cross-agent","mode":"headless","units_covered":["U1"],"findings_count":0}
 simplify-verdict: {"outcome":"not_applicable","reason":"trivial","findings_count":0,"units_covered":["U1"]}
 verify-verdict: $(check build verdict)
 EOF
 )"
+  audit
+}
+audit() {
+  local args
   args=$(args_of build SKILL.md ensemble-verify-peer-evidence '--branch-coverage') || return 1
   # shellcheck disable=SC2086
   run build ensemble-verify-peer-evidence ${args/<merge-base>/origin/main} >"$TMP/audit"
+}
+# The same command again: build-preflight.md's *When only verification is open*.
+only_verify_open() {
+  audit
+  jq -e --arg head "$(git rev-parse HEAD)" '(.covered_units | index("U1")) and .branch_review_pass == "completed"
+    and (.simplify_pass | IN("completed", "not_applicable")) and (.verify_pass | IN("blocked", "missing"))
+    and .review_verdict_commits[0] == $head' "$TMP/audit" >/dev/null && git diff --quiet HEAD
+}
+resume_build() {
+  local args
+  only_verify_open || return 1
+  "$@" || return 1
+  args=$(args_of build references/build-preflight.md ensemble-verification-receipt 'verify --requires lint,typecheck,full_suite') || return 1
+  # shellcheck disable=SC2086
+  run build ensemble-verification-receipt $args >/dev/null || sh suite.sh
+  gate
 }
 # A person runs plain /en-qa on the same branch.
 manual_qa() {
@@ -173,6 +199,43 @@ assert_eq verified "$(check qa verdict | jq -r .verdict)" "though its verdict st
 en_qa_verify && en_ship
 assert_exit_code 0 "$?" "verify mode runs it again and it ships"
 assert_eq "2 0" "$(lines starts) $(check qa verdict | jq .carried)" "with every check run and none carried"
+
+# A check nobody could run, then the same build command once someone can answer.
+accept() { check build override --words 'fine, I tried it' "$@" >/dev/null; }
+repo accepted
+BLOCK=C2 en_build; assert_exit_code 1 "$?" "a blocked check fails the build's audit"
+assert_eq blocked "$(jq -r .verify_pass "$TMP/audit")" "and the audit says why"
+resume_build accept; assert_exit_code 0 "$?" "the user's words finish that build"
+assert_eq "overridden 1 1" "$(jq -r .verify_pass "$TMP/audit") $(lines starts) $(lines suites)" "with no second start and no second suite"
+en_ship; assert_exit_code 0 "$?" "and it ships"
+
+repo cleared
+BLOCK=C2 en_build
+first=$(check qa show | jq -r .checks.C1.run)
+resume_build en_qa_verify; assert_exit_code 0 "$?" "a cleared cause finishes that build"
+assert_eq "verified 2 1 $first" "$(jq -r .verify_pass "$TMP/audit") $(lines starts) $(lines suites) $(check qa show | jq -r .checks.C1.run)" \
+  "only the open check runs again, and the suite does not"
+
+repo twice
+BLOCK=C2 en_build
+resume_build true; assert_exit_code 1 "$?" "a cause that was not cleared leaves the build open"
+resume_build accept; assert_exit_code 0 "$?" "and it resumes again, now with two verdict commits on the branch"
+assert_eq "1 1" "$(lines starts) $(lines suites)" "still with one start and one suite"
+
+repo unsettled
+BLOCK=C2 en_build
+check build record <<<'{"reason":"a new check","required":{"C3":"total stays 13 after a restart"}}' >/dev/null && gate
+assert_eq missing "$(jq -r .verify_pass "$TMP/audit")" "a check with no result reads as missing"
+resume_build accept --unverified; assert_exit_code 0 "$?" "and the user's words finish that build too"
+
+repo edited
+BLOCK=C2 en_build
+echo x >>app/total
+only_verify_open; assert_exit_code 1 "$?" "an unstaged edit is built and reviewed as usual"
+git checkout -q app/total
+only_verify_open; assert_exit_code 0 "$?" "control: without the edit it resumes"
+echo x >app/other && commit 'more work'
+only_verify_open; assert_exit_code 1 "$?" "so is work added after that commit"
 
 # Nobody recorded what the fix reaches, as when Ship stopped and the user fixed it.
 repo unrecorded

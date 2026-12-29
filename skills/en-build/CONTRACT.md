@@ -41,7 +41,7 @@ A build summary. Callers branch on:
 | audit verdict | `ok` · `failed` |
 | `gate_required: U<N>` | no question tool reached the user at a safety gate; the unit did not run, and earlier units stay committed |
 | `needs-decision: U<N>: <question>` | no question tool reached the user at another stop-and-ask; earlier units stay committed |
-| `needs-decision: verify: <reason>` | a check could not run and nobody could answer; the work is committed without its verdict trailers, so the audit cannot pass |
+| `needs-decision: verify: <reason>` | a check could not run and nobody could answer; the work is committed with `verify_pass` still `blocked` or `missing`, so the audit fails. The same command, run again where the user can answer, starts at that check and repeats no simplify, review or passing suite |
 
 **Branch on these exact spellings**, never the bare word `skipped`. A `missing`
 or `failed` on any gate, and a `blocked` or `stale` `verify_pass`, makes the audit `failed` even when every unit is

@@ -29,11 +29,12 @@ for clause in 'After two rounds with a check still failing, stop as a failed bui
               'Over roughly 30 lines' \
               'never accept a `failed` check' \
               'Never write those words for them' \
-              'commit without the verdict trailers so that the audit cannot pass, and end with `needs-decision: verify: <reason>`' \
+              'commit at 10.5 with the verdict as it stands, so that the audit cannot pass, and end with `needs-decision: verify: <reason>`' \
               'commit it on its own, by path, ahead of the commit that carries the trailers' \
               '**When 10.4 fails and its fix changes app code**'; do
   assert_contains "$PB" "$clause" "protocol: ${clause:0:60}"
 done
+assert_contains "$(cat "$B/references/build-preflight.md")" 'the first of `review_verdict_commits`, which lists the newest first, is `HEAD`' "a resume compares HEAD with the newest verdict commit"
 next=$(grep -F 'Suggest next' "$B/SKILL.md")
 assert_contains "$next" '`/en-ship`' "the next step is Ship"
 assert_not_contains "$next" '/en-qa' "no second QA run is suggested"
