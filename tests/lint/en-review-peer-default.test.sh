@@ -18,6 +18,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$REPO_ROOT/tests/lib/assert.sh"
+. "$REPO_ROOT/tests/lib/stub-host-clis.sh"
 # Repointed from en-build: D52 left it dispatching no peer and delegating
 # simplification to /en-simplify, so it carries none of this machinery. The
 # path now names the skill that owns it.
@@ -311,7 +312,7 @@ if command -v jq >/dev/null 2>&1; then
   cat > "$ST/h/.ensemble/config.json" <<'J'
 {"skip_peer_below_lines":1234,"my_custom_key":"keepme","review_peer_effort_override":"high","agent_model_claude_evidence":"opus"}
 J
-  ( cd "$REPO_ROOT" && HOME="$ST/h" ./setup --host claude >"$ST/setup.out" 2>&1 ) || true
+  ( stub_host_clis "$ST/clis" && cd "$REPO_ROOT" && HOME="$ST/h" ./setup --host claude >"$ST/setup.out" 2>&1 ) || true
   assert_eq "1234"   "$(jq -r .skip_peer_below_lines "$ST/h/.ensemble/config.json")" "merge preserves a user-modified value"
   assert_eq "keepme" "$(jq -r .my_custom_key "$ST/h/.ensemble/config.json")"        "merge preserves an unknown user key"
   # EN16 U1: an operator's legacy spelling survives the merge as an unknown

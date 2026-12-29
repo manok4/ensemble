@@ -50,9 +50,11 @@ Then run a script by its full path, `"$ROOT/skills/<skill>/scripts/<name>"`, fro
   With no close case, start a scratch repo and drive the skill from this checkout:
   `claude --plugin-dir "$ROOT" -p "/ensemble:<skill> <request>"`.
 - **`setup`, an agent file or a hook**: install into a scratch home and read the result.
+  Keep `--quiet`: without it `setup` calls each host CLI, and a signed-out `agy` opens a
+  browser sign-in.
 
       mkdir -p "$W/home/.claude" "$W/home/.codex"
-      HOME="$W/home" "$ROOT/setup" --host claude --copy
+      HOME="$W/home" "$ROOT/setup" --host claude --copy --quiet
 
 - **The guardrail**: pipe a tool call in, and read the decision.
 
