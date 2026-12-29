@@ -19,7 +19,7 @@ Project-level Ensemble bootstrap and diagnostics. Distinct from the global `./se
 ## Process
 
 1. **Confirm this is a git repository** and resolve the repo root. Nothing here needs host detection: this skill writes the same `AGENTS.md` and `CLAUDE.md` on either host, offers the same guardrail, and invokes no peer — it set `HOST` and `PEER_AVAILABLE` for years and read neither.
-2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit with a note — this skill should never be peer-invoked. It only reads that variable; it never sets it and never invokes a peer, so it carries none of the protocol for doing so.
+2. **Recursion guard.** If `ENSEMBLE_PEER_REVIEW=true`, exit with a note — this skill should never be peer-invoked.
 3. **Detect state** per `references/setup-state-detection.md`:
    - State 1 — Greenfield (empty repo or initial-commit, no `docs/foundation.md`).
    - State 2 — Existing project, no Ensemble (source code present, foundation or learnings missing). Identify sub-variant 2a/2b/2c/2d by which of `AGENTS.md`/`CLAUDE.md` exist.
@@ -68,6 +68,7 @@ Run all of these in order. Each step is idempotent — running `/en-setup` twice
    | Claude Code Review action (step 11) | workflow absent | `y` |
    | `REVIEW.md`, with its project type (step 13) | absent | `y` |
    | `ensemble-lint.yml` PR check (step 15) | absent, `lint_ci.enabled` not `false` | `y` |
+   | Verification recipe, `.claude/skills/verify/` (step 13a) | absent | `y` |
    | How this project maps a change to its tests (step 5) | no `## Test impact` block AND tests do not sit beside sources | the change-scoped form of the detected test runner |
 
    **The test-impact item is the one nobody thinks to ask for, so ask.** Without it `ensemble-test-select` returns `empty` for every change, which is `/en-build`'s unit gate exiting 3 and `/en-ship` reporting an empty selection, silently, forever. Recommend from what step 5 already detected: `jest --findRelatedTests`, `pytest --picked`, `nx affected`, `go test ./...` on the changed packages. Where tests genuinely sit beside sources the built-in heuristic is right and the answer is to skip.
@@ -156,6 +157,7 @@ Run all of these in order. Each step is idempotent — running `/en-setup` twice
     On `n` → record in the report; skip.
 
     Idempotent — if `REVIEW.md` already exists, note its presence and skip.
+13a. **Verification recipe offer.** It tells `/en-qa --verify` how to run this repo's product. On `y` → follow `references/verify-recipe.md`: draft, run it once, then try it on a planted bug. On `n` → record in the report; skip. An existing recipe is never rewritten.
 14. **Verification-receipt notice (informational).** Print the notice in `references/setup-optional-installs.md` and write nothing. **This step never creates or edits a hook.** A hook is where a project encodes its own policy; rewriting one on a user's behalf is help nobody asked for, and `/en-ship` never bypasses hooks either.
 
 15. **Final verification phase (mandatory, idempotent).** After all install steps complete, **walk every required artifact and confirm it's present**. It catches steps dropped under context pressure.
@@ -187,6 +189,7 @@ In addition to file-shape and lint checks, the diagnostic includes:
 
 - **Required-artifact verification** - same table as State 2 step 15. Each missing one is 🔴; offer its install step as a repair (missing `./bin/ensemble-lint` → "Re-run the bin-install from State 2 step 3? (y/n)"). This catches projects retrofitted before a step existed.
 - **Test-impact declaration** — 🟡 when `AGENTS.md` has no `## Test impact` and the project's tests do not sit beside their sources, because `ensemble-test-select` then returns `empty` for every change and nothing says so. Offer the State 2 step 1a item as the repair.
+- **Verification recipe**: 🟢 with the flag and all six headings, 🟡 naming what is missing. None is a plain line, never a defect. Repair: step 13a.
 - **Strategy section**: 🟢 when `docs/foundation.md` has a marked Strategy section (the sibling `scripts/ensemble-strategy-section` reads it); 🟡 when it has none or two, pointing at `/en-foundation --strategy`. No repair: only the author writes it.
 - **Sweep schedule** — read `sweep.enabled` / `sweep.schedule` from `.ensemble/config.local.yaml`: 🟢 recorded, 🟡 absent (print the step 8 machine-side commands). A leftover `.github/workflows/en-sweep.yml` is 🟡 *retired; delete it*. Whether that machine's launchd job is loaded is its own `install-sweep-schedule status`.
 - **Guardrail status** — run the resolved `install-guardrail` with `status` (see the guardrail check for how it resolves; 🟡 and skip when `/en-guardrail` is not installed). 🟢 if either scope is installed; 🟡 if neither (offer the same `p`/`g`/`s` prompt as in State 2 step 10).

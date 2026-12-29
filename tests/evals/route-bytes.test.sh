@@ -65,13 +65,13 @@ jq -e '.cases["fresh-plan"] | .by_skill["en-conductor"] > 0 and .by_skill["en-pl
 assert_exit_code 0 "$?" "nested skills contribute to the total"
 # A pointer graph cannot detect deletion of an entire nested stage.
 jq -e '.cases | map_values([.reads[] | select(.path | endswith("/SKILL.md")) | .skill[3:]] | join(" ")) == {
-  "fresh-plan":"conductor plan build simplify review",
+  "fresh-plan":"conductor plan build simplify review qa",
   "fresh-plan-ui":"conductor plan build simplify review qa",
-  "fix-success":"conductor fix debug review ship",
-  "clean-reroute":"conductor fix plan build simplify review",
+  "fix-success":"conductor fix debug review qa ship",
+  "clean-reroute":"conductor fix plan build simplify review qa",
   "edited-reroute":"conductor fix debug",
-  "resume":"conductor qa",
-  "resumed-fix":"conductor fix debug review",
+  "resume":"conductor ship",
+  "resumed-fix":"conductor fix debug review qa",
   "full-cross":"review", "report-only":"review", "quick-review":"review",
   "explicit-host":"review", "raised-full":"review", "peer-fallback":"review"
 }' "$T/report" >/dev/null

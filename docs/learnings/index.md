@@ -2,8 +2,8 @@
 type: learning-index
 generated: true
 generator: en-learn
-updated: 2026-12-20
-total_entries: 6
+updated: 2026-12-28
+total_entries: 7
 ---
 
 # Learnings — index
@@ -26,3 +26,4 @@ _(no entries yet)_
 - [A Codex child that mistypes its workdir looks like a sandbox limit](codex-child-mistyped-workdir-reads-as-a-sandbox-limit-2026-11-10.md) — read the rollout's paths before concluding a child cannot exec; keep long absolute paths out of child messages
 - [An agent CLI can accept a permission rule or tool name and silently ignore it](agent-cli-accepted-config-is-not-enforced-2026-12-09.md) — agy accepted search_web and invoke_subagent deny rules and grep_search agent tools without enforcing them, and read `{}` as deny; prove each rule with a live run with and without it
 - [A size change can hide a Git filter write](git-status-filter-control-2026-12-20.md). Testing whether a read-only Git command can execute a clean filter, use a same-size edit.
+- [A replay that writes its own inputs agrees with itself](replay-that-writes-its-own-inputs-agrees-with-itself-2026-12-28.md) — take each value from the script that produces it, and give every list two entries

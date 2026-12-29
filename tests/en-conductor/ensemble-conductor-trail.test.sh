@@ -8,7 +8,6 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$REPO_ROOT/tests/lib/assert.sh"
-. "$SCRIPT_DIR/qa-fixture.sh"
 TEST_NAME="conductor trail"
 
 T="$REPO_ROOT/skills/en-conductor/scripts/ensemble-conductor-trail"
@@ -57,11 +56,8 @@ AN="$SCRATCH/analytics"
   bash "$T" log stage plan ok 'plan.md' >/dev/null
   bash "$T" log decision build redispatch 'gate_required: U2' >/dev/null
   bash "$T" log stage build ok 'audited' >/dev/null
-  bash "$T" log stage qa failed 'cart' >/dev/null
-  bash "$T" log decision qa started "$(basename "$path" .tsv)"
-  qa_required
-  qa_check pass --page "$qa_page"
-  bash "$T" log stage qa ok "$qa_summary" >/dev/null
+  bash "$T" log stage learn failed 'uncommitted' >/dev/null
+  bash "$T" log stage learn ok 'one learning' >/dev/null
   close_run stopped ship 'do-not-store-this-reason'
 )
 ROLL=$(rollup "$AN" en-conductor)
@@ -70,7 +66,7 @@ assert_eq "plan"    "$(c .route)"        "a reroute to plan wins over the start 
 assert_eq "stopped" "$(c .state)"        "the final state is recorded"
 assert_eq "ship"    "$(c .stage)"        "the stage it ended at is recorded"
 assert_eq "ok"      "$(c .stages.plan)"  "each stage's result is recorded"
-assert_eq "ok"      "$(c .stages.qa)"    "a stage's last row wins"
+assert_eq "ok"      "$(c .stages.learn)" "a stage's last row wins"
 assert_eq "1"       "$(c .questions)"    "questions are counted"
 assert_eq "1"       "$(c .redispatches)" "fix redispatches are counted, a build redispatch is not"
 assert_eq "4"       "$(c .decisions)"    "real decisions exclude route and dispatch bookkeeping"
@@ -223,12 +219,12 @@ fb_parent=$(
   export ENSEMBLE_ANALYTICS_DIR="$SCRATCH/fallback"
   unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS
   open_run "$fb_repo"
-  bash "$M" start --skill en-qa >/dev/null 2>&1
-  bash "$T" log decision qa fallback 'agent returned nothing' >/dev/null
-  rerun=$(bash "$M" start --skill en-qa 2>/dev/null)
+  bash "$M" start --skill en-learn >/dev/null 2>&1
+  bash "$T" log decision learn fallback 'agent returned nothing' >/dev/null
+  rerun=$(bash "$M" start --skill en-learn 2>/dev/null)
   jq -r .parent_run_id "$rerun" | head -1
   bash "$M" finish "$rerun" >/dev/null 2>&1
-  close_run done qa 'ok'
+  close_run done learn 'ok'
 )
 ROLL=$(rollup "$SCRATCH/fallback" en-conductor)
 assert_eq "$(printf '%s' "$ROLL" | jq -r .run_id)" "$fb_parent" "a fallback rerun parents to the conductor, not the dead agent"
@@ -439,6 +435,7 @@ for flags in 'none --no-watch' 'remote_present local_only' '--auto-merge' 'unkno
 done
 begin plan 'remote_present --no-watch --no-ship --no-watch'
 decision '.options==["--no-ship","--no-watch"] and .requires==["plan_source_check"] and .plan_source==null' 'normalize restrictions'
+begin plan 'remote_present --no-watch'
 source_path='docs/plans/one $(touch injected) two.md'
 trail log stage plan skipped "$source_path"
 decision '.stage=="build" and .action=="check" and .requires==["build_audit"]' 'supplied plan bypasses Plan'
@@ -446,17 +443,15 @@ assert_eq "$source_path" "$(trail next --json | jq -r .plan_source)" 'plan path 
 [ ! -e injected ] && pass 'no shell execution' || fail 'executed plan path'
 trail log stage build ok 'audit and trailer'
 cp "$run" "$SCRATCH/snapshot"
-decision '.action=="check" and .stage=="qa" and .requires==["browser_qa"]' 'Plan and Build lead to QA'
+decision '.action=="check" and .stage=="learn" and .requires==["learn_signal"]' 'Plan and Build lead to Learn'
 decision ".run_id==\"$id\" and .route==\"plan\"" 'stable identity'
 cmp -s "$run" "$SCRATCH/snapshot" && pass 'two reads leave trail byte-identical' || fail 'read mutated trail'
-trail log stage qa failed 'cart'
+trail log stage learn failed 'uncommitted'
 decision '.action=="stop" and .requires==[]' 'failure ends this attempt'
-decision '.action=="check" and .stage=="qa"' 'explicit retry checks failed QA' --resume
+decision '.action=="check" and .stage=="learn"' 'explicit retry checks failed Learn' --resume
 trail resume >/dev/null
-trail log decision qa started "$id"
-qa_required
-qa_check pass --page "$qa_page"
-trail log stage qa ok "$qa_summary"
+trail log decision learn started "$id"
+trail log stage learn ok captured
 decision '.action!="stop"' 'later success clears the failure'
 for route in brainstorm foundation; do
   begin "$route" local_only
@@ -496,15 +491,15 @@ begin plan remote_present
 trail log stage plan skipped plan.md
 trail log decision build started "$id"
 trail log stage build ok audited
-refuse_order 'a second Build result' qa stage build ok again
-refuse_order 'a Build failure after it passed' qa stage build failed 'open decision'
-refuse_order 'a Build redispatch after it passed' qa decision build redispatch 'needs-decision: U1: which?'
-refuse_order 'a Build start after it passed' qa decision build started "$id"
-refuse_order 'a later stage out of turn' qa stage learn skipped quiet
-decision '.action=="check" and .stage=="qa"' 'the run still continues to QA after every refusal'
+refuse_order 'a second Build result' learn stage build ok again
+refuse_order 'a Build failure after it passed' learn stage build failed 'open decision'
+refuse_order 'a Build redispatch after it passed' learn decision build redispatch 'needs-decision: U1: which?'
+refuse_order 'a Build start after it passed' learn decision build started "$id"
+refuse_order 'a later stage out of turn' learn stage ship skipped quiet
+decision '.action=="check" and .stage=="learn"' 'the run still continues to Learn after every refusal'
 trail log decision build call 'wording: short, over long'
 trail log question build 'which?' 'one'
-decision '.action=="check" and .stage=="qa"' 'a call or question about a passed stage is still recorded'
+decision '.action=="check" and .stage=="learn"' 'a call or question about a passed stage is still recorded'
 # A trail that was already broken is not repaired, and its rows are not judged.
 printf 'ts\tstage\tbuild\tmain\t%s\tok\tagain\n' "$(git rev-parse HEAD)" >>"$run"
 decision '.action=="stop" and .reason=="invalid-order"' 'an out-of-order row in an older trail still stops' --resume
@@ -518,9 +513,7 @@ decision '.action=="stop"' 'never bypass Build audit'
 begin plan remote_present
 trail log stage plan ok plan.md
 trail log stage build ok verified
-qa_isolated
-trail log stage qa skipped 'needs_browser false'
-decision '.stage=="learn" and .requires==["learn_signal"]' 'learn follows QA'
+decision '.stage=="learn" and .requires==["learn_signal"]' 'learn follows Build'
 trail log stage learn skipped quiet
 trail log decision ship started "$id"
 decision '.action=="stop" and .reason=="interrupted"' 'interrupted Ship cannot run automatically'
@@ -535,8 +528,6 @@ before_ship() {
   begin plan "$1"
   trail log stage plan ok plan.md
   trail log stage build ok audited
-  qa_isolated
-  trail log stage qa skipped 'needs_browser false'
   trail log stage learn skipped quiet
 }
 before_ship none
@@ -565,7 +556,7 @@ git checkout -qb other
 decision '.action=="stop" and .reason=="changed-head"' 'changed branch at same commit'
 git checkout -q main
 commit_change drift
-decision '.action=="stop" and .reason=="changed-head"' 'new HEAD after QA and Learn'
+decision '.action=="stop" and .reason=="changed-head"' 'new HEAD after Build and Learn'
 cmp -s "$SCRATCH/pre-drift" "$run" && pass 'no row appended on drift' || fail 'drift changed trail'
 begin plan remote_present
 trail log stage plan ok 'plan.md'
@@ -573,12 +564,8 @@ git checkout -qb feature
 commit_change build
 decision '.stage=="build" and .action=="check"' 'descendant of Plan may continue Build' --resume
 trail log stage build ok verified
-trail log decision qa started "$id"
-qa_required
-qa_check pass --page "$qa_page"
-trail log stage qa ok "$qa_summary"
 commit_change unexpected
-decision '.action=="stop" and .reason=="changed-head"' 'even a descendant after QA stops'
+decision '.action=="stop" and .reason=="changed-head"' 'even a descendant after Build stops'
 begin plan remote_present
 trail log stage plan ok 'plan.md'
 git checkout -q main

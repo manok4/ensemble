@@ -30,6 +30,7 @@ while IFS='|' read -r producer field value quoted; do
 done <<'GATES'
 en-plan|status|open|status: open
 en-build|audit verdict|ok|verdict: ok
+en-build|`verify_pass`|`verified` · `not-applicable` · `overridden`|`verified`, `not-applicable` or `overridden`
 GATES
 
 # Every outcome line is both published by the callee and handled by the caller.
@@ -42,7 +43,7 @@ for line in 'en-fix: shipped <pr-url> <exit-state>' 'en-fix: ready <branch>' 'en
     && pass "/en-conductor handles: $line" || fail "/en-conductor must handle: $line"
 done
 
-for line in 'gate_required: U<N>' 'needs-decision: U<N>: <question>'; do
+for line in 'gate_required: U<N>' 'needs-decision: U<N>: <question>' 'needs-decision: verify: <reason>'; do
   grep -qF -- "$line" "$REPO_ROOT/skills/en-build/CONTRACT.md" \
     && pass "en-build's contract lists: $line" || fail "en-build's contract must list: $line"
   grep -qF -- "$line" "$SK" \
@@ -71,16 +72,7 @@ else
 fi
 
 QA="$REPO_ROOT/skills/en-qa"
-for doc in "$SK" "$QA/SKILL.md" "$QA/CONTRACT.md"; do
-  grep -qF -- '--after-build ID' "$doc" && pass "QA handoff in $doc" || fail "missing QA handoff in $doc"
-done
-for term in 'qa_receipt: ID' 'immediately preceding' 'never on resume'; do
-  grep -qiF "$term" "$SK" && pass "Conductor requires $term" || fail "missing $term"
-done
-for term in 'verify --qa-run' 'origin/HEAD' 'full_suite' 'test:NAME' 'Phase 1 only' 'regression' 'standalone'; do
-  grep -qiF "$term" "$QA/SKILL.md" && pass "QA requires $term" || fail "missing $term"
-done
-for pair in Plan:plan_source_check Build:build_audit QA:browser_qa Learn:learn_signal \
+for pair in Plan:plan_source_check Build:build_audit Learn:learn_signal \
             Ship:pr_reconcile Fix:pr_reconcile Brainstorm:stage_result Foundation:stage_result; do
   gate=$(awk -F'|' -v stage=" ${pair%:*} " '$2 == stage {print $4}' "$SK")
   assert_eq " \`${pair#*:}\` " "$gate" "required check for ${pair%:*}"
@@ -91,11 +83,8 @@ for term in "Before Ship recheck Build's audit and Git" 'Stop on missing proof' 
   assert_contains "$(cat "$SK")" "$term" "stage handoff requires $term"
 done
 assert_contains "$(cat "${SK%/*}/references/resume.md")" 'from the start row' 'restore the request without the full trail'
-for term in 'checks: pass; selected:' 'all selected flows pass' 'at least one flow' 'needs_browser false' 'even under `--no-ship`' 'log stage qa failed' 'never retry as a skip'; do
-  assert_contains "$(cat "$SK")" "$term" "required browser check includes $term"
-done
 assert_contains "$(cat "${SK%/*}/references/resume.md")" 'unverified-qa' 'manual reconciliation for old QA results'
 assert_contains "$(cat "$QA/CONTRACT.md")" 'flows.json' 'the QA contract describes its local proof'
 ui="$REPO_ROOT/tests/evals/behavioral/conductor-ui-runs-qa/expect.json"
-assert_contains "$(jq -r '.judge[].expectation' "$ui")" 'at least one passing browser flow' 'the UI case requires observed browser coverage'
+assert_contains "$(jq -r '.judge[].expectation' "$ui")" 'at least one passing browser check' 'the UI case requires observed browser coverage'
 report

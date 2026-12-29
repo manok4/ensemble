@@ -77,7 +77,7 @@ git log --oneline --decorate --max-count=20
 pgrep -fl 'gnhf|claude|codex' || true
 ```
 
-Then invoke `/en-review` over the branch diff and invoke `/en-qa`, as **independent** verification, comparing the result to the stop condition and the user's latest feedback. Decide: **Mergeable**, **Needs follow-up loop**, or **Do not merge**. If it needs follow-up, continue in Companion mode instead of presenting the run as complete. Hand off to `/en-ship` only when Mergeable and only with explicit authorization. Never auto-merge.
+Then invoke `/en-review` over the branch diff and `/en-qa --verify`, as **independent** verification (a branch already verified costs one script call), comparing the result to the stop condition and the user's latest feedback. Decide: **Mergeable**, **Needs follow-up loop**, or **Do not merge**. If it needs follow-up, continue in Companion mode instead of presenting the run as complete. Hand off to `/en-ship` only when Mergeable and only with explicit authorization. Never auto-merge.
 
 ## Per-iteration worker-prompt contract (fed to gnhf)
 
@@ -168,7 +168,7 @@ Forward only the caps `gnhf --help` advertises; if gnhf has no `--model` flag, p
 ## Lifecycle and hand-offs
 
 - **Objective source.** A free-form objective, a `docs/plans/tech-debt-tracker.md` item, or a plan (though a peer-reviewed plan is usually better served by `/en-build`).
-- **At loop end.** Run Morning Review, then the learning checkpoint via `/en-learn capture` on the branch, then hand off: `/en-review` → `/en-qa` → `/en-ship`.
+- **At loop end.** Run Morning Review, then the learning checkpoint via `/en-learn capture` on the branch, then hand off: `/en-review` → `/en-qa --verify` → `/en-ship`.
 - **Never auto-merge.** The loop's output is a reviewed feature branch plus the gnhf exit summary. Shipping stays an explicit `/en-ship` decision by the user.
 
 ## Safety

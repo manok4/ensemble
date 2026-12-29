@@ -9,7 +9,7 @@ Owned by `en-build`. Callers depend on this page, not on `SKILL.md`.
 | `/en-build <plan-path> --orchestrated` | `en-conductor`, on the plan route |
 | `/en-build <IDENT> --orchestrated` | `en-conductor`, on the plan route for a Linear issue, under `plan_store: linear` (D147) |
 | `--unit U<N>` · `--from U<N>` | selection; universal safety gates still fire per unit |
-| `--review cross\|peer\|none` · `--no-simplify` | post-build control; each outcome is recorded in the `review-verdict:` / `simplify-verdict:` trailers and the audit |
+| `--review cross\|peer\|none` · `--no-simplify` | post-build control; each outcome is recorded in the `review-verdict:` / `simplify-verdict:` trailers and the audit. No flag skips verification |
 | `--orchestrated` | a caller is driving: the learning checkpoint never asks, no `manual` review finding is left open, and with no question tool a stop returns instead of asking |
 | `--no-phasing` · `--dry-run` · `--finalize-only` · `--commit-wip` · `--re-baseline` | run control |
 
@@ -35,16 +35,16 @@ A build summary. Callers branch on:
 |---|---|
 | `simplify_pass` | `completed` · `not_applicable` · `failed` · `missing` |
 | `branch_review_pass` | `completed` · `fallback_completed` · `failed` · `missing` |
+| `verify_pass` | `verified` · `not-applicable` · `overridden` · `blocked` · `failed` · `stale` · `missing` (EN56). Only the first three hold |
 | `learning_checkpoint` | `captured (N learnings)` · `intentionally_skipped` · `up_to_date` · `ci_environment` |
-| Browser assessment | required B scenarios or the isolation reason, recorded for this plan, reviewed tree and base |
-| `qa_receipt: ID` | optional ledger run ID after a successful audit and verified Build proof, for immediate QA only |
 | `decided: U<N>: <question>: <choice>, over <alternative>` | one line for each `manual` review finding settled under `--orchestrated`, for the caller to report |
 | audit verdict | `ok` · `failed` |
 | `gate_required: U<N>` | no question tool reached the user at a safety gate; the unit did not run, and earlier units stay committed |
 | `needs-decision: U<N>: <question>` | no question tool reached the user at another stop-and-ask; earlier units stay committed |
+| `needs-decision: verify: <reason>` | a check could not run and nobody could answer; the work is committed with `verify_pass` still `blocked` or `missing`, so the audit fails. The same command, run again where the user can answer, starts at that check and repeats no simplify, review or passing suite |
 
 **Branch on these exact spellings**, never the bare word `skipped`. A `missing`
-or `failed` on either gate makes the audit `failed` even when every unit is
+or `failed` on any gate, and a `blocked` or `stale` `verify_pass`, makes the audit `failed` even when every unit is
 covered, and blocks the ship hand-off.
 
 ## Authority envelope
@@ -60,6 +60,10 @@ The branch-level model runs `en-simplify` and the Outside Voice review **once**
 over the branch diff, not per unit. No unit class is an exception: destructive
 and gated units are covered by the same branch-level review as every other unit
 (D52). What they keep is the user confirmation at step 9a, which is not review.
+
+Verification starts the product **once** per round, for the checks that are open
+(`/en-qa --verify`), and the full suite runs once, after it. A caller never
+needs to run `/en-qa` on what this returns.
 
 ## Recursion
 

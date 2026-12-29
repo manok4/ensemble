@@ -7,12 +7,13 @@
 # agent skipped the review and wrote "Peer review approved" as plain text.
 #
 # Usage:
-#   ensemble-verify-peer-evidence --branch-coverage <range> [--json] [--require-simplify]
+#   ensemble-verify-peer-evidence --branch-coverage <range> [--json] [--require-simplify] [--require-verify]
 #
 # Flags:
 #   --branch-coverage <range>   Scan a commit range (e.g. main..HEAD) for
 #                               review-verdict: trailers and emit the U-IDs they
-#                               cover, plus simplify_pass / branch_review_pass.
+#                               cover, plus simplify_pass / branch_review_pass /
+#                               verify_pass.
 #   --require-simplify          Fail unless the branch carries BOTH a valid
 #                               post-build simplify pass (simplify_pass in
 #                               {completed, not_applicable}) AND a completed
@@ -21,13 +22,15 @@
 #                               10.5, so a skipped /en-simplify or a missing
 #                               branch review fails the build. NOT passed by
 #                               en-ship's read-only coverage read.
+#   --require-verify            Fail unless verify_pass is verified, not-applicable
+#                               or overridden. Passed by /en-build step 10.6.
 #   --json                      Emit JSON: {"covered_units","review_verdict_commits",
 #                               "invalid_review_verdict_commits","simplify_pass",
-#                               "branch_review_pass"}. Without it, human-readable lines.
+#                               "branch_review_pass","verify_pass"}. Without it, human-readable lines.
 #
 # Exit codes:
-#   0  coverage enumerated (and, with --require-simplify, the gate holds)
-#   1  a malformed review-verdict was found, or --require-simplify failed
+#   0  coverage enumerated (and each --require-* gate given holds)
+#   1  a malformed review-verdict was found, or a --require-* gate failed
 #   2  invalid input (range does not resolve; a single commit ref, see below)
 #
 # Trailer schema (consumed by this helper):
@@ -59,9 +62,20 @@
 #       en-review-host-fallback) yields fallback_completed, valid ONLY because the
 #       reviewer field records WHY the cross-agent peer was not used.
 #
-#   The gate pairs on the LATEST commit carrying a valid review-verdict; the
-#   simplify-verdict must sit on that SAME commit. An unpaired simplify-verdict
-#   elsewhere does not satisfy it: the post-build checkpoint is one commit.
+#   verify-verdict: <single-line JSON>   (EN56)
+#       The output of `ensemble-verify-check verdict`, copied. Required: verdict,
+#       and tree_hash, the index tree it was printed for. overridden also needs
+#       override, the user's own words. Derived into verify_pass:
+#         verified | not-applicable | overridden   the gate holds
+#         blocked | failed | stale | missing       it does not; an invalid
+#                                                  trailer reads as failed
+#       A passing verdict becomes stale when app code differs between its tree
+#       and the commit that carries it, or between that commit and the end of the
+#       range. `ensemble-verify-check holds`, beside this file, decides.
+#
+#   Each gate pairs on the LATEST commit carrying a valid review-verdict; the
+#   other trailers must sit on that SAME commit. An unpaired one elsewhere does
+#   not satisfy it: the post-build checkpoint is one commit.
 #
 # Retired (D83): the single-commit mode, `--require-peer-resolution`, and the
 # per-unit trailers peer-verdict: / peer-resolution: / peer-skipped:. D52 ended
@@ -127,14 +141,43 @@ validate_simplify_verdict() {
   return 0
 }
 
-REF="HEAD"
+# Derive verify_pass (EN56) from the gate commit's trailer. Prints the value, a
+# tab and the reason. Anything unreadable is failed, never a pass.
+derive_verify_pass() { # <trailer JSON> <gate commit> <end of the range>
+  local vjson="$1" gate="$2" tip="$3" v tree check why
+  [ -n "$vjson" ] || { printf 'missing\tno verify-verdict beside the latest review-verdict\n'; return; }
+  if ! printf '%s' "$vjson" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    printf 'failed\tmalformed verify-verdict JSON\n'; return
+  fi
+  v=$(printf '%s' "$vjson" | jq -r '.verdict // empty')
+  case "$v" in
+    verified|not-applicable) ;;
+    overridden)
+      printf '%s' "$vjson" | jq -e '.override | type == "string" and test("\\S")' >/dev/null 2>&1 \
+        || { printf 'failed\toverridden without the words of the user\n'; return; } ;;
+    blocked|failed|stale|missing)
+      printf '%s\t%s\n' "$v" "$(printf '%s' "$vjson" | jq -r '.reason // "no reason recorded" | tostring | gsub("\\s+"; " ")')"; return ;;
+    *) printf 'failed\tunknown verdict: %s\n' "${v:-none}"; return ;;
+  esac
+  tree=$(printf '%s' "$vjson" | jq -r '.tree_hash // empty | tostring')
+  printf '%s' "$tree" | grep -qE '^[0-9a-f]{40,64}$' || { printf 'failed\tthe verdict names no tree\n'; return; }
+  check="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/ensemble-verify-check"
+  [ -x "$check" ] || { printf 'failed\tensemble-verify-check is not beside this script\n'; return; }
+  why=$("$check" holds --from "$tree" --to "$gate" 2>&1) \
+    && why=$("$check" holds --from "$gate" --to "$tip" 2>&1) \
+    || { printf 'stale\t%s\n' "$(printf '%s' "${why#verify-check: }" | tr '\n\t' '  ')"; return; }
+  printf '%s\t\n' "$v"
+}
+
 REQUIRE_SIMPLIFY="false"
+REQUIRE_VERIFY="false"
 EMIT_JSON="false"
 BRANCH_COVERAGE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --require-simplify) REQUIRE_SIMPLIFY="true"; shift ;;
+    --require-verify) REQUIRE_VERIFY="true"; shift ;;
     --json) EMIT_JSON="true"; shift ;;
     --branch-coverage) BRANCH_COVERAGE="$2"; shift 2 ;;
     -h|--help)
@@ -142,7 +185,7 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     --*) echo "unknown flag: $1" >&2; exit 2 ;;
-    *) REF="$1"; shift ;;   # refused below: the single-commit mode was retired (D83)
+    *) shift ;;   # refused below: the single-commit mode was retired (D83)
   esac
 done
 
@@ -162,6 +205,8 @@ if [ -n "$BRANCH_COVERAGE" ]; then
   gate_captured="false" # captured the latest valid review-verdict commit yet?
   gate_reviewer=""      # that commit's reviewer
   gate_sv=""            # that commit's paired simplify outcome (or missing/invalid)
+  gate_sha=""           # that commit
+  gate_vv=""            # its verify-verdict JSON, or empty
   while IFS= read -r sha; do
     [ -z "$sha" ] && continue
     cmsg=$(git log -1 --format=%B "$sha")
@@ -182,6 +227,8 @@ if [ -n "$BRANCH_COVERAGE" ]; then
         # rev-list is newest-first), pairing it with THIS commit's simplify-verdict.
         if [ "$gate_captured" = "false" ]; then
           gate_captured="true"
+          gate_sha="$sha"
+          gate_vv=$(printf '%s\n' "$trailers" | sed -n 's/^verify-verdict: //p' | head -n1)
           gate_reviewer=$(printf '%s' "$rvjson" | jq -r '.reviewer')
           if [ -z "$sv" ]; then
             gate_sv="missing"
@@ -226,16 +273,21 @@ if [ -n "$BRANCH_COVERAGE" ]; then
     esac
   fi
 
+  verify_line=$(derive_verify_pass "$gate_vv" "$gate_sha" "$(git rev-list -1 "$BRANCH_COVERAGE" 2>/dev/null)")
+  verify_pass=${verify_line%%$'\t'*}
+  verify_why=${verify_line#*$'\t'}
+
   if [ "$EMIT_JSON" = "true" ]; then
     jq -n --argjson covered "$covered" --argjson commits "$verdict_commits" --argjson invalid "$invalid_commits" \
-      --arg sp "$simplify_pass" --arg brp "$branch_review_pass" \
-      '{covered_units: $covered, review_verdict_commits: $commits, invalid_review_verdict_commits: $invalid, simplify_pass: $sp, branch_review_pass: $brp}'
+      --arg sp "$simplify_pass" --arg brp "$branch_review_pass" --arg vp "$verify_pass" \
+      '{covered_units: $covered, review_verdict_commits: $commits, invalid_review_verdict_commits: $invalid, simplify_pass: $sp, branch_review_pass: $brp, verify_pass: $vp}'
   else
     printf 'covered_units: %s\n' "$(printf '%s' "$covered" | jq -r 'join(", ")')"
     printf 'review-verdict commits: %s\n' "$(printf '%s' "$verdict_commits" | jq -r 'length')"
     printf 'invalid review-verdict commits: %s\n' "$invalid_count"
     printf 'simplify_pass: %s\n' "$simplify_pass"
     printf 'branch_review_pass: %s\n' "$branch_review_pass"
+    printf 'verify_pass: %s\n' "$verify_pass"
   fi
 
   # Fail closed if any malformed branch-level review trailer was found.
@@ -247,10 +299,16 @@ if [ -n "$BRANCH_COVERAGE" ]; then
     case "$simplify_pass" in missing|failed) exit 1 ;; esac
     case "$branch_review_pass" in missing|failed) exit 1 ;; esac
   fi
+  if [ "$REQUIRE_VERIFY" = "true" ]; then
+    case "$verify_pass" in
+      verified|not-applicable|overridden) ;;
+      *) printf 'ensemble-verify-peer-evidence: verify_pass: %s: %s\n' "$verify_pass" "$verify_why" >&2; exit 1 ;;
+    esac
+  fi
   exit 0
 fi
 
 # A single commit ref is the retired mode. Say so; do not report "missing
 # evidence" for trailers nothing has written since D52.
-echo "ensemble-verify-peer-evidence: the single-commit mode was retired (D83); use --branch-coverage <range> [--json] [--require-simplify]" >&2
+echo "ensemble-verify-peer-evidence: the single-commit mode was retired (D83); use --branch-coverage <range> [--json] [--require-simplify] [--require-verify]" >&2
 exit 2

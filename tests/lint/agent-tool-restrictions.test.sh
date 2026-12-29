@@ -16,6 +16,9 @@
 #   - web-research: `disallowedTools: Edit, NotebookEdit, Bash`. A denylist, so
 #     it keeps its Context7 MCP tools, whose names differ between plugin and
 #     standalone installs.
+#   - verifier: `disallowedTools: Edit, Write, NotebookEdit`. It must run the
+#     product, so it keeps Bash and the host's browser tools. An edit made
+#     through Bash is caught by the tree check in ensemble-verify-check settle.
 #
 # HOW SEARCH SURVIVES. On macOS, Linux and WSL, Claude Code leaves Grep and
 # Glob out of the default tool set and searches through Bash. They come back
@@ -112,14 +115,15 @@ for f in "$REPO_ROOT"/skills/*/agents/*.md; do
   case " $RESEARCH " in *" $name "*)
     assert_eq "Read, Grep, Glob, Write" "$tools" "$rel: research agent carries exactly Read, Grep, Glob, Write" ;;
   esac
+  [ "$name" = verifier ] && assert_eq "Edit, Write, NotebookEdit" "$deny" "$rel: verifier cannot edit or write"
   [ "$name" = code-simplifier ] && assert_eq "Read, Bash" "$tools" "$rel: code-simplifier carries exactly Read, Bash"
   case " $RESEARCH web-research " in *" $name "*)
     grep -qF "$WRITE_SENTENCE" "$f" && pass "$rel: body limits Write to the dossier directory" \
       || fail "$rel: body limits Write to the dossier directory" "missing: $WRITE_SENTENCE" ;;
   esac
 done
-[ "$checked" -ge 13 ] && pass "found all $checked read-only agent files" \
-  || fail "found the 13 read-only agent files" "only $checked matched"
+[ "$checked" -ge 14 ] && pass "found all $checked read-only agent files" \
+  || fail "found the 14 read-only agent files" "only $checked matched"
 
 # Copies of one agent stay byte-identical, so a restriction cannot land in one.
 for n in $PURE $RESEARCH code-simplifier web-research; do
@@ -138,6 +142,7 @@ assert_exit_code 0 $? "setup --copy with effort keys exits 0"
 rr="$H/.claude/agents/repo-research.md"
 assert_eq "medium" "$(fm "$rr" effort)" "rendered repo-research carries the injected effort"
 assert_eq "Read, Grep, Glob, Write" "$(fm "$rr" tools)" "rendered repo-research keeps its tools"
+assert_eq "Edit, Write, NotebookEdit" "$(fm "$H/.claude/agents/verifier.md" disallowedTools)" "rendered verifier keeps its denylist"
 assert_eq "Read, Grep, Glob" "$(fm "$H/.claude/agents/dimension-reviewer.md" tools)" "rendered dimension-reviewer keeps its tools"
 
 report

@@ -1,7 +1,7 @@
 {
   "ui": {"phases":["EN36","end-to-end"], "fixture":"tests/evals/behavioral/conductor-ui-runs-qa/expect.json", "gates":["ui","reuse"]},
   "backend": {"phases":["EN36","end-to-end"], "fixture":"tests/evals/behavioral/conductor-backend-skips-qa/expect.json", "gates":["ui","reuse"]},
-  "stale-qa": {"phases":["EN36"], "fixture":"tests/verification-receipt/qa-reuse.test.sh", "gates":["ui","reuse"]},
+  "stale-qa": {"phases":["EN36"], "fixture":"tests/verification-receipt/verify-check.test.sh", "gates":["ui","reuse"]},
   "direct-improvement": {"phases":["EN37","end-to-end"], "fixture":"tests/evals/behavioral/plan-cli-additive/expect.json", "gates":["coverage"]},
   "small-bug": {"phases":["EN37","end-to-end"], "fixture":"tests/evals/behavioral/fix-plain/expect.json", "gates":["independent_review","clean"]},
   "route-reads": {"phases":["EN37"], "fixture":"tests/evals/route-reads.json", "gates":["coverage"]},

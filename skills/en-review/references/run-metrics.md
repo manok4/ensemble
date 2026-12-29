@@ -113,6 +113,7 @@ Helper-emitted, with no call point for a model to remember:
 | `watch` | `seconds` | `ensemble-ship-watch` once on terminal output |
 | `verify` | `unit`, `tier`, `ran`, `failed`, `rc`, `checks`, `seconds` | `ensemble-unit-verify`, on all four exit codes |
 | `receipt` | `op`, `result`, `reason`, `age_s`, `checks` | `ensemble-verification-receipt`, on `write` and `verify` |
+| `verification` | `verdict`, `depth`, `checks`, `carried`, `run`, `ready_s`, `seconds` | `ensemble-verify-check`, on `settle`, and on `record` when nothing needs checking. `run` is the branch's running count, so a value above 1 is a repeat. `ready_s` is null when the verifier started no app |
 | `peer` | `peer`, `decision`, `reason`, `peer_mode`, `effort`, `model_alias`, `model_actual`, `elapsed_s`, `cost_usd`, `tokens_in`, `tokens_out`, `iteration`, `cached_input_tokens`, `turns`, `tool_calls`, `prompt_bytes` | `ensemble-peer-invoke`, in `_epi_decision`; `/en-plan` adds `iteration`, which no helper can see. `cost_usd`, `tokens_in` and `tokens_out` come from the CLI's own result envelope, so they cost nothing to collect and are null when the CLI does not report them (`codex exec --json` reports tokens but no cost and no served model) |
 | `child` | `run_id`, `skill`, `ledger` | `ensemble-run-metrics start`, into the parent |
 | `conductor` | `route`, `state`, `stage`, `stages`, `decisions`, `questions`, `fix_outcome`, `redispatches` | `ensemble-conductor-trail finish`, on the ledger path the run named at its start, because a stage agent that died with its run open would otherwise take the event and the close. Names and counts only: the request and the stop reason stay in the trail, inside the repo's git dir. `fix_outcome` is the word after `en-fix:` in the Fix stage's evidence, `unknown` when that is not one of the contract's lines, and `redispatches` counts `decision fix redispatch` rows; both appear only when the trail has a Fix stage row |
@@ -155,7 +156,7 @@ sentence saying they were unchanged, and nothing went red.
 directory. It carries `schema`, `skill`, `run_id`, `plan_id`, `repo`,
 `parent_run_id`, `started_at`, `ended_at`, `duration_s`, a `counts` object per
 kind, the `outcome` object verbatim, a `detail` object holding the `select`
-tier, the `peer` passes and the `conductor` event, and `dropped`.
+tier, the `peer` passes, the `verifications` and the `conductor` event, and `dropped`.
 
 Optional schema 1 fields include `parent_skill`, `test_run` and `ensemble_version` when available.
 The detail keeps every selection, receipt operation and prompt build in `selections`, `receipts`
@@ -217,7 +218,7 @@ ensemble-metrics --time           # runs, median, p90 and max duration per skill
 ensemble-metrics --efficiency     # skill time and peer usage with sample counts
 ensemble-metrics --workflow       # root runs and time covered by direct children
 ensemble-metrics --review-value   # applied findings by source and severity
-ensemble-metrics --verification   # receipt operations, timing and selection coverage
+ensemble-metrics --verification   # verdicts, depth and repeats, then receipts, timing and selection
 ensemble-metrics --selection      # tier distribution and how much of the suite each selected
 ```
 

@@ -2,8 +2,8 @@
 type: plan-index
 generated: true
 generator: ensemble-lint
-updated: 2026-12-20
-total_entries: 54
+updated: 2026-12-28
+total_entries: 55
 ---
 
 # Plans — index
@@ -70,3 +70,4 @@ _(none)_
 - [`EN53-improvement_browser-evaluation.md`](../plans/completed/EN53-improvement_browser-evaluation.md) — **EN53** Exercise backend browser impact with a live application (shipped 2026-12-14)
 - [`EN54-improvement_targeted-review-coverage.md`](../plans/completed/EN54-improvement_targeted-review-coverage.md) — **EN54** Targeted review coverage (shipped 2026-12-14)
 - [`EN55-feature_catch-up.md`](../plans/completed/EN55-feature_catch-up.md) — **EN55** Check whether to pick work back up (shipped 2026-12-20)
+- [`EN56-improvement_verify-once.md`](../plans/completed/EN56-improvement_verify-once.md) — **EN56** Verify every behaviour change once per branch (shipped 2026-12-28)

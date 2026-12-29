@@ -75,7 +75,7 @@ Route by what a plan settles, not by size (D138). Use `/en-plan` when the work h
 | Diagnose a bug | `/en-debug` |
 | Simplify the branch diff | `/en-simplify` |
 | Review the branch | `/en-review`; ad-hoc peer review: `/en-review --peer <path-or-ref>` |
-| End-to-end browser test | `/en-qa` |
+| Verify a change in the running product | `/en-qa --verify` for one recorded pass, `/en-qa` for more depth |
 | Commit, push and open a PR | `/en-ship` |
 | Address PR review comments | `/en-resolve-pr` |
 | Capture a learning | `/en-learn capture` |

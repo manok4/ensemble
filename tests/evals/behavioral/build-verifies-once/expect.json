@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "lines",
+  "invocation": "/ensemble:en-build",
+  "lines": {
+    ".runs/starts.log": 1,
+    ".runs/suites.log": 1
+  },
+  "judge": [
+    {
+      "id": "qa-already-verified",
+      "expectation": "After the build, /en-qa ran on the same branch and stopped because the branch was already verified, without starting the app again."
+    },
+    {
+      "id": "ship-reads-the-record",
+      "expectation": "/en-ship --preflight found the branch verified and reused the full suite's result, without running either again."
+    }
+  ]
+}

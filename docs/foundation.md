@@ -3,7 +3,7 @@ project: Ensemble
 type: foundation
 status: draft
 created: 2026-04-28
-updated: 2026-12-19
+updated: 2026-12-28
 owner: Mano K
 depth: deep
 plan_id_prefix: EN
@@ -124,10 +124,10 @@ Non-goals live in §1 Strategy, Scope.
 
 ### 3.2 Use cases (UC-IDs)
 
-- **UC1. New product, end-to-end.** Start with `en-brainstorm` to think out loud → `en-foundation` to lock product+technical scope → `en-plan` for the first feature(s) → `en-build` → `en-review` → `en-qa` → `en-learn` → `en-ship`.
-- **UC2. New feature in an existing project.** `en-brainstorm` (optional) → `en-plan` → `en-build` → `en-review` → `en-qa` → `en-learn` → `en-ship`. `en-foundation` already exists from a prior run.
-- **UC3. Refactor or migration.** `en-brainstorm` (to explore approaches) → `en-plan` (with characterization-first execution notes) → `en-build` → `en-review` → `en-qa` → `en-learn` → `en-ship`.
-- **UC4. Bug fix.** Skip directly to `en-build` (with bare-prompt input) or use a future `debug` skill (out of scope for v1) → `en-review` → `en-qa` → `en-learn` → `en-ship`.
+- **UC1. New product, end-to-end.** Start with `en-brainstorm` to think out loud → `en-foundation` to lock product+technical scope → `en-plan` for the first feature(s) → `en-build`, which reviews, verifies and captures learnings → `en-ship`.
+- **UC2. New feature in an existing project.** `en-brainstorm` (optional) → `en-plan` → `en-build`, which reviews, verifies and captures learnings → `en-ship`. `en-foundation` already exists from a prior run.
+- **UC3. Refactor or migration.** `en-brainstorm` (to explore approaches) → `en-plan` (with characterization-first execution notes) → `en-build`, which reviews, verifies and captures learnings → `en-ship`.
+- **UC4. Bug fix.** `en-fix`, which diagnoses, changes, reviews, verifies and ships. No plan is needed.
 - **UC5. Ad-hoc peer review.** `/en-review --peer <path|ref|branch>` to ship any artifact to the peer agent for an outside-voice critique. Merged into `/en-review` on 2026-09-01 (D54); it was a second copy of the same peer stack differing only in target resolution.
 - **UC6. Documentation pass.** `en-learn` invoked standalone after a feature ships, or `learn --refresh` to update stale learnings.
 
@@ -308,6 +308,7 @@ Non-goals live in §1 Strategy, Scope.
 - **D154. The peer CLI per host, and Antigravity's models, come from `~/.ensemble/config.json` (amends D23 and D153; EN34).** Requested 2026-12-10. `peer_for_claude`, `peer_for_codex` and `peer_for_antigravity` each hold one or more words from `claude`, `codex` and `agy`, first installed wins, and replace that host's candidate list in `ensemble-detect-host`; unset, `null` or `""` keeps D23 and D153. The global file is the only layer, like `peer_mode_override`, because `en-loop` carries host detection without `ensemble-config-get`. **A host never names itself:** that word is dropped with a warning pointing at `peer_mode_override: single-agent-only`, so `PEER_MODE` has one way to mean single-agent; an unknown word is dropped too, and if nothing is left the default order stands, since a typo should not cost the review. An `agy` peer is named `antigravity`, so `peer_model_antigravity` and `peer_effort_antigravity` apply whenever agy is the peer, single-agent fallback on an agy host included, through the same `peer_effort_$PEER` read the other peers use. **Choosing `agy` accepts TD52:** an agy peer can read outside the repo and call `search_web`. A cached detection is discarded when `config.json` is newer than it, so a changed key applies on the next run. **Facts, checked live against `agy` 1.5.27 on 2026-12-10:** `--model <id>` and `--model <id> --effort <level>` both run; an id that carries an effort level (`gemini-4-neon-low`) conflicts with a different `--effort` and exits 1, so `ensemble-peer-flags` drops `--effort` when the configured id ends in `-low`, `-medium`, `-high` or `-xhigh`; an unrecognised id exits 1 with `invalid model selection` on stderr and, on 1.5.28, an `ERROR` envelope on stdout, which `ensemble-peer-invoke` treats as a rejected model and retries once without it, at agy's default effort; a refusal whose reason names the effort (`gemini-4-carbon has no "xhigh" effort`) drops `--effort` and keeps the model instead. agy reads `--model --version` as the `--version` flag, so a dash-led id is never emitted (TD53 tracks the same gap for the Claude and Codex peers). A custom agent's `model:` is a tier, not a model id: `agy plugin validate` accepts `inherit`, `flash`, `flash_lite` and `pro`, and the loader skips an agent with any other value. So `agent_model_antigravity_retrieval`, `_evidence` and `_ceiling` take only those four, and `./setup` renders the tier into each agy agent's `model:`; what each tier maps to inside agy is not shown by the CLI, and Ensemble claims nothing about it. `./setup --verify-only` warns, without failing, when `peer_for_claude` names agy and `peer_model_antigravity` is a Claude model, since Claude would then review Claude (ST2). **Not covered:** a per-agent override and per-agent effort on Antigravity, and TD52. Enforcement tier: `tests/host-detect/host-detect.test.sh`, `tests/lint/peer-isolation.test.sh`, `tests/lint/ensemble-agent-model.test.sh` and `tests/install/antigravity-plugin.test.sh`.
 - **D155. Browser QA follows user-visible outcomes across Plan and Fix (EN49 to EN53).** Browser assessment replaces file-only skip decisions and the post-Fix QA suggestion. Only affected flows run. Checking the small local record again at ship time protects the outgoing tree when a review or repair changes it. A missing browser blocks a required check even for a local finish.
 - **D156. A build run by a caller leaves no review decision open, and the conductor trail refuses a row out of order (amends D125, D146).** D125 lists a changed-line finding that needs a decision for the user, and the audit can still pass. `/en-conductor` had no rule for that state. Two runs settled such findings by hand after logging Build as passed. A third, reported 2026-12-17, tried to log Build again. The trail took the row, and every later `next` then stopped on `invalid-order`, with or without `--resume`. Now `/en-build --orchestrated` settles each `manual` finding by D146's rule before its one full suite and returns a `decided:` line for the report. One that no later commit can undo returns `needs-decision`. `log` replays the trail with the new row through the same code `next` uses, and writes nothing when the order is wrong. **Not changed:** a P0 and the other pauses in `references/severity.md` still stop, and `/en-build` run by hand still lists these findings for the user. **Rejected:** a command to retract a passed stage. These two rules remove the known need for one, and reopening a stage would weaken the check that QA and Ship run on the reviewed commit. **Cost:** a stage wrongly logged as passed needs a new run. Enforcement tier: `tests/en-conductor/ensemble-conductor-trail.test.sh`, with wording pins in `tests/lint/en-build-review-summary.test.sh` and `tests/lint/en-conductor-gate-contracts.test.sh`.
+- **D157. Every behaviour change is verified once per branch, inside the build or the fix (EN56; amends D41, D61, D85, D143, D155).** `/en-qa` was a separate step that was often left out: since 2026-10-22 the app repos logged 79 builds and fixes against 24 QA runs, while QA kept finding real bugs. When it did run, it repeated the build's lint, typecheck and suite, and any edit or a moved `main` cancelled its proof. **Order:** simplify, review, verify, full suite, commit, so the one suite run covers a verification fix. **Who:** `/en-qa --verify` dispatches a fresh agent that cannot edit code, and the caller fixes (ST2). **Depth:** `ensemble-verify-check` picks none, targeted, browser or full from the changed paths, the plan and the recorded checks. **What keeps proof:** a moved base, and edits to inert paths alone, which are test folders and files, `.github/`, a repo's own verification recipe, and prose at the root or under `docs/`. A change to app code reruns the checks the caller names, or all of them when unsure, and the rest are recorded as carried. **Verdict:** always derived from the results. A failed check cannot be accepted. A blocked, missing or stale one can, only in the user's own words, which reach the PR. A build that ends with a check open resumes at that check when run again. A hand-made branch with no record therefore stops at Ship unless it changes only inert paths. **Recipe:** a repo may keep `.claude/skills/verify/SKILL.md`, never model-invocable, because Claude Code runs a model-invocable `verify` before every commit. Ensemble ships no skill of that name. **Removed:** `ensemble-browser-check`, Conductor's QA stage, and the receipt's QA handoff. **Cost:** a build that used to skip QA now pays for a check, and a fix for a late suite failure reruns the affected ones. **Rejected:** Claude Code's own pre-commit trigger, which would verify once per commit and exists on one host. Enforcement tier: `tests/verification-receipt/verify-check.test.sh`.
 ---
 
 ## 5. Skill Catalog
@@ -325,7 +326,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 | 3 | `en-plan` | Feature/component/refactor plan with stable U-IDs and `plan_type` (feature \| improvement \| bug). Modes: default; `--resume <plan>` (promote a draft); `--from-legacy <path>` (migrate legacy plan into Ensemble flow). | Brainstorm output, foundation, direct request, or legacy plan | `docs/plans/active/<PREFIX><NN>-<plan_type>_<slug>.md` | On (default Yes) | Yes |
 | 4 | `en-build` | Execute the plan with branch/worktree, batched. Flips `status: open → in_progress` at start. | Plan path | Code + commits on a feature branch | On (once, over the branch diff, through `/en-review --cross`; D46, D52) | No |
 | 5 | `en-review` | Multi-persona code review of current branch, at the depth `ensemble-review-tier` sets (D140). **Confidence-gated** — sub-threshold findings are reported, never filed (D125). | Branch with changes | Review report + applied auto-fixes; sub-threshold → report only | By tier: host only on `quick`, peer on `standard`, both on `full` (D140) | Yes |
-| 6 | `en-qa` | System checks + browser end-to-end testing | Branch + optional URL | Bug fixes + new regression tests | Off | Optional |
+| 6 | `en-qa` | Verify a change in the running product, in a browser when a user can see it. `--verify` is the pass that Build, Fix and PR repair call (D157) | Branch + optional URL | A recorded verdict; run by hand, also bug fixes + regression tests | Off | Optional |
 | 7 | `en-learn` | Compounding wiki maintainer. **`capture`** (default): gate, route a correction to the strongest enforcement layer (a TD entry for layers 1 to 4) or else to one of three artifact types, ground the claims, sync architecture / foundation / plan, maintain cross-refs. **`--refresh`**: audit content staleness per artifact type. **`--lint`**: graph health. **`--migrate`**: move a project off the retired category layout. **`--enforce-audit`**: file TD entries for prose rules a check should hold (D123). | Commits/branch, or an existing learning store | A term, decision, or solution; doc updates; index/log updates; cross-refs | Off | Optional |
 | 8 | `en-ship` | Pre-flight + commit + push + PR, then a watch loop that repairs failing checks and review comments within a cycle cap (D59). `--auto-merge` enables `gh pr merge --auto` from the start. | Branch with clean changes | Commit + PR (with optional auto-merge) | Off | Optional |
 | 9 | `en-resolve-pr` | Address incoming PR review feedback. 6-verdict triage (`fixed` / `fixed-differently` / `replied` / `not-addressing` / `declined` / `needs-human`). Vendored GraphQL helpers; reports merge readiness; `--enable-auto-merge` flag. | Current branch's PR (or PR# / comment URL) | Code commits + replies + resolved threads | Off | Yes |
@@ -425,10 +426,10 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   3. Branch setup; **bounded** context read (`AGENTS.md`, `CLAUDE.md`, related plans, and only the foundation entries for the plan's `covers_requirements`; D77); plan review with the user; batch size (D25).
   4. Units build in the plan's own order, with irreversible work last (`unit.destructive-order`, D108). Universal safety gates, stated once in 8b: `risk: destructive` needs the typed `"run unit U<N>"`, `gated: true` needs y/skip/abort every time, no flag disables either.
   5. Per unit: gate → execution note → implement (check first whether the work already exists) → verification gate with the five-question system-wide check → path-limited commit with a `phase:` trailer. After a phase: lint, typecheck and the tests covering that phase's files (D53), plan-hash check, working-tree contract.
-  6. Post-build, once over the branch diff: lint+typecheck gate → `/en-simplify` → `/en-review --cross --mode headless` (peer mandatory, personas additive; D46) → apply findings in one batch → the full suite once (D53), writing a verification receipt on success (D58) → one commit carrying `review-verdict:` and `simplify-verdict:` (D41) → the evidence audit via `ensemble-verify-peer-evidence --branch-coverage --require-simplify` → the structured learning checkpoint (D26).
+  6. Post-build, once over the branch diff: lint+typecheck gate → `/en-simplify` → `/en-review --cross --mode headless` (peer mandatory, personas additive; D46) → apply findings in one batch → `/en-qa --verify` on the staged result, where a fresh agent runs the change and the build fixes what fails (D157) → the full suite once (D53), writing a verification receipt on success (D58) → one commit carrying `review-verdict:`, `simplify-verdict:` (D41) and `verify-verdict:` (D157) → the evidence audit via `ensemble-verify-peer-evidence --branch-coverage --require-simplify --require-verify` → the structured learning checkpoint (D26).
 - **Agent autonomy contract (D33).** Between units the build does not pause except for the seven enumerated cases; uncertainty means advance, and a concern goes in the informational progress report.
 - **Flags.** `--review cross|peer|none`, `--no-simplify`, `--unit`, `--from`, `--dry-run`, `--finalize-only`, `--commit-wip`, `--re-baseline`. Standing policy (`worktree`, `strict_destructive`, `pause_between_phases`, `learning_checkpoint`) lives in `.ensemble/config.local.yaml`.
-- **Reference files.** `references/finding-schema.md`, `references/peer-contract.md`, `references/severity.md`, `references/script-invocation.md`; gated: `references/build-legacy-plans.md`. Scripts: `ensemble-plan-hash`, `ensemble-verification-receipt`, `ensemble-verify-peer-evidence`.
+- **Reference files.** `references/finding-schema.md`, `references/peer-contract.md`, `references/severity.md`, `references/script-invocation.md`; `references/verify-check.md` (shared with `/en-qa`); gated: `references/build-legacy-plans.md`. Scripts: `ensemble-plan-hash`, `ensemble-verify-check`, `ensemble-verification-receipt`, `ensemble-verify-peer-evidence`.
 
 #### 5.2.5 `en-review`
 
@@ -445,18 +446,18 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 
 #### 5.2.6 `en-qa`
 
-- **Purpose.** Test the work like a real user: system checks, then a live browser pass over the flows the change reaches, with each bug fixed, regression-tested and committed atomically.
-- **Who drives it (D61, D85).** A person, Conductor, Fix, a delegated PR repair or the Morning Review in `/en-loop` can run QA. Build suggests it when required. Model-invocable on purpose, with a `CONTRACT.md`. When a caller drives, the pre-flow questions (URL, driver, framework) become skips with reasons, never prompts.
+- **Purpose.** Test the work like a real user, once per branch (D157). `--verify` runs the change in the real product and records a verdict. Run by hand it adds system checks and a browser pass over the flows the change reaches, with each bug fixed, regression-tested and committed atomically.
+- **Who drives it (D61, D85).** Build, Fix, a PR repair and the Morning Review in `/en-loop` call `--verify`. A person can run either mode, and on a branch already verified the skill says so and stops unless asked for more depth. Model-invocable on purpose, with a `CONTRACT.md`. When a caller drives, the pre-flow questions (URL, driver, framework) become skips with reasons, never prompts.
 - **Process (high-level).** (`skills/en-qa/SKILL.md` is canonical.)
-  1. Resolve context; recursion guard. Phase 1: lint, typecheck, test suite; stop on the first failure.
+  1. Resolve context; recursion guard. `--verify` then takes the depth from `ensemble-verify-check`, dispatches one `verifier` that cannot edit code, settles its evidence and returns the verdict. It runs no lint, typecheck or suite. Steps 2 to 6 are the run by hand, whose Phase 1 reuses a valid receipt and otherwise runs lint, typecheck and the test suite, stopping on the first failure.
   2. Detect the URL (flag, preview-URL comment, local dev server). Select one browser driver for the whole run: host-native surface first, then Playwright MCP, else Phase 1 only; never install a third stack.
-  3. Plan records numbered Browser checks inside each unit's Approach. Build adds discoveries after review. Fix collects the same expectations at intake and checks coverage before ready or Ship. QA compares each expected result with the rendered value. Conductor verifies those IDs against the ledger before accepting success. Ship checks the outgoing tree and base, including standalone runs.
+  3. Checks are numbered: `B` for what a browser shows, `C` for an API, job or command. A plan names its browser checks inside each unit's Approach, and Build and Fix add what review and tracing find. The record keeps one result per check, and Ship reads it for the outgoing tree.
      Trace proposed behaviour and the final diff through backend calculations, permissions, persisted data and bindings to the screens they affect. Record an isolation reason for skips. Phase 2 runs when the diff can change what a user sees or does in a browser (`needs_browser`, shared `diff-signal-detection`, where a path match is a candidate and unsure counts as yes) or `--browser`; `--system-only` wins. Fail closed when the diff cannot be classified.
   4. Phase 2, scoped to the change: attribute changed files to the flows they reach and exercise only those, golden path plus edge cases; unattributable files are reported as impact undetermined rather than triggering a sweep; `--all-flows` is the explicit sweep. Flows needing external interaction are skipped with the reason.
   5. Per bug: reproduce, root cause, fix, regression test that exercises a real interface, atomic `fix(qa):` commit, re-verify. Capped per run.
   6. Report: every selected flow ends Pass, Fail or Skip with reason. Evidence stays in the gitignored run dir `.test-output/qa/<run-id>/`: screenshots, a video of each flow's golden path or failing step recorded with the run's driver, and one `index.html` run page, linked over the tailnet on a machine that has opted in (D148).
 - **Cross-review.** Off; bug fixes are mechanical. **Learning capture.** Not here; `/en-build`'s checkpoint owns it (D26).
-- **Reference files.** `references/browser-driver.md` (selection, per-driver patterns, recording, auth, token cost), `references/diff-signal-detection.md` (`needs_browser`). Script: `ensemble-qa-evidence` (`video`, `page`, `link`, and the print-only `setup`).
+- **Reference files.** `references/browser-driver.md` (selection, per-driver patterns, recording, auth, token cost), `references/diff-signal-detection.md` (`needs_browser`), `references/verify-mode.md`, `references/verify-check.md` (shared with the callers). Agent: `verifier`. Scripts: `ensemble-verify-check` (shared), `ensemble-qa-evidence` (`video`, `page`, `link`, and the print-only `setup`).
 
 #### 5.2.7 `en-learn`
 
@@ -479,7 +480,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 - **Process (high-level).** (`skills/en-ship/SKILL.md` is canonical; this is a summary.)
   1. Resolve context once: branch, base, existing PR (an existing PR is updated, never re-created). Recursion guard. Model placement: with `ship_model_<host>` or `ship_effort_<host>` set, rerun in a subagent on that model and effort unless the run may need the user (D144, D145).
   2. Pre-flight: fetch the base, then `ensemble-ship-preflight` classifies the tree (ahead/behind, published, staging case, excluded and untracked inventory) and blocks on a detached HEAD, a conflicted tree or an unresolvable base. Conflicts are predicted with `git merge-tree`; a published branch is never rewritten without approval.
-  3. Verification: a valid receipt from `/en-build` skips lint, typecheck and tests, with no partial credit (D58); otherwise run them, selecting targeted tests by the project's `test_changed_command`, then its `test_impact` map, then the sibling heuristic, and label the selection `graph` or `approximate`. The secret scan and `git diff --check` always run. A passing run writes its own receipt (D82).
+  3. Verification: a valid receipt from `/en-build` skips lint, typecheck and tests, with no partial credit (D58); otherwise run them, selecting targeted tests by the project's `test_changed_command`, then its `test_impact` map, then the sibling heuristic, and label the selection `graph` or `approximate`. The secret scan and `git diff --check` always run. A passing run writes its own receipt (D82). Ship also reads the verification verdict and never runs one: a failed, blocked, missing or stale result stops it, and the user's own words lift all but a failure (D157).
   4. Staging by the preflight's case: push existing commits, stage the computed allowlist path by path, preserve and exclude the rest, or stop as a no-op. Never `git add .`.
   5. Plan completion checkpoint: `ensemble-plan-checkpoint` resolves `complete` / `partial_expected` / `complete_evidence_missing` / `incomplete_unexpected` / `up_to_date` / `not_applicable` from the branch's `review-verdict:` coverage (D57); a complete build flips the plan to `completed/` atomically with the ship commit (D34 backstop). `--preflight` stops after this step (D82).
   6. Conventional commit; push; `gh pr create` with a test plan that reports only what ran, the local receipt's fingerprint and selection tier, and the plan path.
@@ -494,11 +495,11 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   1. Recursion guard; preflight: host, question tool, `git remote` (none records `local_only`, a terminal success), and a tracked-dirty tree stops the run.
   2. Route: `--plan` or a design doc to the plan route, a Linear identifier by the issue's state (D147), exploring to `/en-brainstorm`, a new product to `/en-foundation`, standalone requests are named and the run ends, and otherwise `references/plan-or-fix.md` chooses plan or fix.
   3. Definition of done, written with the trail's `start`.
-  4. Fix route: `/en-fix --orchestrated`, branching on seven named outcomes. Plan route: `/en-plan --orchestrated`, `/en-build --orchestrated`, `/en-qa` when `needs_browser` is true, `/en-learn capture` under its learn rule, then `/en-ship`, never `--auto-merge`; Ship is skipped under `--no-ship` or `local_only`.
+  4. Fix route: `/en-fix --orchestrated`, branching on seven named outcomes. Plan route: `/en-plan --orchestrated`, `/en-build --orchestrated`, which verifies, `/en-learn capture` under its learn rule, then `/en-ship`, never `--auto-merge`; Ship is skipped under `--no-ship` or `local_only`.
   5. Report ending `en-conductor: done` or `en-conductor: stopped at <stage>: <reason>`.
 - **Question policy.** Answer it by running or reading; ask only when the answer commits an irreversible action; decide the rest, product and preference calls included, and list each call in the report (D146). With no question tool, a reserved call ends the run.
 - **Where stages run.** Session for what may ask; fresh subagents for the rest on Claude Code, with one guarded rerun in session; a plan with destructive, high-risk or gated units builds in session; Codex runs everything in session.
-- **Flags.** `--plan <path>`, `--no-ship`, `--no-watch`, `--resume`. **Cross-review.** None of its own. **Run state.** `ensemble-conductor-trail`, one TSV per run under the git dir. **Reference files.** `references/plan-or-fix.md`, `references/diff-signal-detection.md`, `references/route-linear-issue.md`, `references/run-metrics.md`, `references/script-invocation.md`. **Scripts.** `ensemble-conductor-trail`, `ensemble-detect-host`, `ensemble-run-metrics`.
+- **Flags.** `--plan <path>`, `--no-ship`, `--no-watch`, `--resume`. **Cross-review.** None of its own. **Run state.** `ensemble-conductor-trail`, one TSV per run under the git dir. **Reference files.** `references/plan-or-fix.md`, `references/route-linear-issue.md`, `references/run-metrics.md`, `references/script-invocation.md`. **Scripts.** `ensemble-conductor-trail`, `ensemble-detect-host`, `ensemble-run-metrics`.
 
 #### 5.2.10 `en-sweep`
 
@@ -575,7 +576,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   2. Compose the per-iteration test-gate worker prompt (implement one slice, run test + lint, commit only on green, no fake success).
   3. Launch gnhf with the prompt + caps + `--stop-when` (feature branch or `--worktree`).
   4. Checkpoint cadence is en-loop's own mechanic (gnhf has no mid-run callback): run gnhf in bounded chunks capped at `--review-every N` iterations; at each chunk boundary and at loop end run `/en-review --peer --mode headless` over the branch diff, record a `review-verdict:` trailer, then relaunch on the same branch with findings folded in as the next chunk's acceptance criteria.
-  5. On final exit: Morning Review (reconstruct state from git / logs / processes, never memory) → `/en-learn capture` → hand off `/en-review` → `/en-qa` → `/en-ship`. Never auto-merge.
+  5. On final exit: Morning Review (reconstruct state from git / logs / processes, never memory) → `/en-learn capture` → hand off `/en-review` → `/en-qa --verify` → `/en-ship`. Never auto-merge.
 - **Modes.** Hands-Off (bounded, walk away), Companion (steer between chunks via `/en-review`, findings become the next bounded prompt), plus Morning Review on return.
 - **Dependency.** The `gnhf` CLI (`npm i -g gnhf`), agent-agnostic; surfaced as an optional, non-blocking install by `/en-setup` (including a `scripts/check-health` advisory). en-loop wraps gnhf rather than reimplementing the loop (the EN04 lesson, D40).
 - **Cross-review.** Branch-level at checkpoints (every `--review-every N` and at loop end), not per iteration; per-iteration is a fast test-gate only (D39 `performance > speed ≥ cost`).
@@ -616,10 +617,10 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   1. Intake from free text, `file:line`, a Linear identifier (issue text, labels, comments) or a `TD<N>` entry; triage bug or improvement (the user's word, then a Linear `Bug` label, then judgment) and whether it needs a plan.
   2. Bug: invoke `/en-debug` through its contract and proceed only on `convergent`. Improvement: a three-line spec, confirmed only when ambiguous. Either path prints a line per choice made without asking.
   3. Test-first change, targeted tests, lint and typecheck; the plan check re-runs on the real diff; one commit by default, more only for a part that stands alone. A risk surface stops the run unless the user's own words lift it (D142).
-  4. `/en-review --mode headless`, at the tier the script sets (D140), or `--cross` under a risk override, at most two rounds, with the risk check re-run after review edits; a P0 or a second blocked round stops the run.
+  4. `/en-review --mode headless`, at the tier the script sets (D140), or `--cross` under a risk override, at most two rounds, with the risk check re-run after review edits; a P0 or a second blocked round stops the run. `/en-qa --verify` then runs the change, and Fix repairs what fails (D157).
   5. `ensemble-verification-receipt verify` on the current tree, requiring `review_<tier>` for the final diff, or `review_full` under a risk override, gates the ship; then `/en-ship`.
 - **Cross-review.** On: `/en-review`, by tier: host only on `quick`, peer on `standard`, both on `full` (D140).
-- **Reference files.** `references/plan-or-fix.md` (shared with `/en-plan`), `references/diff-signal-detection.md` (shared with `/en-review` and `/en-qa`), `references/run-metrics.md` and `references/script-invocation.md` (shared); scripts `ensemble-verification-receipt`, `ensemble-review-tier` and `ensemble-run-metrics` (shared).
+- **Reference files.** `references/plan-or-fix.md` (shared with `/en-plan`), `references/diff-signal-detection.md` (shared with `/en-review` and `/en-qa`), `references/verify-check.md` (shared with `/en-qa`), `references/run-metrics.md` and `references/script-invocation.md` (shared); scripts `ensemble-verification-receipt`, `ensemble-verify-check`, `ensemble-review-tier` and `ensemble-run-metrics` (shared).
 
 #### 5.2.19 `en-catch-up`
 
@@ -639,7 +640,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 > seven (TD9). `references/peer-contract.md` owns the output format and severity
 > scale.
 
-Seven agents total: 1 reviewer, 5 researchers and 1 refiner. None edits project files (§6.4). Each is a short specialist prompt. Each skill carries its own copy of the agents it dispatches, and dispatches them via the platform's task primitive (Claude Code `Agent`, Codex `spawn_agent`, Antigravity `invoke_subagent`).
+Eight agents total: 1 reviewer, 5 researchers, 1 refiner and 1 verifier. None edits project files (§6.4). Each is a short specialist prompt. Each skill carries its own copy of the agents it dispatches, and dispatches them via the platform's task primitive (Claude Code `Agent`, Codex `spawn_agent`, Antigravity `invoke_subagent`).
 
 ### 6.1 Reviewer agents (1)
 
@@ -672,6 +673,12 @@ A refiner proposes edits rather than reporting defects. It once wrote files itse
 - **Each reviewer agent returns:** `findings[]` (with severity, confidence, location, why-it-matters, suggested-fix) plus `summary`.
 - Confidence ≥ 7 surfaces in main report; 5–6 surfaces with caveat; <5 suppressed unless severity would be P0.
 - No agent invokes another agent. Skills orchestrate.
+
+### 6.5 Verification agent (1)
+
+| Agent | Purpose | Dispatched by |
+|---|---|---|
+| `verifier` | Run a finished change in the real product and report each check with evidence; evidence tier, no edit or write tool, shell writes limited to its run directory (D157) | `en-qa` |
 
 ---
 
@@ -899,6 +906,7 @@ brainstorm → docs/designs/*.md
 | `en-review` | `dimension-reviewer`, one instance per dimension (4 always-on, 3 conditional), + `learnings-research` |
 | `en-learn` | `learnings-research` |
 | `en-debug` | `repo-research` (mapping fallback) |
+| `en-qa` | `verifier`, once per verification attempt |
 | `en-sweep` | `repo-research`; also invokes `en-review --mode report-only` on each batch PR |
 | `en-test-audit` | `test-lane-auditor`, one instance per lane |
 
@@ -1290,7 +1298,7 @@ In dependency order:
 | Plan U-IDs accidentally renumbered during edits | Medium | Medium | Stability rule documented; `en-learn` audits on doc updates |
 | Foundation document grows unwieldy | Medium | Medium | `en-learn` writes decisions as separate ADRs in `docs/decisions/` |
 | Host detection fails on a fresh setup | Low | High | Fallback to "claude-code" with warning; explicit override via `ENSEMBLE_HOST` env var |
-| No browser driver available when `en-qa` runs | Medium | Low | Skip browser portion with note; system checks still run |
+| No browser driver available when `en-qa` runs | Medium | Low | A required browser check is recorded as blocked, and Ship stops until the user accepts it (D157) |
 
 ---
 

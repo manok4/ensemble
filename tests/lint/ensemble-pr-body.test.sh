@@ -32,7 +32,7 @@ D="$WORK/repo"; mkdir -p "$D"
 ) >/dev/null 2>&1
 # The helper finds the receipt script beside itself, so give it a real neighbour.
 mkdir -p "$WORK/bin" && cp "$B" "$WORK/bin/" \
-  && cp "$REPO_ROOT/skills/en-ship/scripts/ensemble-verification-receipt" "$WORK/bin/"
+  && cp "$REPO_ROOT"/skills/en-ship/scripts/ensemble-{verification-receipt,verify-check} "$WORK/bin/"
 BIN="$WORK/bin/ensemble-pr-body"
 
 body() { OUT=$( cd "$D" && bash "$BIN" "$@" 2>&1 ); RC=$?; }
@@ -137,5 +137,63 @@ assert_not_contains "$OUT" "## Summary" "--overrides-only prints that section al
 body --base "$BASE_SHA" --overrides-only
 case "$OUT" in *"$(printf '\r')"*) fail "a carriage return must not reach the code span" ;; *) pass "a carriage return does not reach the code span" ;; esac
 assert_contains "$OUT" '- `auth: one  <!-- two`' "and the line stays one code span"
+
+# --- the verification record reaches the reviewer (EN56) ----------------------
+V="$WORK/verify"; mkdir -p "$V/src" "$V/docs"
+(
+  cd "$V" && git init -q -b work . && git config user.email t@example.invalid && git config user.name tester
+  echo one > src/app.py && git add -A && git commit -qm base
+  echo two > src/app.py && git commit -qam "fix(x): change the thing"
+) >/dev/null 2>&1
+VC="$WORK/bin/ensemble-verify-check"
+section() { ( cd "$V" && bash "$BIN" --base "${1:-HEAD~1}" 2>/dev/null ) | awk '/^## Verification$/{on=1; next} /^## /{on=0} on && NF'; }
+assert_eq '- Not verified: missing' "$(section)" "a branch with no record says so, and keeps the section"
+(
+  cd "$V"
+  echo '{"reason":"private note","required":{"C1":"prints two","C2":"Break: empty input"}}' | "$VC" record --base HEAD~1
+  "$VC" begin --base HEAD~1; sleep 0.02
+  run=.test-output/qa/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$run"
+  jq -n --arg r "${run##*/}" '{run_id:$r, flows:[
+    {id:"C1",expected:"prints two",outcome:"Pass",observed:"two",expected_value:"two",command:"cat src/app.py"},
+    {id:"C2",expected:"Break: empty input",outcome:"Skip",reason:"no server at 10.0.0.9"}]}' > "$run/flows.json"
+  echo page > "$run/index.html"
+  "$VC" settle --base HEAD~1 --page "$run/index.html"
+) >/dev/null 2>&1
+assert_eq '- Not verified: blocked' "$(section)" "a blocked check is never reported as verified"
+( cd "$V" && "$VC" override --base HEAD~1 --words $'fine, `rm` it\r\x1b[31m closes #9' ) >/dev/null 2>&1
+out=$(section)
+assert_eq "- Not verified. Accepted by the user: \`fine, 'rm' it  [31m closes #9\`" "$out" "an override prints the user's words, with backticks and control characters gone"
+(
+  cd "$V"
+  "$VC" begin --base HEAD~1; sleep 0.02
+  while [ -e ".test-output/qa/$(date -u +%Y%m%dT%H%M%SZ)" ]; do sleep 0.1; done
+  run=.test-output/qa/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$run"
+  jq -n --arg r "${run##*/}" '{run_id:$r, flows:[
+    {id:"C2",expected:"Break: empty input",outcome:"Pass",observed:"usage, exit 2",comparison:"refused, as a user would expect",command:"./app"}]}' > "$run/flows.json"
+  echo page > "$run/index.html"
+  "$VC" settle --base HEAD~1 --page "$run/index.html"
+) >/dev/null 2>&1
+assert_eq '- verified (targeted): 2 checks, 0 carried from an earlier run' "$(section)" "a verified branch gives the depth and the counts"
+whole=$( cd "$V" && bash "$BIN" --base HEAD~1 2>/dev/null )
+assert_not_contains "$whole" ".test-output" "no local evidence path reaches the PR"
+assert_not_contains "$whole" "private note" "the record's reason stays local"
+(
+  cd "$V"
+  echo three > src/app.py && git commit -qam "fix(x): change it again"
+  echo '{"reason":"C2 reads it","affected":["C2"]}' | "$VC" record --base HEAD~2
+  "$VC" begin --base HEAD~2; sleep 0.02
+  while [ -e ".test-output/qa/$(date -u +%Y%m%dT%H%M%SZ)" ]; do sleep 0.1; done
+  run=.test-output/qa/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$run"
+  jq -n --arg r "${run##*/}" '{run_id:$r, flows:[
+    {id:"C2",expected:"Break: empty input",outcome:"Pass",observed:"usage, exit 2",comparison:"refused, as a user would expect",command:"./app"}]}' > "$run/flows.json"
+  echo page > "$run/index.html"
+  "$VC" settle --base HEAD~2 --page "$run/index.html"
+) >/dev/null 2>&1
+assert_eq '- verified (targeted): 2 checks, 1 carried from an earlier run' "$(section HEAD~2)" "a check kept from an earlier run is counted as carried"
+(
+  cd "$V" && git checkout -qb notes && echo hi > docs/n.md && git add docs && git commit -qm "docs(x): add a note"
+  echo '{"reason":"docs only","required":{}}' | "$VC" record --base HEAD~1
+) >/dev/null 2>&1
+assert_eq '- not applicable: nothing here changes what the product does' "$(section)" "a docs-only branch says verification did not apply"
 
 report

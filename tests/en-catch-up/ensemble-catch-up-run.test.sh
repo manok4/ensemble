@@ -3,6 +3,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$ROOT/tests/lib/assert.sh"
+. "$ROOT/tests/en-conductor/qa-fixture.sh"
 TEST_NAME="catch-up run evidence"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -35,9 +36,15 @@ git init -q --bare -b main "$scratch/remote"
 git remote add origin "$scratch/remote"
 git push -q origin main
 check '. == {"state":"absent"}' 'no active run is distinct from failure'
+# A trail from before the QA stage was retired still names the stage it is at.
+old_qa_trail failed >/dev/null
+check '.state=="present" and .next.stage=="qa" and .next.reason=="failed"' 'an older trail stopped in QA is still read'
+old_qa_trail passed >/dev/null
+check '.next.stage=="learn" and .next.requires==["learn_signal"]' 'an older trail with QA passed goes on to Learn'
+rm -rf .git/ensemble/conductor
 refused 2 'cannot pass a mutating command' resume
 run=$(trail start --route plan --request 'check "quotes"' --done-when 'safe to resume')
-trail log decision route options 'remote_present --no-ship'
+trail log decision route options remote_present
 git checkout -qb branch
 trail log stage plan skipped 'docs/a plan.md'
 plan=$(git rev-parse HEAD)
@@ -57,7 +64,7 @@ snapshot() {
   find .git/ensemble -type f -exec shasum {} + | sort
 }
 snapshot >"$scratch/before"
-check '.state=="present" and .request=="check \"quotes\"" and .goal=="safe to resume" and .next.action=="check" and .next.requires==["browser_qa"]' 'stopped run reports the original goal and required QA'
+check '.state=="present" and .request=="check \"quotes\"" and .goal=="safe to resume" and .next.action=="check" and .next.stage=="learn" and .next.requires==["learn_signal"]' 'stopped run reports the original goal and what comes next'
 assert_eq "$(trail next --json --resume | jq -cS .)" "$(bash "$reader" | jq -cS .next)" 'replay decision preserved'
 snapshot >"$scratch/after"
 cmp "$scratch/before" "$scratch/after" && pass 'read leaves state unchanged' || fail 'read wrote state'
@@ -102,6 +109,7 @@ printf 'ts\tstage\tqa\tbranch\t%s\tskipped\tneeds_browser false\n' "$build" >>"$
 git checkout -q --detach "$build"
 check '.next.reason=="detached"' 'detached head is a stop'
 git checkout -q -B branch "$build"
+sed -i.bak 's/	remote_present$/	remote_present --no-ship/' "$run"
 check '.next.action=="finish" and .next.reason=="shipping-disabled"' 'no-ship cannot suggest a push'
 mv "$run" "$scratch/raw"
 ln -s "$scratch/raw" "$run"

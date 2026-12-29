@@ -20,6 +20,8 @@ or auto-stashes, and the user decides what happens next.
 | Unit verification fails (9d) | Fix and re-run. **After two failed attempts on the same unit, stop** — show the test output and ask: retry, skip the unit, or abort. Guessing a third time is how a unit gets "fixed" by weakening its test. |
 | A 9f checkpoint fails (targeted tests / lint / typecheck) | Stop. Do not enter the unit it was guarding. Surface failing tests; offer investigate / `--commit-wip` / abort. |
 | Branch-level review verdict = `reject` | Pause and surface to the user before the post-build commit; never proceed to the audit as if approved |
+| A check still fails after two verification rounds (10.3a) | Stop as a failed build. Show the check, what was seen and what was tried. A `failed` check cannot be accepted. |
+| Verification is `blocked` or `missing` (10.3a) | Ask once: clear the cause, accept it in the user's own words, or stop. With no question tool, `needs-decision: verify: <reason>` per `references/post-build-protocol.md`. |
 | Peer subprocess attempts to modify files (D30 violation) | Detect via git status; revert; do not trust this round of findings; log violation |
 | `git restore` fails on a revert | Surface; abort the build; do not leave the working tree corrupted |
 | User Ctrl-C mid-unit | **Stop cleanly. No signal-time git operations.** Surface: current branch, current unit (with completion state), dirty files, last successful commit. Provide explicit resume instructions (`/en-build --from U<N>`). User invokes `/en-build --commit-wip` separately if a WIP commit is desired. |

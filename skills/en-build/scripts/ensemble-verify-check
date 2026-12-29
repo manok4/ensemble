@@ -1,0 +1,675 @@
+#!/usr/bin/env bash
+# ensemble-verify-check: how deep a branch must be verified, one result per
+# check, and whether earlier proof still holds. references/verify-check.md
+# states each action. Exit 0 on success, 1 when refused, 2 on bad usage.
+#
+# `settle`, and `record` when nothing needs checking, also count one verification
+# in the run ledger through the sibling ensemble-run-metrics, which never blocks.
+#
+# Keep JSON stdin on fd 3 while Python reads this bundled program.
+METRICS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ensemble-run-metrics" \
+exec python3 -I - "$@" 3<&0 <<'PYTHON'
+import argparse
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from fnmatch import fnmatchcase
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+RECIPE = ".claude/skills/verify/SKILL.md"
+RUNS = Path(".test-output/qa")
+TEST_FOLDERS = {"test", "tests", "__tests__", "__fixtures__", "__snapshots__", "e2e"}
+TEST_FILES = ("*.test.*", "*.spec.*", "*_test.*", "test_*.py", "conftest.py")
+PROSE = (".md", ".mdx", ".rst", ".txt")
+# The same two lists as PATH_WORDS in /en-review's ensemble-review-tier.
+RISK_WORDS = {
+    "auth": {
+        "auth", "oauth", "oauth2", "authn", "authz", "authentication", "authorization",
+        "login", "session", "sessions", "permissions", "rbac", "acl", "credentials",
+    },
+    "payments": {"payment", "payments", "billing", "invoices"},
+}
+RISK = re.compile(
+    r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(sorted(set().union(*RISK_WORDS.values())))
+)
+OUTCOMES = {"Pass": "pass", "Fail": "failed", "Skip": "blocked"}
+IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+ACCEPTED = ("verified", "not-applicable", "overridden")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def git(*args, refusal=None):
+    done = subprocess.run(["git", *args], capture_output=True, text=True)
+    if done.returncode:
+        raise ValueError(refusal or f"git {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout.rstrip("\n")
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate JSON key")
+    return obj
+
+
+def load(text):
+    obj = json.loads(text, object_pairs_hook=unique)
+    require(isinstance(obj, dict), "expected a JSON object")
+    return obj
+
+
+def nonblank(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def names(paths):
+    return ", ".join(paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
+
+
+# --- what changed ----------------------------------------------------------
+
+
+def inert(path):
+    *folders, name = path.split("/")
+    if TEST_FOLDERS & set(folders) or any(fnmatchcase(name, p) for p in TEST_FILES):
+        return True
+    if folders[:1] == [".github"] or "/.claude/skills/verify/" in "/" + path:
+        return True
+    return (name.endswith(PROSE) and folders[:1] in ([], ["docs"])
+            and not fnmatchcase(name, "requirements*.txt"))
+
+
+def listing(*args):
+    return [p for p in git(*args, "-z").split("\0") if p]
+
+
+def changed(before, after):
+    """Every path that differs. A failed listing raises, so it is never 'nothing'."""
+    return listing("diff", "--name-only", "--no-renames", "--no-ext-diff",
+                   "--ignore-submodules=none", before, after)
+
+
+def normalize(path):
+    """Both spellings, whole and split at camelCase, as /en-review's ensemble-review-tier reads them.
+    Splitting alone would lose a word written with a capital inside it, such as OAuth2 or LogIn."""
+    split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", path)
+    split = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", split).lower()
+    return path.lower() + "\n" + re.sub(r"(?<![a-z0-9])o_auth", "oauth", split)
+
+
+def app_changes(before, after):
+    return [p for p in changed(before, after) if not inert(p)] if before != after else []
+
+
+def unstaged():
+    return listing("diff", "--name-only", "--no-renames", "--no-ext-diff",
+                   "--ignore-submodules=none")
+
+
+def untracked():
+    return listing("ls-files", "--others", "--exclude-standard")
+
+
+def tree_of(ref):
+    return git("rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{tree}",
+               refusal=f"no such tree: {ref}")
+
+
+def snapshot(ref, clean=True):
+    require(not git("rev-parse", "--show-prefix"), "run at the repository root")
+    dirty = unstaged()
+    require(not (clean and dirty), f"unstaged tracked edits, review them first: {names(dirty)}")
+    branch = git("symbolic-ref", "--quiet", "HEAD", refusal="detached HEAD, switch to a branch")
+    ref = ref or git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD",
+                     refusal="supply --base when origin/HEAD is unavailable")
+    commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}",
+                 refusal=f"no such base: {ref}")
+    return dict(branch=branch, base=git("merge-base", commit, "HEAD", refusal="no merge base"),
+                tree=git("write-tree"), dirty=dirty)
+
+
+def moved_since(state, scope, compare=app_changes):
+    """App paths that changed after the recorded tree, or every path with compare=changed."""
+    try:
+        return compare(state["tree"], scope["tree"])
+    except ValueError:
+        return ["(git no longer holds the verified tree)"]
+
+
+# --- the plan --------------------------------------------------------------
+
+
+def read_plan(plan):
+    """The plan's `Browser B<N>` lines, and whether a unit is high risk."""
+    path = Path(plan)
+    require(not path.is_absolute() and ".." not in path.parts, "use a repo-relative plan")
+    require(path.resolve() == path.absolute() and path.is_file(), "linked or missing plan")
+    checks = {}
+    unit = fence = None
+    approach = isolated = has_check = high = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if fence:
+            if re.fullmatch(r"\s*" + fence[0] + "{%d,}" % len(fence) + r"\s*", line):
+                fence = None
+            continue
+        opening = re.match(r"\s*(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+            continue
+        if line.startswith("#"):
+            unit = re.match(r"### U[0-9]+\b", line)
+            approach = isolated = has_check = False
+        if line.startswith("- **"):
+            approach = line.startswith("- **Approach:**")
+        if unit and re.match(r"- \*\*Risk:\*\*\s*`?(?:high|destructive)\b", line):
+            high = True
+        if not re.match(r"^\s*[-*+]\s+Browser\s+(?:B[0-9]|none\b|\S+:)", line, re.I):
+            continue
+        match = re.fullmatch(r"  - Browser (B[1-9][0-9]*|none): (.+)", line)
+        require(unit and approach and match and match[2].strip(), "invalid Browser marker")
+        key = match[1]
+        require(not isolated and not (has_check and key == "none"), "mixed Browser markers")
+        if key == "none":
+            isolated = True
+        else:
+            require(key not in checks, f"duplicate scenario {key}")
+            checks[key] = match[2]
+            has_check = True
+    return checks, high
+
+
+def plan_for(args, state):
+    """The plan to read now. A reviewed plan may move to completed/, and no further."""
+    old = state.get("plan")
+    moved = old and old.replace("docs/plans/active/", "docs/plans/completed/")
+    if old and not Path(old).exists() and Path(moved).exists():
+        old, moved = moved, old
+    require(not args.plan or not old or args.plan in (old, moved),
+            f"this branch was recorded with {old}, reconcile the plans first")
+    return old or args.plan
+
+
+# --- depth -----------------------------------------------------------------
+
+
+def assess_depth(scope, planned, high, checks):
+    paths = changed(scope["base"], scope["tree"])
+    app = [p for p in paths if not inert(p)]
+    pages = {k for k in [*planned, *checks] if k.startswith("B")}
+    risky = [p for p in app if RISK.search(normalize(p))]
+    if not app and not checks:
+        depth, reason = "none", "only inert paths changed" if paths else "nothing changed"
+    elif high:
+        depth, reason = "full", "a plan unit is high risk or destructive"
+    elif risky:
+        depth, reason = "full", f"auth or payments path: {names(risky)}"
+    elif len(pages) >= 4:
+        depth, reason = "full", f"{len(pages)} browser checks"
+    elif pages:
+        depth, reason = "browser", f"browser checks: {', '.join(sorted(pages))}"
+    else:
+        depth, reason = "targeted", "app code changed and no browser check is known"
+    return dict(depth=depth, reason=reason, app_paths=app, inert=len(paths) - len(app))
+
+
+# --- the record ------------------------------------------------------------
+
+
+def add_checks(checks, additions, tree):
+    for key, expected in additions.items():
+        if key in checks:
+            require(checks[key]["expected"] == expected, f"conflicting expectation for {key}")
+        else:
+            checks[key] = dict(expected=expected, status="open", reason=None, run=None,
+                               tree=tree, carried=False)
+
+
+def reopen(check):
+    # Kept until the check passes, so reopening a failure cannot make it acceptable.
+    if check["status"] == "failed":
+        check["failure"] = dict(tree=check["tree"], reason=check["reason"])
+    check.update(status="open", reason=None, run=None, carried=False)
+
+
+def refresh(state, scope, args):
+    """Bring the plan, its checks and the depth up to date on this tree."""
+    state["plan"] = plan_for(args, state)
+    planned, high = read_plan(state["plan"]) if state["plan"] else ({}, False)
+    depth = assess_depth(scope, planned, high, state["checks"])
+    if depth["depth"] != "none":
+        add_checks(state["checks"], planned, scope["tree"])
+    state.update(base=scope["base"], tree=scope["tree"], depth=depth["depth"])
+
+
+def complete(state):
+    checks = state["checks"]
+    require(checks or state["depth"] == "none",
+            f"no checks recorded, and this change needs {state['depth']} verification")
+    steps = [c["expected"] for k, c in checks.items() if k.startswith("C")]
+    require(not steps or any(s.startswith("Break: ") for s in steps),
+            "one C check must start with 'Break: ' and try to break the change")
+
+
+def record(args, scope, state):
+    with os.fdopen(3, encoding="utf-8") as source:
+        data = load(source.read())
+    require(set(data) <= {"reason", "required", "affected"}, "unknown key in the record")
+    require(nonblank(data.get("reason")), "give the reason")
+    affected = data.get("affected")
+    required = data.get("required", {})
+    require(isinstance(required, dict), "required is a map of check IDs to results")
+    for key, expected in required.items():
+        require(re.fullmatch(r"[BC][1-9][0-9]*", key) and nonblank(expected),
+                "expected a B or C number and its result")
+    require(affected is None or affected == "all" or
+            isinstance(affected, list) and all(isinstance(i, str) for i in affected),
+            "affected is a list of check IDs or \"all\"")
+    state = state or new_state(scope)
+    checks = state["checks"]
+    paths = moved_since(state, scope)
+    settled = any(c["status"] != "open" for c in checks.values())
+    during = moved_since(state, scope, changed) if state.get("attempt") else []
+    if affected is None:
+        # An inert edit counts here too: whoever is checking must not change the tree.
+        require(not during, f"the tree changed during the attempt: {names(during)}")
+        require(not (paths and settled), f"app code changed, name the affected checks: {names(paths)}")
+    require("required" in data or affected is not None, "supply the required map")
+    if during:
+        # Naming what a change affects also ends an attempt nobody settled.
+        state.pop("attempt", None)
+    add_checks(checks, required, scope["tree"])
+    refresh(state, scope, args)
+    if affected is not None:
+        ids = list(checks) if affected == "all" else affected
+        unknown = [i for i in ids if i not in checks]
+        require(not unknown, f"unknown check: {', '.join(unknown)}")
+        require(affected == "all" or not any(p.startswith("(git") for p in paths),
+                "git no longer holds the verified tree, so affected must be \"all\"")
+        for key, check in checks.items():
+            if key in ids or (paths and check["status"] in ("failed", "blocked")):
+                reopen(check)
+            elif paths and check["status"] == "pass":
+                check.update(tree=scope["tree"], carried=True)
+    has_open = any(c["status"] == "open" for c in checks.values())
+    require(has_open or not (paths and checks),
+            f"app code changed, name at least one affected check or \"all\": {names(paths)}")
+    if checks or affected is None:
+        # With no check to reopen the verdict stays missing, and `begin` goes on.
+        complete(state)
+    if has_open:
+        # An override accepts what was known when the user gave it.
+        state.pop("override", None)
+        state.pop("frozen", None)
+    state["reason"] = data["reason"]
+    return state
+
+
+def new_state(scope):
+    return dict(version=2, branch=scope["branch"], base=scope["base"], tree=scope["tree"],
+                plan=None, reason="", depth="none", checks={}, runs=0)
+
+
+def utc(ns):
+    return datetime.fromtimestamp(ns // 10**9, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def hide_runs():
+    """Evidence must not count as a change, or it would cancel the tests' receipt."""
+    root = RUNS.parent
+    ignored = subprocess.run(["git", "check-ignore", "-q", str(RUNS / "run")]).returncode == 0
+    if not ignored and not root.is_symlink() and not (root / ".gitignore").exists():
+        root.mkdir(exist_ok=True)
+        (root / ".gitignore").write_text("*\n")
+
+
+def begin(args, scope, state):
+    if not state:
+        state = dict(new_state(scope), reason="started from the plan and the diff")
+    checks = state["checks"]
+    paths = moved_since(state, scope)
+    require(not paths or all(c["status"] == "open" for c in checks.values()),
+            f"app code changed, record the affected checks first: {names(paths)}")
+    refresh(state, scope, args)
+    for check in checks.values():
+        if check["status"] in ("failed", "blocked"):
+            reopen(check)
+    state.pop("override", None)
+    state.pop("frozen", None)
+    hide_runs()
+    now = time.time_ns()
+    state["attempt"] = dict(started=now, untracked=untracked())
+    # A run directory can only be new in this second or a later one.
+    if (RUNS / utc(now)).exists():
+        state["used"] = utc(now)
+    return state
+
+
+# --- evidence --------------------------------------------------------------
+
+
+def run_files(run):
+    page = Path.cwd() / RUNS / run / "index.html"
+    ledger = page.with_name("flows.json")
+    for item in (page, ledger):
+        require(item.resolve() == item and item.is_file(), f"linked or missing evidence: {item.name}")
+    return page, ledger
+
+
+def read_rows(run, ledger):
+    data = load(ledger.read_text(encoding="utf-8"))
+    flows = data.get("flows")
+    require(data.get("run_id") == run and isinstance(flows, list), "invalid ledger")
+    rows = {}
+    for row in flows:
+        key = row.get("id") if isinstance(row, dict) else None
+        require(nonblank(key) and key == key.strip() and key not in rows, "invalid flow ID")
+        require(row.get("outcome") in OUTCOMES, f"no final outcome for {key}")
+        rows[key] = row
+    return rows
+
+
+def row_digest(row):
+    return digest(json.dumps(row, sort_keys=True).encode())
+
+
+def is_image(path, since):
+    if path.suffix.lower() not in IMAGES or path.is_symlink() or not path.is_file():
+        return False
+    stat = path.stat()
+    return stat.st_size > 0 and stat.st_mtime_ns > since
+
+
+def judge(key, check, row, folder, since):
+    """The status a ledger row earns, once the row is fit to be believed."""
+    status = OUTCOMES[row["outcome"]]
+    require(row.get("expected", check["expected"] if status == "blocked" else None)
+            == check["expected"], f"changed expectation for {key}")
+    require(status == "pass" or nonblank(row.get("reason")), f"give the reason for {key}")
+    if status == "blocked":
+        return status
+    require(nonblank(row.get("observed")), f"missing observation for {key}")
+    if status == "pass" and "expected_value" in row:
+        require(row["observed"] == row["expected_value"],
+                f"the observed value does not match for {key}")
+    elif status == "pass":
+        require(nonblank(row.get("comparison")), f"explain the comparison for {key}")
+    if key.startswith("C"):
+        require(nonblank(row.get("command")), f"name the command that was run for {key}")
+    else:
+        shots = row.get("screenshots")
+        require(isinstance(shots, list) and shots and all(
+            nonblank(s) and Path(s).name == s and is_image(folder / s, since) for s in shots),
+            f"missing, linked, empty or old screenshot file for {key}")
+    return status
+
+
+def settle(args, scope, state):
+    attempt = state.get("attempt")
+    require(attempt, "no open attempt, run begin first")
+    paths = changed(state["tree"], scope["tree"])
+    require(not paths, f"the tree changed during the attempt: {names(paths)}")
+    checks = state["checks"]
+    complete(state)
+
+    start, now, run = attempt["started"], time.time_ns(), args.page.parent.name
+    require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", run) and utc(start) <= run <= utc(now)
+            and run != state.get("used"), "the run directory is not from this attempt")
+    page, ledger = run_files(run)
+    require(args.page.absolute() == page, "unexpected page path")
+    for item in (page, ledger):
+        stat = item.stat()
+        require(stat.st_size and start < stat.st_mtime_ns <= now, f"empty or stale {item.name}")
+
+    rows = read_rows(run, ledger)
+    for key, row in rows.items():
+        require(key in checks or row["outcome"] == "Pass",
+                f"{key} did not pass and is not a recorded check, record it first")
+    results = {}
+    for key, check in checks.items():
+        require(key in rows or check["status"] != "open", f"no result for {key}")
+        if key in rows and (check["status"] == "open" or rows[key]["outcome"] != "Pass"):
+            results[key] = judge(key, check, rows[key], page.parent, start)
+    for key, status in results.items():
+        checks[key].update(status=status, reason=rows[key].get("reason") or None, run=run,
+                           tree=scope["tree"], carried=False, row=row_digest(rows[key]),
+                           page=digest(page.read_bytes()))
+        if status == "pass":
+            checks[key].pop("failure", None)
+    state["used"] = run
+    state["runs"] += 1
+    state["seconds"] = (now - start) // 10**9
+    ready = attempt.get("ready")
+    state["ready_s"] = None if ready is None else (ready - start) // 10**9
+    del state["attempt"]
+    new = sorted(set(untracked()) - set(attempt["untracked"]))
+    if new:
+        print(f"verify-check: warning: new untracked files: {names(new)}", file=sys.stderr)
+    return state
+
+
+def evidence_intact(state):
+    for key, check in state["checks"].items():
+        page, ledger = run_files(check["run"])
+        row = read_rows(check["run"], ledger).get(key)
+        require(row and row_digest(row) == check["row"] and digest(page.read_bytes()) == check["page"],
+                f"the evidence for {key} changed after it was settled")
+
+
+# --- the verdict -----------------------------------------------------------
+
+
+def plan_gap(state, plan):
+    """What a reviewed plan asks for that the record never took in."""
+    if state["depth"] == "none" or not (plan or state["plan"]):
+        return None
+    try:
+        path = plan_for(argparse.Namespace(plan=plan), state)
+        if not plan and not Path(path).is_file():
+            return None  # a local copy that is gone, and nobody named another
+        planned, _ = read_plan(path)
+    except (ValueError, OSError) as error:
+        return str(error)
+    absent = [k for k, text in planned.items()
+              if state["checks"].get(k, {}).get("expected") != text]
+    return f"not recorded as the plan states: {', '.join(absent)}" if absent else None
+
+
+def verdict(state, scope, plan=None):
+    """(verdict, reason), derived from the results. The first match wins."""
+    checks = state.get("checks", {})
+
+    def having(status):
+        return [f"{k}: {c['reason']}" if c["reason"] else k
+                for k, c in checks.items() if c["status"] == status]
+
+    if having("failed"):
+        return "failed", "; ".join(having("failed"))
+    accepted = state.get("override")
+    if accepted and not [p for p in scope["dirty"] if not inert(p)] \
+            and not moved_since(accepted, scope):
+        return "overridden", accepted["words"]
+    if not state:
+        return "missing", "nothing is recorded for this branch"
+    if having("open"):
+        return "missing", f"not run yet: {', '.join(having('open'))}"
+    if not checks and state["depth"] != "none":
+        return "missing", f"no checks recorded, and this change needs {state['depth']} verification"
+    paths = moved_since(state, scope)
+    if paths:
+        return "stale", f"app code changed since verification: {names(paths)}"
+    if scope["dirty"]:
+        return "stale", f"unstaged edits: {names(scope['dirty'])}"
+    if plan_gap(state, plan):
+        return "missing", plan_gap(state, plan)
+    unrecorded = [] if checks else app_changes(scope["base"], scope["tree"])
+    if unrecorded:
+        # Recorded as nothing to verify, against another base.
+        return "missing", f"no checks recorded for {names(unrecorded)}"
+    if having("blocked"):
+        return "blocked", "; ".join(having("blocked"))
+    return ("verified" if checks else "not-applicable"), state["reason"]
+
+
+def override(args, scope, state):
+    require(nonblank(args.words), "give the user's own words")
+    now, reason = verdict(state, scope, args.plan)
+    allowed = ("blocked", "missing", "stale") if args.unverified else ("blocked",)
+    require(now in allowed, f"cannot override: the verdict is {now} ({reason})")
+    state = state or new_state(scope)
+    failed = [f"{k}: {c['failure']['reason']}" for k, c in state["checks"].items()
+              if c.get("failure") and not moved_since(c["failure"], scope)]
+    require(not failed, f"cannot override: this code failed {'; '.join(failed)}")
+    if not state["checks"]:
+        refresh(state, scope, args)
+    state["override"] = dict(words=args.words.strip(), tree=scope["tree"])
+    return state
+
+
+def verify(args, scope, state):
+    now, reason = verdict(state, scope, args.plan)
+    require(now in ACCEPTED, f"{now}: {reason}")
+    if now == "verified":
+        evidence_intact(state)
+    if args.push:
+        require(scope["tree"] == state.get("frozen") == tree_of("HEAD"),
+                "this is not the frozen tree, run verify --freeze after the last commit")
+    if args.freeze:
+        state["frozen"] = scope["tree"]
+    return state
+
+
+def recipes(app):
+    found = set()
+    for path in app:
+        for folder in Path(path).parents:
+            if (folder / RECIPE).is_file():
+                found.add((folder / RECIPE).as_posix())
+    return sorted(found, key=lambda p: (-p.count("/"), p)) or ["none"]
+
+
+# --- command line ----------------------------------------------------------
+
+
+def parse():
+    parser = argparse.ArgumentParser(prog="ensemble-verify-check")
+    actions = parser.add_subparsers(dest="action", required=True)
+    for name in ("depth", "record", "show", "begin", "ready", "settle", "override", "verdict",
+                 "verify", "recipe"):
+        action = actions.add_parser(name)
+        action.add_argument("--base", help="target ref, defaults to origin/HEAD")
+        action.add_argument("--plan")
+        if name == "settle":
+            action.add_argument("--page", type=Path, required=True)
+        if name == "override":
+            action.add_argument("--words", required=True)
+            action.add_argument("--unverified", action="store_true")
+        if name == "verify":
+            mode = action.add_mutually_exclusive_group()
+            mode.add_argument("--freeze", action="store_true")
+            mode.add_argument("--push", action="store_true")
+    holds = actions.add_parser("holds")
+    holds.add_argument("--from", dest="before", required=True)
+    holds.add_argument("--to", dest="after", required=True)
+    return parser.parse_args()
+
+
+def save(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as out:
+        json.dump(state, out)
+    os.replace(out.name, path)
+
+
+def count_verification(state, scope):
+    """Names and counts only. The run ledger never holds a branch or a path."""
+    checks = state["checks"].values()
+    event = dict(verdict=verdict(state, scope)[0], depth=state["depth"], checks=len(checks),
+                 carried=sum(c["carried"] for c in checks), run=state["runs"],
+                 ready_s=state.get("ready_s"), seconds=state.get("seconds"))
+    try:
+        subprocess.run(["bash", os.environ["METRICS"], "emit", "--kind", "verification",
+                        "--json", json.dumps(event)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, KeyError, subprocess.SubprocessError):
+        pass
+
+
+def main():
+    args = parse()
+    if args.action == "holds":
+        paths = app_changes(tree_of(args.before), tree_of(args.after))
+        require(not paths, f"app code changed: {names(paths)}")
+        return
+    reads_dirty = args.action in ("show", "verdict", "ready", "recipe")
+    scope = snapshot(args.base, clean=not reads_dirty)
+    if args.action == "recipe":
+        print("\n".join(recipes(app_changes(scope["base"], scope["tree"]))))
+        return
+    name = digest(scope["branch"].encode()) + ".json"
+    path = Path(git("rev-parse", "--git-path", "ensemble/verify")) / name
+    state = {}
+    if path.exists():
+        state = load(path.read_text())
+        require(state.get("version") == 2 and state.get("branch") == scope["branch"],
+                "invalid verification record")
+
+    if args.action == "depth":
+        plan = plan_for(args, state)
+        planned, high = read_plan(plan) if plan else ({}, False)
+        print(json.dumps(assess_depth(scope, planned, high, state.get("checks", {}))))
+        return
+    if args.action == "verdict":
+        now, reason = verdict(state, scope, args.plan)
+        checks = state.get("checks", {})
+        out = dict(verdict=now, depth=state.get("depth"), reason=reason, checks=len(checks),
+                   carried=sum(c["carried"] for c in checks.values()), runs=state.get("runs", 0),
+                   tree_hash=scope["tree"])
+        if now == "overridden":
+            out["override"] = state["override"]["words"]
+        print(json.dumps(out))
+        return
+
+    if args.action == "record":
+        state = record(args, scope, state)
+    elif args.action == "begin":
+        state = begin(args, scope, state)
+    elif args.action == "override":
+        state = override(args, scope, state)
+    elif args.action == "verify":
+        state = verify(args, scope, state)
+    else:
+        require(state, "nothing is recorded for this branch")
+        if args.action == "ready":
+            require(state.get("attempt"), "no open attempt, run begin first")
+            state["attempt"].setdefault("ready", time.time_ns())
+        elif args.action == "settle":
+            state = settle(args, scope, state)
+    if args.action not in ("show", "verify") or getattr(args, "freeze", False):
+        save(path, state)
+    if args.action == "settle" or (args.action == "record" and not state["checks"]):
+        count_verification(state, scope)
+    print(json.dumps(state))
+    if args.action == "settle":
+        short = [f"{k} {c['status']}" for k, c in state["checks"].items() if c["status"] != "pass"]
+        require(not short, "; ".join(short))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        sys.exit(f"verify-check: {error}")
+PYTHON

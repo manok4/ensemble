@@ -241,7 +241,7 @@ OpenAI's terms for Codex Cloud (Path A) tie usage to your ChatGPT/Codex plan. Th
 ## Where this fits in the Ensemble flow
 
 ```
-/en-plan → /en-build → /en-review → /en-qa → /en-ship
+  /en-plan → /en-build (reviews, verifies) → /en-ship
                                                   │
                                                   ▼
                                             [PR opened]

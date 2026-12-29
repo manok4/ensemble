@@ -455,7 +455,7 @@ assert_contains "$(grep -F 'Secret scan' "$REPO_ROOT/skills/en-ship/references/s
 for want in '--outgoing <base-ref>' 'NOTICE' '## Remedy by source'; do
   assert_contains "$(cat "$REF")" "$want" "secret-patterns.md documents $want"
 done
-step7=$(awk '/^7\. \*\*Resolve what to commit/{f=1} f&&/^8\. /{exit} f' "$SHIP")
+step7=$(awk '/^7\. \*\*Resolve what to commit/{f=1} f&&/^7a\. /{exit} f' "$SHIP")
 last7=$(printf '%s\n' "$step7" | grep -v '^[[:space:]]*$' | tail -1)
 assert_contains "$last7" "step 6's \`--staged\` scan" "step 7 ends with the staged scan, after any scope revision"
 

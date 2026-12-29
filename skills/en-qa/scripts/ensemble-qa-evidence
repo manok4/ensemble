@@ -5,13 +5,17 @@
 # uses. This script does every mechanical step after the recorder stops, so the
 # skill's prose only says when to call it.
 #
-# Two rules hold on every path:
+# Three rules hold on every path:
 #   - The recorder's file is only ever read. Every write goes to a temp name in
 #     the run dir and is renamed into place after it succeeds, and a source that
 #     already sits where the output would go is left alone.
 #   - Evidence never fails a QA run. `video` prints `video: unavailable: <why>`
 #     and exits 0 rather than erroring; a filename is printed only when that
 #     file exists and is non-empty.
+#   - `link` serves the whole run dir, so `page` masks credentials in flows.json
+#     itself as well as on the page. An `expected` text stays as recorded,
+#     with a warning. It knows common shapes, not every secret:
+#     the writer still names a variable instead of its value.
 #
 # Usage:
 #   ensemble-qa-evidence video --run-dir <dir> --flow <id> --src <path>
@@ -142,6 +146,75 @@ except Exception:
 if not isinstance(data, dict) or not isinstance(data.get("flows"), list):
     sys.exit(3)
 
+# A value that only names a variable is the safe way to write it, so it stays.
+NAMED = re.compile(r"^(?:(?:Bearer|Basic|Token)\s+|[\w.@$-]*:)?\$(?:\w+|\{\w+\})$", re.I)
+SECRET_NAME = (r"[\w-]*(?:token|passw(?:or)?d|passphrase|secret|credential|session[_-]?id"
+               r"|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*")
+Q = r"""\\*["']"""  # a quote, which a shell string may have escaped
+VALUE = r"""(?:"[^"]*"|'[^']*'|\\+"[^"]*"|[^\s"'&,;]+)"""
+MASKS = [re.compile(p, re.I) for p in (
+    r"(?P<keep>\b(?:proxy-authorization|authorization|set-cookie|cookie|x-[\w-]*(?:key|token))"
+    r"(?:" + Q + r")?\s*:\s*(?:" + Q + r""")?)(?P<value>[^"'\\\n]+)""",
+    r"(?P<keep>://)(?P<value>[^\s/@\"']+)(?=@)",
+    r"(?P<keep>(?<!\S)(?:-u|--user|--proxy-user)(?:\s+|=)?)"
+    r"""(?P<value>"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s:"']+:\S+)""",
+    r"(?P<keep>(?<!\S)(?:-b|--cookie)(?:\s+|=)?)(?P<value>(?:\"[^\"]*=[^\"]*\"|'[^']*=[^']*'|[^\s=\"']+=\S+))",
+    r"(?P<keep>--" + SECRET_NAME + r"\s+)(?P<value>" + VALUE + ")",
+    r"(?P<keep>(?<![\w-])" + SECRET_NAME + r"(?:" + Q + r")?\s*[=:]\s*)(?P<value>" + VALUE + ")",
+    r"(?P<keep>\b(?:Bearer|Basic)\s+)(?P<value>[\w.~+/=-]{8,})",
+    r"(?P<keep>)(?P<value>\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}"
+    r"|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]*))",
+)]
+
+# `settle` compares id and expected with the record, and the rest are file names.
+# expected is written from the plan before anything runs, and is masked on the page.
+AS_WRITTEN = ("id", "expected", "video", "screenshots")
+
+def mask(v):
+    if isinstance(v, dict):
+        return {k: x if k in AS_WRITTEN else mask(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [mask(x) for x in v]
+    if not isinstance(v, str):
+        return v
+    def swap(m):
+        bare = m.group("value").strip().strip("\"'")
+        return m.group(0) if NAMED.match(bare) or "[masked]" in bare else m.group("keep") + "[masked]"
+    for pattern in MASKS:
+        v = pattern.sub(swap, v)
+    return v
+
+def replace(name, text):
+    target = os.path.join(d, name)
+    tmp = os.path.join(d, ".%s.tmp.%d" % (name, os.getpid()))
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, target)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        print("page: could not write %s: %s" % (target, e), file=sys.stderr)
+        sys.exit(4)
+
+masked = mask(data)
+# Two different values can mask to the same text, and `settle` compares them
+# after this. Say so in the masked text, so a mismatch stays one.
+for was, now in zip(data["flows"], masked["flows"]):
+    if (isinstance(was, dict) and isinstance(now.get("expected_value"), str)
+            and was.get("observed") != was["expected_value"] and now.get("observed") == now["expected_value"]):
+        now["expected_value"] += " (not the observed value)"
+if masked != data:
+    replace("flows.json", json.dumps(masked, indent=2, ensure_ascii=False) + "\n")
+    print("page: masked a credential in flows.json; write a variable name, not its value", file=sys.stderr)
+    data = masked
+shown = [str(f.get("id")) for f in data["flows"] if isinstance(f, dict) and mask(f.get("expected")) != f.get("expected")]
+if shown:
+    print("page: flows.json may show a credential in the expected text of %s, which settle must match; "
+          "check it before sharing this run" % ", ".join(shown), file=sys.stderr)
+
 def esc(v):
     return html.escape("" if v is None else str(v), quote=True)
 
@@ -166,9 +239,9 @@ for fl in data["flows"]:
     out.append('<section class="flow">')
     out.append('<h2><span class="id">%s</span> %s <span class="outcome o-%s">%s</span></h2>'
                % (esc(fl.get("id")), esc(fl.get("name")), outcome.lower(), outcome))
-    for key in ("expected", "observed"):
+    for key in ("expected", "observed", "command"):
         if fl.get(key):
-            out.append('<p><strong>%s</strong> %s</p>' % (key.capitalize(), esc(fl[key])))
+            out.append('<p><strong>%s</strong> %s</p>' % (key.capitalize(), esc(mask(fl[key]))))
     if fl.get("reason"):
         out.append('<p class="reason">%s</p>' % esc(fl.get("reason")))
     v = fl.get("video")
@@ -226,19 +299,7 @@ code { overflow-wrap: anywhere; }
 </html>
 """ % {"run": run_id, "body": "\n".join(out)}
 
-target = os.path.join(d, "index.html")
-tmp = os.path.join(d, ".index.html.tmp.%d" % os.getpid())
-try:
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(page)
-    os.replace(tmp, target)
-except OSError as e:
-    try:
-        os.unlink(tmp)
-    except OSError:
-        pass
-    print("page: could not write %s: %s" % (target, e), file=sys.stderr)
-    sys.exit(4)
+replace("index.html", page)
 PY
   rc=$?
   # The heredoc exits 3 for an unreadable ledger and 4 for a failed write.

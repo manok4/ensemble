@@ -8,7 +8,7 @@
 #   USER-INVOKED ONLY      disable-model-invocation; nothing invokes it, so it
 #                          carries no CONTRACT.md.
 #   ORDER                  preflight, triage, branch, understand, change, risk
-#                          re-check, commit, review, receipt, ship.
+#                          re-check, commit, review, verify, receipt, ship.
 #   BUG PATH ONLY          /en-debug is invoked for a bug, never up front for an
 #                          improvement, and only a convergent verdict proceeds.
 #   PRECEDENCE             the user's word beats a Linear Bug label.
@@ -52,7 +52,7 @@ assert_contains "$preflight" 'Read `references/run-metrics.md` only' 'Fix reserv
 # The number of the first Process step whose line matches a pattern.
 step_of() { awk -v pat="$1" '/^## Process/{on=1; next} /^## /{on=0} on && /^[0-9]+\. / && $0 ~ pat {sub(/\..*/, ""); print; exit}' "$SK"; }
 # The lines of Process step N, one per output line, sub-bullets included.
-step_lines() { awk -v n="$1" '/^## Process/{on=1; next} /^## /{on=0} on && /^[0-9]+\. /{cur=$0; sub(/\..*/, "", cur)} on && cur==n' "$SK"; }
+step_lines() { awk -v n="$1" '/^## Process/{on=1; next} /^## /{on=0} on && /^[0-9]+[a-z]?\. /{cur=$0; sub(/\..*/, "", cur)} on && cur==n' "$SK"; }
 # The whole text of Process step N on one line.
 step_text() { step_lines "$1" | tr '\n' ' '; }
 # The first line of Process step N that also matches an extended regex.
@@ -356,17 +356,49 @@ case "$orch" in *'never lifts a risk stop'*'edits and commits in place'*|*'edits
 
 # A run that never reaches /en-ship has nothing else to commit round 2's edits,
 # and `ready` promises a reviewed, committed branch.
-grep -E '^ *- \*\*Round 2\.\*\*' "$SK" | grep -qF 'When the run will not ship, commit them as `fix(review): <subject>` before the Receipt gate' \
-  && pass "a run that will not ship commits round 2's edits before the Receipt gate" \
+grep -E '^ *- \*\*Round 2\.\*\*' "$SK" | grep -qF 'When the run will not ship, commit them as `fix(review): <subject>` before the Verify step' \
+  && pass "a run that will not ship commits round 2's edits before the Verify step" \
   || fail "round 2 must commit its safe_auto edits when no /en-ship will"
 
-if awk '/^10\. / {receipt=NR} /^10a\. / {gate=NR} /^11\. / {ship=NR} END {exit !(receipt && receipt<gate && gate<ship)}' "$SK"; then
-  pass "browser gate between receipt and Ship"
-else
-  fail "Fix must check browser coverage before Ship"
-fi
-for clause in '/en-qa --browser --no-fix' 'even under `--no-ship`' 'missing URL' 'observed' 'en-fix: stopped'; do
-  grep -qF -- "$clause" "$SK" && pass "browser gate: $clause" || fail "missing $clause"
+# --- verification sits between review and the receipt (EN56 U5) ---
+# Its fixes are app code. Below the receipt gate they would cancel the receipt
+# it had just read, and Ship would push code no review or check had seen.
+verify_order() { # <SKILL.md>
+  awk '/^9\. \*\*Review/ {review=NR} /^9a\. \*\*Verify\*\*/ {verify=NR} /^10\. \*\*Receipt gate/ {receipt=NR} /^11\. \*\*Ship/ {ship=NR}
+       END {exit !(review && review<verify && verify<receipt && receipt<ship)}' "$1"
+}
+# The lines of step 9a.
+verify_step() { awk '/^9a\. /{on=1} /^10\. /{on=0} on' "$1"; }
+stops_on_blocked() { verify_step "$1" | grep -F '**`blocked` or `missing`:**' | grep -qF 'it neither ships nor returns `ready`'; }
+# A clean review must go to Verify too, not over it.
+review_leads_to_verify() { ! awk '/^9\. \*\*Review/{on=1} /^9a\. /{on=0} on' "$1" | grep -q 'Receipt gate'; }
+verify_order "$SK";     assert_exit_code 0 $? "review, verify, receipt gate, ship, in that order"
+review_leads_to_verify "$SK"; assert_exit_code 0 $? "no review round goes past Verify to the receipt gate"
+stops_on_blocked "$SK"; assert_exit_code 0 $? "a check that could not run is never done"
+vtext=$(verify_step "$SK")
+for clause in '/en-qa --verify --base <default branch>' 'even under `--no-ship`' 'the first check repeats the reported steps' \
+              'commit both as `fix(qa): <subject>`' 'A second failure stops the run' \
+              "run the Risk re-check, then the Review step's command once more" 'outside the two-round limit' \
+              "pass the user's own words to \`override --words\`" 'never accept a `failed` check' \
+              'because a commit here would cancel the receipt'; do
+  assert_contains "$vtext" "$clause" "verify step: ${clause:0:60}"
 done
+assert_contains "$orch" '`en-fix: needs-decision verify: <reason>`' "a blocked check returns to the caller"
+[ ! -e "$REPO_ROOT/skills/en-fix/references/browser-check.md" ] && ! grep -qF -- '--no-fix' "$SK" \
+  && pass "the old browser gate is gone" || fail "the old browser gate is gone"
+
+W=$(mktemp -d)
+python3 - "$SK" "$W" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+step = re.search(r"^9a\. .*?(?=^10\. )", s, re.S | re.M).group(0)
+open(sys.argv[2] + "/late", "w").write(s.replace(step, "").replace("\n11. **Ship", "\n" + step + "11. **Ship"))
+open(sys.argv[2] + "/past", "w").write(s.replace("Otherwise go to the Verify step", "Otherwise go to the Receipt gate"))
+open(sys.argv[2] + "/done", "w").write(s.replace("it neither ships nor returns `ready`", "say so and ship"))
+PY
+verify_order "$W/late";     assert_exit_code 1 $? "control: verification below the receipt gate is caught"
+review_leads_to_verify "$W/past"; assert_exit_code 1 $? "control: a clean review that skips Verify is caught"
+stops_on_blocked "$W/done"; assert_exit_code 1 $? "control: a blocked check treated as done is caught"
+rm -rf "$W"
 
 report

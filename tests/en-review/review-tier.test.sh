@@ -191,6 +191,10 @@ assert_eq "0" "$(field lines)" "and its lines still do not count"
 # --- honest risky changes the first word list missed ------------------------------
 in_repo 'plain_lines 1 src/auth_middleware.py'
 expect full risk:auth "a compound path name"
+for f in OAuth2.ts OAuth2Client.ts LogIn.tsx; do
+  in_repo "plain_lines 1 src/$f"
+  expect full risk:auth "$f, a word with a capital inside it"
+done
 in_repo 'plain_lines 1 db/migrate/001.rb'
 expect full risk:migrations "a file under migrate/"
 for hit in 'db.run("alter table users")' 'delete from users' 'req.cookies.sid' 'const passwords = 1' 'use(credentials)' 'x = secrets.DEPLOY_KEY' '--password x'; do

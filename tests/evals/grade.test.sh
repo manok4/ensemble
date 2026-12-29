@@ -213,6 +213,16 @@ else
   fail "node is required for the grade fix tests"
 fi
 
+# --- grade lines: count what the app under test logged ---------------------------------
+mkdir -p "$T/lines/.runs"
+echo '{"lines":{".runs/starts.log":1,".runs/suites.log":1}}' > "$T/lines.json"
+echo a > "$T/lines/.runs/starts.log"; echo a > "$T/lines/.runs/suites.log"
+"$G" lines "$T/lines.json" "$T/lines" >/dev/null; assert_exit_code 0 "$?" "one line in each log passes"
+echo b >> "$T/lines/.runs/starts.log"; rm "$T/lines/.runs/suites.log"
+out=$("$G" lines "$T/lines.json" "$T/lines"); assert_exit_code 1 "$?" "a second start or a missing log fails"
+assert_contains "$out" 'starts.log holds 2 lines, want 1' "the reason gives both counts"
+assert_contains "$out" 'suites.log holds 0 lines, want 1' "a log never made holds zero"
+
 # --- grade plan: lint the plan, then check its units ---------------------------------
 planrepo() {  # $1=name, stdin: sed program applied to the sample plan -> repo path
   d="$T/$1"; mkdir -p "$d/docs/plans/active"

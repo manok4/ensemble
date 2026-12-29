@@ -109,6 +109,7 @@ $(cat "$dir/prompt.md")"
       echo "   scratch: copy $(printf '%s' "$base" | sed "s|$ROOT/||") -> git init -b main, commit"
       [ "$kind" = review ] && echo "   then: branch feature, overlay $(printf '%s' "$dir/change" | sed "s|$ROOT/||"), commit"
       [ "$kind" = ship ] && echo "   then: bare remote origin with main pushed, change/ committed on $(field "$exp" branch), config.local.yaml written, stream-json transcript"
+      [ "$kind" = lines ] && echo "   then: bare remote origin with main pushed"
       [ "$kind" = catch-up ] && echo "   then: bare main, feature at main, untracked notes.txt, snapshot both repos"
       echo "   claude -p <prompt> --plugin-dir $ROOT --permission-mode bypassPermissions $fmt${case_mcp:+ $case_mcp}"
       printf '%s\n' "$prompt" | sed 's/^/   | /'
@@ -127,6 +128,10 @@ $(cat "$dir/prompt.md")"
           && git remote add origin "$scratch.remote" \
           && git push -q origin main && git checkout -qb feature \
           && printf 'keep me\n' > notes.txt || exit 1
+      fi
+      if [ "$kind" = lines ]; then
+        git init -q --bare -b main "$scratch.remote" && git remote add origin "$scratch.remote" \
+          && git push -q origin main && git remote set-head origin main || exit 1
       fi
       if [ "$kind" = review ]; then
         git checkout -qb feature && cp -R "$dir/change/." . && git add -A && git commit -qm "feature"
@@ -244,6 +249,7 @@ PY
     case "$kind" in
       review) EVAL_MODE="$case_mode" "$GRADE" review "$exp" "$out/envelope.json" > "$out/grade-facts.json" ;;
       fix)    "$GRADE" fix "$exp" "$scratch" > "$out/grade-facts.json" ;;
+      lines)  "$GRADE" lines "$exp" "$scratch" > "$out/grade-facts.json" ;;
       plan)   "$GRADE" plan "$exp" "$scratch" > "$out/grade-facts.json" ;;
       ship)   "$GRADE" ship "$exp" "$out/transcript.jsonl" "$scratch" > "$out/grade-facts.json" ;;
       catch-up) "$GRADE" catch-up "$exp" "$out/output.txt" "$scratch" "$out/before.json" > "$out/grade-facts.json" ;;

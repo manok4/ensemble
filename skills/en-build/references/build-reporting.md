@@ -36,11 +36,10 @@ Code-simplifier: branch diff; 7 file changes.
 Review: --cross, cross-agent (codex). Found 11 — P0:1 P1:3 P2:5 P3:2. Addressed 6 (1 P0, 3 P1, 2 P2), deferred 2 outside the diff (TD11, TD12), dropped 2, disagreed 1. Changed-line check: 5 checked, 3 fixed, 2 dropped.
 simplify_pass: completed
 branch_review_pass: completed
+verify_pass: verified (browser; 3 checks, 1 carried; 2 runs; page: .test-output/qa/20261228T101500Z/index.html)
 learning_checkpoint: captured (2 learnings)
 metrics: <path> (<summary>)
 ```
-
-For an orchestrated Build only, insert `qa_receipt: ID` before the final contract line when the audit passed and the final QA proof verified under [Immediate QA](post-build-protocol.md#immediate-qa-opt-in-per-checkout-shell). Use the ledger run ID. On any missing check, skipped suite, unavailable ID, write or verification error, or failed audit, omit the field. Preserve the verdict and final line.
 
 **The `Review:` line is mandatory and carries both halves.** *Found*, broken down by severity, and *addressed*, broken down the same way — a review that found eleven things and addressed six is a different outcome from one that found six and addressed six, and a line reporting only the second is unreadable as either. Deferred findings name their TD IDs so the paper trail is followable from the summary, and the changed-line check reports how many findings it checked, fixed and dropped (`references/post-build-protocol.md`); disagreed ones are counted so a silent drop is visible as a number. Where the review was skipped or fell back, this line says which and why, in place of the counts.
 
@@ -48,4 +47,4 @@ For an orchestrated Build, put each `decided:` line from `references/post-build-
 
 The `metrics:` line is the run ledger `references/run-metrics.md` describes, with the helper's own summary in the parentheses (`6 units, 3 phases, 1 suite runs`). When metrics were disabled it reads `metrics: disabled (<reason>)`, so a missing file is never mistaken for a run that recorded nothing.
 
-The `simplify_pass:` and `branch_review_pass:` lines are **mandatory** (EN07) - they echo the durable `simplify-verdict:` / `review-verdict:` trailers so a skipped simplify or an unrecorded review can never read as a clean finish. A `missing`/`failed` value on either blocks the learning checkpoint and the ship hand-off.
+The `simplify_pass:`, `branch_review_pass:` and `verify_pass:` lines are **mandatory** (EN07, EN56) - they echo the durable `simplify-verdict:`, `review-verdict:` and `verify-verdict:` trailers so a skipped simplify, an unrecorded review or unverified work can never read as a clean finish. A `missing`/`failed` value on any of them blocks the learning checkpoint and the ship hand-off, and so does a `blocked` or `stale` `verify_pass`. An `overridden` one quotes the user's words, and `not-applicable` gives the reason.
