@@ -713,7 +713,7 @@ not_a_whole_run() {  # $@=command -> why it is refused, or nothing
   done
   a=$(not_a_test_command "$@"); [ -z "$a" ] || { printf '%s\n' "$a"; return; }
   program=$1
-  # As typed: a project's own bin/test is a runner.
+  # As typed: a project's own script/test is a runner.
   case "$program" in test|\[|/bin/test|/usr/bin/test) printf "'%s' does not run a test\n" "$program"; return ;; esac
   case "$(basename -- "$program")" in
     echo|printf|cat|ls|head|tail|wc|command|builtin|eval|exec|source|.)
