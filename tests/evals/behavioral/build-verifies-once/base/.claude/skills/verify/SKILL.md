@@ -24,6 +24,10 @@ Two teas at 5 and one cup at 3, in `src/cart.js`.
 - `curl -s http://127.0.0.1:<port>/total` returns the total.
 - Any other path returns 404.
 
-## Stop
+## Traps
+
+None known.
+
+## Clean up
 
 Stop the server you started.

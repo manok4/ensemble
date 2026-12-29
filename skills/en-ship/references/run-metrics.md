@@ -218,7 +218,7 @@ ensemble-metrics --time           # runs, median, p90 and max duration per skill
 ensemble-metrics --efficiency     # skill time and peer usage with sample counts
 ensemble-metrics --workflow       # root runs and time covered by direct children
 ensemble-metrics --review-value   # applied findings by source and severity
-ensemble-metrics --verification   # receipt operations, timing and selection coverage
+ensemble-metrics --verification   # verdicts, depth and repeats, then receipts, timing and selection
 ensemble-metrics --selection      # tier distribution and how much of the suite each selected
 ```
 

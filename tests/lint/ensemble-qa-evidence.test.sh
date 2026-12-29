@@ -261,6 +261,7 @@ PY
 run "$BARE" page --run-dir "$M"
 assert_eq "0" "$RC" "a masked credential does not fail the page"
 assert_contains "$ERRTXT" "masked a credential" "the masking is reported"
+assert_contains "$ERRTXT" "B99, which settle must match" "a check whose expected text may hold a credential is named"
 assert_eq "" "$( { grep -ohE 'leak-?[0-9]+' "$M/index.html"; jq -c '.flows[] | del(.expected)' "$M/flows.json" | grep -oE 'leak-?[0-9]+'; } | sort -u | tr '\n' ' ')" \
   "no credential is left on the page or in the ledger"
 assert_eq "true" "$(jq -r '[.flows[:-1][] | .command | contains("[masked]")] | all' "$M/flows.json")" "each command says what was masked"

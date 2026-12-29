@@ -2,7 +2,8 @@
 # One branch from Build to a manual /en-qa to Ship starts the app once and runs
 # the full suite once (EN56). The start script and the suite each append a line
 # to a log, and the commands come out of the skill files, so a changed command
-# breaks this test instead of passing beside it.
+# breaks this test instead of passing beside it. The calls between them are
+# written here, and tests/lint/en-qa-verify-mode.test.sh pins the early stop.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$ROOT/tests/lib/assert.sh"
@@ -18,9 +19,9 @@ unset ENSEMBLE_RUN_LEDGER ENSEMBLE_METRICS ENSEMBLE_TEST_RUNNER
 # The arguments a skill gives a bundled script, from the one line that names them.
 args_of() { # <skill> <file> <script> <fragment>
   local line
-  line=$(grep -oE "$3\" $4[^\`]*" "$SKILLS/en-$1/$2" | head -1)
+  line=$(grep -oE "$3\"? $4[^\`]*" "$SKILLS/en-$1/$2" | head -1)
   [ -n "$line" ] || { echo "no '$3 $4' in en-$1/$2" >>"$TMP/missing"; return 1; }
-  printf '%s\n' "${line#*\" }"
+  line=${line#"$3"}; printf '%s\n' "${line#\"}"
 }
 # The CHECK actions a file names, in the order it numbers them.
 actions_in() { grep -oE '^[0-9]+\. \*\*`CHECK [a-z]+' "$1" | sed 's/.*CHECK //' | tr '\n' ' '; }
@@ -66,7 +67,7 @@ verifier() {
   check qa ready >/dev/null
   check qa show | jq --arg id "$id" --arg seen "$seen" '{run_id: $id, flows: [.checks | to_entries[]
     | select(.value.status == "open") | {id: .key, expected: .value.expected, outcome: "Pass",
-      observed: $seen, expected_value: "13", command: "sh start.sh"}]}' >"$RUN/flows.json"
+      observed: $seen, command: "sh start.sh"} + (if $seen == "13" then {expected_value: "13"} else {outcome: "Fail", reason: "wrong total"} end)]}' >"$RUN/flows.json"
   run qa ensemble-qa-evidence page --run-dir "$RUN" >/dev/null
 }
 # /en-qa --verify, which Build and a repair both call.
@@ -76,7 +77,9 @@ en_qa_verify() {
   case $(check qa verdict | jq -r .verdict) in
     stale|verified) check qa record <<<'{"reason":"changed","affected":"all"}' >/dev/null ;;
   esac
-  check qa begin >/dev/null && verifier && check qa settle --page "$RUN/index.html" >/dev/null
+  check qa begin >/dev/null 2>&1 || {
+    check qa record <<<'{"reason":"changed","affected":"all"}' >/dev/null && check qa begin >/dev/null; } || return 1
+  verifier && check qa settle --page "$RUN/index.html" >/dev/null
 }
 en_build() {
   local args
@@ -94,7 +97,9 @@ simplify-verdict: {"outcome":"not_applicable","reason":"trivial","findings_count
 verify-verdict: $(check build verdict)
 EOF
 )"
-  run build ensemble-verify-peer-evidence --branch-coverage origin/main..HEAD --require-simplify --require-verify --json >"$TMP/audit"
+  args=$(args_of build SKILL.md ensemble-verify-peer-evidence '--branch-coverage') || return 1
+  # shellcheck disable=SC2086
+  run build ensemble-verify-peer-evidence ${args/<merge-base>/origin/main} >"$TMP/audit"
 }
 # A person runs plain /en-qa on the same branch.
 manual_qa() {
@@ -160,6 +165,22 @@ assert_eq "pass true $before" "$(check qa show | jq -r '.checks.C2 | "\(.status)
 assert_eq "$(basename "$RUN")" "$(check qa show | jq -r .checks.C1.run)" "the affected one holds the second run's result"
 en_ship
 assert_exit_code 0 "$?" "and the repaired branch ships"
+
+repo lost
+en_build && rm -r .test-output
+check ship verify >/dev/null 2>&1; assert_exit_code 1 "$?" "a verified branch without its evidence is refused"
+assert_eq verified "$(check qa verdict | jq -r .verdict)" "though its verdict still reads verified"
+en_qa_verify && en_ship
+assert_exit_code 0 "$?" "verify mode runs it again and it ships"
+assert_eq "2 0" "$(lines starts) $(check qa verdict | jq .carried)" "with every check run and none carried"
+
+# Nobody recorded what the fix reaches, as when Ship stopped and the user fixed it.
+repo unrecorded
+echo 12 >app/total && commit 'a wrong total'
+check build record <<<'{"reason":"the plan","required":{"C1":"total prints 13","C2":"Break: a second read still prints 13"}}' >/dev/null
+en_qa_verify; assert_exit_code 1 "$?" "a wrong total fails"
+echo 13 >app/total && commit fix
+en_qa_verify; assert_exit_code 0 "$?" "a fix nobody recorded can still be verified"
 
 # --- it is counted ----------------------------------------------------------
 

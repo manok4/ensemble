@@ -39,6 +39,7 @@ RISK = re.compile(
     r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(sorted(set().union(*RISK_WORDS.values())))
 )
 OUTCOMES = {"Pass": "pass", "Fail": "failed", "Skip": "blocked"}
+IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 ACCEPTED = ("verified", "not-applicable", "overridden")
 
 
@@ -101,6 +102,13 @@ def changed(before, after):
                    "--ignore-submodules=none", before, after)
 
 
+def normalize(path):
+    """Split camelCase as /en-review's ensemble-review-tier does, so authMiddleware reads as auth."""
+    path = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", path)
+    path = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", path)
+    return path.lower()
+
+
 def app_changes(before, after):
     return [p for p in changed(before, after) if not inert(p)] if before != after else []
 
@@ -132,10 +140,10 @@ def snapshot(ref, clean=True):
                 tree=git("write-tree"), dirty=dirty)
 
 
-def moved_since(state, scope):
-    """App paths that changed after the recorded tree."""
+def moved_since(state, scope, compare=app_changes):
+    """App paths that changed after the recorded tree, or every path with compare=changed."""
     try:
-        return app_changes(state["tree"], scope["tree"])
+        return compare(state["tree"], scope["tree"])
     except ValueError:
         return ["(git no longer holds the verified tree)"]
 
@@ -200,7 +208,7 @@ def assess_depth(scope, planned, high, checks):
     paths = changed(scope["base"], scope["tree"])
     app = [p for p in paths if not inert(p)]
     pages = {k for k in [*planned, *checks] if k.startswith("B")}
-    risky = [p for p in app if RISK.search(p.lower())]
+    risky = [p for p in app if RISK.search(normalize(p))]
     if not app and not checks:
         depth, reason = "none", "only inert paths changed" if paths else "nothing changed"
     elif high:
@@ -272,11 +280,13 @@ def record(args, scope, state):
     checks = state["checks"]
     paths = moved_since(state, scope)
     settled = any(c["status"] != "open" for c in checks.values())
-    if paths and affected is None:
-        require(not state.get("attempt"), f"the tree changed during the attempt: {names(paths)}")
-        require(not settled, f"app code changed, name the affected checks: {names(paths)}")
+    during = moved_since(state, scope, changed) if state.get("attempt") else []
+    if affected is None:
+        # An inert edit counts here too: whoever is checking must not change the tree.
+        require(not during, f"the tree changed during the attempt: {names(during)}")
+        require(not (paths and settled), f"app code changed, name the affected checks: {names(paths)}")
     require("required" in data or affected is not None, "supply the required map")
-    if paths:
+    if during:
         # Naming what a change affects also ends an attempt nobody settled.
         state.pop("attempt", None)
     add_checks(checks, required, scope["tree"])
@@ -292,8 +302,13 @@ def record(args, scope, state):
                 reopen(check)
             elif paths and check["status"] == "pass":
                 check.update(tree=scope["tree"], carried=True)
-    complete(state)
-    if any(c["status"] == "open" for c in checks.values()):
+    has_open = any(c["status"] == "open" for c in checks.values())
+    require(has_open or not (paths and checks),
+            f"app code changed, name at least one affected check or \"all\": {names(paths)}")
+    if checks or affected is None:
+        # With no check to reopen the verdict stays missing, and `begin` goes on.
+        complete(state)
+    if has_open:
         # An override accepts what was known when the user gave it.
         state.pop("override", None)
         state.pop("frozen", None)
@@ -310,6 +325,15 @@ def utc(ns):
     return datetime.fromtimestamp(ns // 10**9, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
+def hide_runs():
+    """Evidence must not count as a change, or it would cancel the tests' receipt."""
+    root = RUNS.parent
+    ignored = subprocess.run(["git", "check-ignore", "-q", str(RUNS / "run")]).returncode == 0
+    if not ignored and not root.is_symlink() and not (root / ".gitignore").exists():
+        root.mkdir(exist_ok=True)
+        (root / ".gitignore").write_text("*\n")
+
+
 def begin(args, scope, state):
     if not state:
         state = dict(new_state(scope), reason="started from the plan and the diff")
@@ -323,6 +347,7 @@ def begin(args, scope, state):
             reopen(check)
     state.pop("override", None)
     state.pop("frozen", None)
+    hide_runs()
     now = time.time_ns()
     state["attempt"] = dict(started=now, untracked=untracked())
     # A run directory can only be new in this second or a later one.
@@ -359,7 +384,14 @@ def row_digest(row):
     return digest(json.dumps(row, sort_keys=True).encode())
 
 
-def judge(key, check, row, folder):
+def is_image(path, since):
+    if path.suffix.lower() not in IMAGES or path.is_symlink() or not path.is_file():
+        return False
+    stat = path.stat()
+    return stat.st_size > 0 and stat.st_mtime_ns > since
+
+
+def judge(key, check, row, folder, since):
     """The status a ledger row earns, once the row is fit to be believed."""
     status = OUTCOMES[row["outcome"]]
     require(row.get("expected", check["expected"] if status == "blocked" else None)
@@ -378,8 +410,8 @@ def judge(key, check, row, folder):
     else:
         shots = row.get("screenshots")
         require(isinstance(shots, list) and shots and all(
-            nonblank(s) and Path(s).name == s and (folder / s).is_file() for s in shots),
-            f"missing screenshot file for {key}")
+            nonblank(s) and Path(s).name == s and is_image(folder / s, since) for s in shots),
+            f"missing, linked, empty or old screenshot file for {key}")
     return status
 
 
@@ -408,7 +440,7 @@ def settle(args, scope, state):
     for key, check in checks.items():
         require(key in rows or check["status"] != "open", f"no result for {key}")
         if key in rows and (check["status"] == "open" or rows[key]["outcome"] != "Pass"):
-            results[key] = judge(key, check, rows[key], page.parent)
+            results[key] = judge(key, check, rows[key], page.parent, start)
     for key, status in results.items():
         checks[key].update(status=status, reason=rows[key].get("reason") or None, run=run,
                            tree=scope["tree"], carried=False, row=row_digest(rows[key]),
@@ -438,7 +470,23 @@ def evidence_intact(state):
 # --- the verdict -----------------------------------------------------------
 
 
-def verdict(state, scope):
+def plan_gap(state, plan):
+    """What a reviewed plan asks for that the record never took in."""
+    if state["depth"] == "none" or not (plan or state["plan"]):
+        return None
+    try:
+        path = plan_for(argparse.Namespace(plan=plan), state)
+        if not plan and not Path(path).is_file():
+            return None  # a local copy that is gone, and nobody named another
+        planned, _ = read_plan(path)
+    except (ValueError, OSError) as error:
+        return str(error)
+    absent = [k for k, text in planned.items()
+              if state["checks"].get(k, {}).get("expected") != text]
+    return f"not recorded as the plan states: {', '.join(absent)}" if absent else None
+
+
+def verdict(state, scope, plan=None):
     """(verdict, reason), derived from the results. The first match wins."""
     checks = state.get("checks", {})
 
@@ -463,9 +511,12 @@ def verdict(state, scope):
         return "stale", f"app code changed since verification: {names(paths)}"
     if scope["dirty"]:
         return "stale", f"unstaged edits: {names(scope['dirty'])}"
-    if not checks and app_changes(scope["base"], scope["tree"]):
+    if plan_gap(state, plan):
+        return "missing", plan_gap(state, plan)
+    unrecorded = [] if checks else app_changes(scope["base"], scope["tree"])
+    if unrecorded:
         # Recorded as nothing to verify, against another base.
-        return "missing", f"no checks recorded for {names(app_changes(scope['base'], scope['tree']))}"
+        return "missing", f"no checks recorded for {names(unrecorded)}"
     if having("blocked"):
         return "blocked", "; ".join(having("blocked"))
     return ("verified" if checks else "not-applicable"), state["reason"]
@@ -473,7 +524,7 @@ def verdict(state, scope):
 
 def override(args, scope, state):
     require(nonblank(args.words), "give the user's own words")
-    now, reason = verdict(state, scope)
+    now, reason = verdict(state, scope, args.plan)
     allowed = ("blocked", "missing", "stale") if args.unverified else ("blocked",)
     require(now in allowed, f"cannot override: the verdict is {now} ({reason})")
     state = state or new_state(scope)
@@ -487,7 +538,7 @@ def override(args, scope, state):
 
 
 def verify(args, scope, state):
-    now, reason = verdict(state, scope)
+    now, reason = verdict(state, scope, args.plan)
     require(now in ACCEPTED, f"{now}: {reason}")
     if now == "verified":
         evidence_intact(state)
@@ -580,7 +631,7 @@ def main():
         print(json.dumps(assess_depth(scope, planned, high, state.get("checks", {}))))
         return
     if args.action == "verdict":
-        now, reason = verdict(state, scope)
+        now, reason = verdict(state, scope, args.plan)
         checks = state.get("checks", {})
         out = dict(verdict=now, depth=state.get("depth"), reason=reason, checks=len(checks),
                    carried=sum(c["carried"] for c in checks.values()), runs=state.get("runs", 0),

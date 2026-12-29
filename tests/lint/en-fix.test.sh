@@ -356,8 +356,8 @@ case "$orch" in *'never lifts a risk stop'*'edits and commits in place'*|*'edits
 
 # A run that never reaches /en-ship has nothing else to commit round 2's edits,
 # and `ready` promises a reviewed, committed branch.
-grep -E '^ *- \*\*Round 2\.\*\*' "$SK" | grep -qF 'When the run will not ship, commit them as `fix(review): <subject>` before the Receipt gate' \
-  && pass "a run that will not ship commits round 2's edits before the Receipt gate" \
+grep -E '^ *- \*\*Round 2\.\*\*' "$SK" | grep -qF 'When the run will not ship, commit them as `fix(review): <subject>` before the Verify step' \
+  && pass "a run that will not ship commits round 2's edits before the Verify step" \
   || fail "round 2 must commit its safe_auto edits when no /en-ship will"
 
 # --- verification sits between review and the receipt (EN56 U5) ---
@@ -370,7 +370,10 @@ verify_order() { # <SKILL.md>
 # The lines of step 9a.
 verify_step() { awk '/^9a\. /{on=1} /^10\. /{on=0} on' "$1"; }
 stops_on_blocked() { verify_step "$1" | grep -F '**`blocked` or `missing`:**' | grep -qF 'it neither ships nor returns `ready`'; }
+# A clean review must go to Verify too, not over it.
+review_leads_to_verify() { ! awk '/^9\. \*\*Review/{on=1} /^9a\. /{on=0} on' "$1" | grep -q 'Receipt gate'; }
 verify_order "$SK";     assert_exit_code 0 $? "review, verify, receipt gate, ship, in that order"
+review_leads_to_verify "$SK"; assert_exit_code 0 $? "no review round goes past Verify to the receipt gate"
 stops_on_blocked "$SK"; assert_exit_code 0 $? "a check that could not run is never done"
 vtext=$(verify_step "$SK")
 for clause in '/en-qa --verify --base <default branch>' 'even under `--no-ship`' 'the first check repeats the reported steps' \
@@ -390,9 +393,11 @@ import re, sys
 s = open(sys.argv[1]).read()
 step = re.search(r"^9a\. .*?(?=^10\. )", s, re.S | re.M).group(0)
 open(sys.argv[2] + "/late", "w").write(s.replace(step, "").replace("\n11. **Ship", "\n" + step + "11. **Ship"))
+open(sys.argv[2] + "/past", "w").write(s.replace("Otherwise go to the Verify step", "Otherwise go to the Receipt gate"))
 open(sys.argv[2] + "/done", "w").write(s.replace("it neither ships nor returns `ready`", "say so and ship"))
 PY
 verify_order "$W/late";     assert_exit_code 1 $? "control: verification below the receipt gate is caught"
+review_leads_to_verify "$W/past"; assert_exit_code 1 $? "control: a clean review that skips Verify is caught"
 stops_on_blocked "$W/done"; assert_exit_code 1 $? "control: a blocked check treated as done is caught"
 rm -rf "$W"
 

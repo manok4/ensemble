@@ -169,7 +169,6 @@ derive_verify_pass() { # <trailer JSON> <gate commit> <end of the range>
   printf '%s\t\n' "$v"
 }
 
-REF="HEAD"
 REQUIRE_SIMPLIFY="false"
 REQUIRE_VERIFY="false"
 EMIT_JSON="false"
@@ -186,7 +185,7 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     --*) echo "unknown flag: $1" >&2; exit 2 ;;
-    *) REF="$1"; shift ;;   # refused below: the single-commit mode was retired (D83)
+    *) shift ;;   # refused below: the single-commit mode was retired (D83)
   esac
 done
 

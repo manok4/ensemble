@@ -13,7 +13,8 @@
 #     and exits 0 rather than erroring; a filename is printed only when that
 #     file exists and is non-empty.
 #   - `link` serves the whole run dir, so `page` masks credentials in flows.json
-#     itself as well as on the page. It knows common shapes, not every secret:
+#     itself as well as on the page. An `expected` text stays as recorded,
+#     with a warning. It knows common shapes, not every secret:
 #     the writer still names a variable instead of its value.
 #
 # Usage:
@@ -203,6 +204,10 @@ if masked != data:
     replace("flows.json", json.dumps(masked, indent=2, ensure_ascii=False) + "\n")
     print("page: masked a credential in flows.json; write a variable name, not its value", file=sys.stderr)
     data = masked
+shown = [str(f.get("id")) for f in data["flows"] if isinstance(f, dict) and mask(f.get("expected")) != f.get("expected")]
+if shown:
+    print("page: flows.json may show a credential in the expected text of %s, which settle must match; "
+          "check it before sharing this run" % ", ".join(shown), file=sys.stderr)
 
 def esc(v):
     return html.escape("" if v is None else str(v), quote=True)

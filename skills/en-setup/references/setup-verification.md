@@ -27,7 +27,7 @@ runs the same required-artifact table.
 - `sweep.schedule` in `.ensemble/config.local.yaml` (step 8 opt-in; the schedule lives on the sweep machine). **A decline is recorded, never silent.** Write `sweep.enabled: false` and report the sweep as *declined*, not *missing*: re-offering an install the operator refused trains them to skim the report.
 - `.github/workflows/claude-code-review.yml` (step 11 opt-in)
 - `REVIEW.md` (step 13 opt-in)
-- `.claude/skills/verify/SKILL.md` (step 13a opt-in). Present means it has `disable-model-invocation: true` and the headings Start, Sign in, Test data, Exercise, Traps and Clean up. Report it as *draft* when its planted-bug trial did not pass.
+- `.claude/skills/verify/SKILL.md` (when the user took the recipe offer). Present means it has `disable-model-invocation: true` and the headings Start, Sign in, Test data, Exercise, Traps and Clean up. Report it as *draft* when its planted-bug trial did not pass.
 - `.claude/settings.json` with guardrail PreToolUse hook (step 10 opt-in)
 - `.ensemble/config.local.yaml` (step 9 opt-in)
 

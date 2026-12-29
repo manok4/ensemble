@@ -129,7 +129,7 @@ If the action fails to start, check:
 ## Where this fits in the Ensemble flow
 
 ```
-/en-plan → /en-build → /en-review → /en-qa → /en-ship
+  /en-plan → /en-build (reviews, verifies) → /en-ship
                                                   │
                                                   ▼
                                             [PR opened]

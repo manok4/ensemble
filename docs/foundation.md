@@ -426,10 +426,10 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   3. Branch setup; **bounded** context read (`AGENTS.md`, `CLAUDE.md`, related plans, and only the foundation entries for the plan's `covers_requirements`; D77); plan review with the user; batch size (D25).
   4. Units build in the plan's own order, with irreversible work last (`unit.destructive-order`, D108). Universal safety gates, stated once in 8b: `risk: destructive` needs the typed `"run unit U<N>"`, `gated: true` needs y/skip/abort every time, no flag disables either.
   5. Per unit: gate → execution note → implement (check first whether the work already exists) → verification gate with the five-question system-wide check → path-limited commit with a `phase:` trailer. After a phase: lint, typecheck and the tests covering that phase's files (D53), plan-hash check, working-tree contract.
-  6. Post-build, once over the branch diff: lint+typecheck gate → `/en-simplify` → `/en-review --cross --mode headless` (peer mandatory, personas additive; D46) → apply findings in one batch → `/en-qa --verify` on the staged result, where a fresh agent runs the change and the build fixes what fails (D157) → the full suite once (D53), writing a verification receipt on success (D58) → one commit carrying `review-verdict:` and `simplify-verdict:` (D41) → the evidence audit via `ensemble-verify-peer-evidence --branch-coverage --require-simplify` → the structured learning checkpoint (D26).
+  6. Post-build, once over the branch diff: lint+typecheck gate → `/en-simplify` → `/en-review --cross --mode headless` (peer mandatory, personas additive; D46) → apply findings in one batch → `/en-qa --verify` on the staged result, where a fresh agent runs the change and the build fixes what fails (D157) → the full suite once (D53), writing a verification receipt on success (D58) → one commit carrying `review-verdict:`, `simplify-verdict:` (D41) and `verify-verdict:` (D157) → the evidence audit via `ensemble-verify-peer-evidence --branch-coverage --require-simplify --require-verify` → the structured learning checkpoint (D26).
 - **Agent autonomy contract (D33).** Between units the build does not pause except for the seven enumerated cases; uncertainty means advance, and a concern goes in the informational progress report.
 - **Flags.** `--review cross|peer|none`, `--no-simplify`, `--unit`, `--from`, `--dry-run`, `--finalize-only`, `--commit-wip`, `--re-baseline`. Standing policy (`worktree`, `strict_destructive`, `pause_between_phases`, `learning_checkpoint`) lives in `.ensemble/config.local.yaml`.
-- **Reference files.** `references/finding-schema.md`, `references/peer-contract.md`, `references/severity.md`, `references/script-invocation.md`; gated: `references/build-legacy-plans.md`. Scripts: `ensemble-plan-hash`, `ensemble-verification-receipt`, `ensemble-verify-peer-evidence`.
+- **Reference files.** `references/finding-schema.md`, `references/peer-contract.md`, `references/severity.md`, `references/script-invocation.md`; `references/verify-check.md` (shared with `/en-qa`); gated: `references/build-legacy-plans.md`. Scripts: `ensemble-plan-hash`, `ensemble-verify-check`, `ensemble-verification-receipt`, `ensemble-verify-peer-evidence`.
 
 #### 5.2.5 `en-review`
 
@@ -620,7 +620,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
   4. `/en-review --mode headless`, at the tier the script sets (D140), or `--cross` under a risk override, at most two rounds, with the risk check re-run after review edits; a P0 or a second blocked round stops the run. `/en-qa --verify` then runs the change, and Fix repairs what fails (D157).
   5. `ensemble-verification-receipt verify` on the current tree, requiring `review_<tier>` for the final diff, or `review_full` under a risk override, gates the ship; then `/en-ship`.
 - **Cross-review.** On: `/en-review`, by tier: host only on `quick`, peer on `standard`, both on `full` (D140).
-- **Reference files.** `references/plan-or-fix.md` (shared with `/en-plan`), `references/diff-signal-detection.md` (shared with `/en-review` and `/en-qa`), `references/run-metrics.md` and `references/script-invocation.md` (shared); scripts `ensemble-verification-receipt`, `ensemble-review-tier` and `ensemble-run-metrics` (shared).
+- **Reference files.** `references/plan-or-fix.md` (shared with `/en-plan`), `references/diff-signal-detection.md` (shared with `/en-review` and `/en-qa`), `references/verify-check.md` (shared with `/en-qa`), `references/run-metrics.md` and `references/script-invocation.md` (shared); scripts `ensemble-verification-receipt`, `ensemble-verify-check`, `ensemble-review-tier` and `ensemble-run-metrics` (shared).
 
 #### 5.2.19 `en-catch-up`
 
@@ -640,7 +640,7 @@ The count read **fourteen** until 2026-09-03, and had done since en-flow, now `e
 > seven (TD9). `references/peer-contract.md` owns the output format and severity
 > scale.
 
-Eight agents total: 1 reviewer, 5 researchers, 1 refiner and 1 verifier. None edits project files (§6.5). Each is a short specialist prompt. Each skill carries its own copy of the agents it dispatches, and dispatches them via the platform's task primitive (Claude Code `Agent`, Codex `spawn_agent`, Antigravity `invoke_subagent`).
+Eight agents total: 1 reviewer, 5 researchers, 1 refiner and 1 verifier. None edits project files (§6.4). Each is a short specialist prompt. Each skill carries its own copy of the agents it dispatches, and dispatches them via the platform's task primitive (Claude Code `Agent`, Codex `spawn_agent`, Antigravity `invoke_subagent`).
 
 ### 6.1 Reviewer agents (1)
 
@@ -666,19 +666,19 @@ A refiner proposes edits rather than reporting defects. It once wrote files itse
 |---|---|---|---|
 | `code-simplifier` | Reviews a diff along one simplification dimension (reuse, quality or efficiency) and returns findings with the proposed edit and a behaviour-preservation note; read-only, the dispatching skill applies what it accepts (D60, D86). Model: sonnet (evidence tier). | `en-simplify` (three at once, one dimension each, over the branch diff) | Adapted from [Anthropic claude-plugins-official](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md), rebuilt as a reviewer |
 
-### 6.4 Verification agent (1)
-
-| Agent | Purpose | Dispatched by |
-|---|---|---|
-| `verifier` | Run a finished change in the real product and report each check with evidence; evidence tier, no edit or write tool, shell writes limited to its run directory (D157) | `en-qa` |
-
-### 6.5 Agent invariants
+### 6.4 Agent invariants
 
 - **No agent edits project files.** Agents return findings or data, and the orchestrating skill applies any change. Some research agents may write a large result to a scratch file and return its path.
 - **The skill that applies an agent's edits verifies them.** `/en-simplify` runs the project's tests and lint after applying, and reverts what fails.
 - **Each reviewer agent returns:** `findings[]` (with severity, confidence, location, why-it-matters, suggested-fix) plus `summary`.
 - Confidence ≥ 7 surfaces in main report; 5–6 surfaces with caveat; <5 suppressed unless severity would be P0.
 - No agent invokes another agent. Skills orchestrate.
+
+### 6.5 Verification agent (1)
+
+| Agent | Purpose | Dispatched by |
+|---|---|---|
+| `verifier` | Run a finished change in the real product and report each check with evidence; evidence tier, no edit or write tool, shell writes limited to its run directory (D157) | `en-qa` |
 
 ---
 

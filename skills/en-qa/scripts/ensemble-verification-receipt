@@ -467,7 +467,7 @@ cmd_verify() {
     esac
   done
 
-  # Ordinary Review and Ship only. A failed map read leaves all checks required.
+  # Review, Ship and QA preflights. A failed map read leaves all checks required.
   if [ "$project_checks" -eq 1 ]; then
     case "$since:$requires" in
       :lint,typecheck,full_suite|:lint,typecheck,targeted_tests)

@@ -24,7 +24,7 @@ inert_free() { grep -qF '**A repair to documents or tests alone runs nothing**' 
 in_order "$SK";   assert_exit_code 0 $? "record affected, verify, freeze, check, push, reply"
 inert_free "$SK"; assert_exit_code 0 $? "a repair to inert paths runs nothing"
 body=$(cat "$SK")
-for clause in 'or `"all"` when unsure' 'without pushing or resolving' 'commit it by path before the freeze' 'never one that failed'; do
+for clause in 'or `"all"` when unsure' 'without pushing or resolving' 'commit it by path on its own, before the freeze' 'never one that failed'; do
   assert_contains "$body" "$clause" "repair: $clause"
 done
 

@@ -20,7 +20,8 @@ for RUNNER in scripts/check-health skills/en-setup/scripts/check-health; do
   assert_eq 1 "$(grep -c 'No verification recipe' "$W/none")" "$RUNNER: no recipe is one plain line"
 
   mkdir -p "$P/$(dirname $RECIPE)"
-  for source in skills/en-setup/references/templates/verify-recipe-template.md $RECIPE; do
+  for source in skills/en-setup/references/templates/verify-recipe-template.md $RECIPE \
+                tests/evals/behavioral/build-verifies-once/base/$RECIPE; do
     cp "$ROOT/$source" "$P/$RECIPE"
     assert_contains "$(row)" "🟢 verification recipe $RECIPE" "$RUNNER: $source has the flag and headings"
   done

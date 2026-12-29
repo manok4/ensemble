@@ -88,7 +88,7 @@ verdict=$("$SELF_DIR/ensemble-verify-check" verdict --base "$BASE" 2>/dev/null) 
 field() { printf '%s' "$verdict" | jq -r "$1 // empty" 2>/dev/null; }
 now=$(field .verdict)
 case "$now" in
-  verified)       printf -- '- verified (%s): %s checks, %s carried from an earlier run\n' "$(field .depth)" "$(field '.checks|tostring')" "$(field '.carried|tostring')" ;;
+  verified)       printf -- '- verified (%s): %s checks, %s carried from an earlier run\n' "$(field .depth)" "$(field .checks)" "$(field .carried)" ;;
   not-applicable) printf -- '- not applicable: nothing here changes what the product does\n' ;;
   overridden)     printf -- "- Not verified. Accepted by the user: \`%s\`\n" "$(field '.override|gsub("\n"; " ")' | clean)" ;;
   *)              printf -- '- Not verified: %s\n' "${now:-missing}" ;;

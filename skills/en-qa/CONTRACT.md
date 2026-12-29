@@ -49,9 +49,7 @@ A QA report. Callers branch on these fields:
 **Branch on these exact spellings.** An absent flow is the failure this shape
 exists to prevent; do not read absence as a pass.
 
-When Phase 2 runs, the local `.test-output/qa/<run-id>/` directory holds `index.html` and `flows.json`. The UTC directory name (`YYYYMMDDTHHMMSSZ`) matches `run_id`. The ledger lists each selected flow in `flows` with a distinct `id` and its `outcome`. Give Conductor the IDs selected before execution along with their results. Conductor requires a fresh page and a nonempty all-Pass ledger when browser work is required. Standalone QA still reports skips and reasons.
-
-For each mandatory B scenario preserve its ID and exact `expected` text. Record a concrete `observed` result from the browser. For exact checks `observed` must equal the predefined `expected_value` string. For qualitative results supply a `comparison` explaining why the observation satisfies the expectation. Supply proof only for the complete assessed tree. No diagnostic, skipped or partial run satisfies a caller. The caller treats a rejected proof as failure.
+When Phase 2 runs, the local `.test-output/qa/<run-id>/` directory holds `index.html` and `flows.json`. The UTC directory name (`YYYYMMDDTHHMMSSZ`) matches `run_id`. The ledger lists each selected flow in `flows` with a distinct `id` and its `outcome`. QA reports skips with their reasons.
 
 ## Authority envelope
 

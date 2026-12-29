@@ -97,6 +97,8 @@ test_verified_then_what_still_holds() {
   assert_eq stale "$(verdict)" "a refused begin leaves the stored tree alone"
   refuses_record "record without affected" "src/app.py" '{"reason":"fix"}'
   refuses_record "an unknown affected check" "C9" '{"reason":"fix","affected":["C9"]}'
+  refuses_record "naming no affected check" "at least one" '{"reason":"refactor only","affected":[]}'
+  assert_eq stale "$(verdict)" "and the proof stays stale"
   record '{"reason":"rounding only","affected":["C1"]}' >/dev/null
   assert_eq '["B1","C2"]' "$(check show | jq -c '[.checks|to_entries[]|select(.value.carried)|.key]')" "the others are carried"
   assert_eq open "$(status C1)" "the affected check is open"
@@ -141,6 +143,7 @@ test_depth_from_paths() {
   git reset -q --hard
   assert_eq full "$(depth_of src/auth/x.py)" "an auth path is full"
   assert_eq full "$(depth_of src/billing.py)" "a payments path is full"
+  assert_eq "full full targeted" "$(depth_of src/authMiddleware.ts) $(depth_of src/UserLogin.tsx) $(depth_of src/authorList.ts)" "camelCase names are read word by word"
   put src/auth/x.py; git add -A
   assert_eq full "$(check depth | jq -r .depth)" "staged and uncommitted edits count"
   git commit -qm auth; git mv src/auth/x.py docs/x.md
@@ -235,6 +238,10 @@ test_changes_during_an_attempt() {
   refuses "settle with a staged edit" "src/app.py" settle
   refuses_record "adding a check on a changed tree" "src/app.py" '{"reason":"x","required":{"C3":"y"}}'
   git restore --staged --worktree src
+  put docs/a.md staged; git add docs
+  refuses_record "adding a check after an inert edit" "docs/a.md" '{"reason":"x","required":{"C3":"y"}}'
+  refuses "settle after an inert edit" "docs/a.md" settle
+  git restore --staged --worktree docs
   put notes.new
   assert_contains "$(settle 2>&1)" "notes.new" "a new untracked file is a warning"
   assert_eq verified "$(verdict)" "and does not block"
@@ -284,6 +291,7 @@ test_settle_refuses_weak_evidence() {
   put src/app.py two; commit
   record "$THREE" >/dev/null; check begin >/dev/null; run_dir
   cp "$RUN/flows.json" "$TMP/good.json"
+  : >"$RUN/empty.png"; ln -s shot.png "$RUN/linked.png"; echo x >"$RUN/old.png"; touch -t 200101010101 "$RUN/old.png"
   local reason filter
   while IFS='|' read -r reason filter; do
     jq "$filter" "$TMP/good.json" >"$RUN/flows.json"
@@ -297,6 +305,10 @@ comparison|del(.flows[1].comparison)
 screenshot|.flows[0].screenshots=[]
 screenshot|.flows[0].screenshots=["missing.png"]
 screenshot|.flows[0].screenshots=["../../../src/app.py"]
+screenshot|.flows[0].screenshots=["index.html"]
+screenshot|.flows[0].screenshots=["empty.png"]
+screenshot|.flows[0].screenshots=["linked.png"]
+screenshot|.flows[0].screenshots=["old.png"]
 command|del(.flows[1].command)
 reason|.flows[1].outcome="Fail"
 reason|.flows[1].outcome="Skip"
@@ -319,8 +331,8 @@ CASES
   refuses "evidence changed afterwards" "evidence" check verify
 }
 
-test_plan_checks_alone_still_need_the_break_rule() {
-  repo planonly
+test_settle_needs_a_check() {
+  repo nocheck
   put src/app.py two; commit
   check begin >/dev/null; run_dir
   refuses "settling with no checks" "no checks" settle
@@ -337,6 +349,11 @@ test_override() {
   assert_eq '["overridden","I tested it by hand"]' "$(check verdict | jq -c '[.verdict,.override]')" "a missing record accepted"
   put docs/a.md later; commit docs
   check verify >/dev/null; assert_exit_code 0 $? "docs keep the override"
+  put src/app.py unseen
+  assert_eq missing "$(verdict)" "an unstaged app edit is not covered"
+  git restore src; put docs/a.md unstaged
+  assert_eq overridden "$(verdict)" "an unstaged docs edit is"
+  git restore docs
   put src/app.py three; commit
   assert_eq missing "$(verdict)" "app code ends the override"
 
@@ -415,6 +432,84 @@ test_verdict_order() {
 
 # --- holds and recipe ----------------------------------------------------
 
+test_a_plan_is_followed_and_read() {
+  repo followed
+  plan() { printf '### U1. Cart\n\n- **Approach:** Add it.\n  - Browser B1: Cart shows 13\n' >"$1"; }
+  mkdir -p docs/plans/active docs/plans/completed
+  plan docs/plans/active/P1.md; put src/app.py two; commit
+  local active="--plan docs/plans/active/P1.md" completed="--plan docs/plans/completed/P1.md"
+
+  # Verified by someone who did not name the plan.
+  record "$TWO" >/dev/null; pass_run
+  check verify >/dev/null; assert_exit_code 0 $? "verified with no plan named"
+  # shellcheck disable=SC2086
+  refuses "a plan whose check was never recorded" "B1" check verify $active
+  # shellcheck disable=SC2086
+  assert_eq missing "$(check verdict $active | jq -r .verdict)" "its verdict is missing"
+  # shellcheck disable=SC2086
+  check begin $active >/dev/null; run_dir; settle >/dev/null
+  # shellcheck disable=SC2086
+  check verify $active >/dev/null; assert_exit_code 0 $? "one run of the plan's check settles it"
+
+  git mv docs/plans/active/P1.md docs/plans/completed/P1.md; commit ship
+  # shellcheck disable=SC2086
+  check verify $completed >/dev/null; assert_exit_code 0 $? "the plan is followed to completed/"
+  put src/app.py three; git add src
+  # shellcheck disable=SC2086
+  record '{"reason":"review repair","affected":["C1"]}' $completed >/dev/null; assert_exit_code 0 $? "a repair after the move"
+  assert_eq '["B1","C2"]' "$(check show | jq -c '[.checks|to_entries[]|select(.value.carried)|.key]|sort')" "keeps the plan's check"
+  pass_run; check verify >/dev/null; assert_exit_code 0 $? "and needs no plan named"
+  plan docs/plans/active/P2.md
+  refuses "another plan" "reconcile the plans" check verify --plan docs/plans/active/P2.md
+  sed -i.bak 's/shows 13/shows 14/' docs/plans/completed/P1.md && rm docs/plans/completed/P1.md.bak
+  git add docs/plans/completed
+  refuses "a plan check that changed" "B1" check verify
+}
+
+test_app_code_after_nothing_to_verify() {
+  repo later
+  put docs/a.md two; commit docs
+  record '{"reason":"docs only","required":{}}' >/dev/null
+  put src/app.py two; commit
+  record '{"reason":"src/app.py","affected":"all"}' >/dev/null; assert_exit_code 0 $? "recording a change that no check covers yet"
+  assert_eq missing "$(verdict)" "is not proof"
+  check begin >/dev/null; assert_exit_code 0 $? "and a run can start"
+}
+
+test_a_lost_tree_is_stale() {
+  repo losttree
+  put src/app.py two; commit
+  record "$TWO" >/dev/null; pass_run
+  local saved; saved=$(ls .git/ensemble/verify/*.json)
+  jq '.tree = "1111111111111111111111111111111111111111"' "$saved" >new.json && mv new.json "$saved"
+  assert_eq stale "$(verdict)" "a verified tree git no longer holds"
+  refuses "verify on a lost tree" "no longer holds" check verify
+  refuses_record "naming one check" 'must be "all"' '{"reason":"x","affected":["C1"]}'
+  record '{"reason":"x","affected":"all"}' >/dev/null
+  assert_eq 2 "$(check show | jq '[.checks[]|select(.status=="open")]|length')" "all reopens every check"
+}
+
+test_the_default_base_and_branch() {
+  repo defaults
+  put src/app.py two; commit
+  refuses "no base and no origin/HEAD" "supply --base" "$TOOL" verdict
+  git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+  assert_eq missing "$("$TOOL" verdict | jq -r .verdict)" "origin/HEAD is the default"
+  git switch -q --detach
+  refuses "a detached HEAD" "detached HEAD" "$TOOL" verdict
+}
+
+# /en-fix reads its tests' receipt after verification has written evidence.
+test_evidence_keeps_a_receipt() {
+  repo receipt
+  local receipt="$ROOT/skills/en-fix/scripts/ensemble-verification-receipt"
+  git rm -q .gitignore; put src/app.py two; commit
+  bash "$receipt" write --check lint=passed --base refs/remotes/origin/main --by test >/dev/null
+  record "$TWO" >/dev/null; pass_run
+  bash "$receipt" verify --requires lint >/dev/null; assert_exit_code 0 $? "the receipt survives a verification"
+  assert_eq "" "$(git status --porcelain)" "and nothing is left to commit"
+}
+
 test_holds_and_recipe() {
   repo trees
   local before; before=$(git rev-parse 'HEAD^{tree}')
@@ -431,8 +526,21 @@ test_holds_and_recipe() {
   "$TOOL" settle >/dev/null 2>&1; assert_exit_code 2 $? "settle needs a page"
 }
 
-for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
-  TEST_NAME="$t"
-  cd "$TMP" && "$t"
+# Each test has its own repository, so they run at once. One that dies leaves no count.
+TESTS=$(declare -F | awk '{print $3}' | grep '^test_')
+for t in $TESTS; do
+  ( TEST_PASS=0; TEST_FAIL=0; cd "$TMP" && "$t"; echo "$TEST_PASS $TEST_FAIL" >"$TMP/$t.count" ) >"$TMP/$t.out" 2>&1 &
 done
+wait
+for t in $TESTS; do
+  TEST_NAME="$t"
+  cat "$TMP/$t.out"
+  if [ -s "$TMP/$t.count" ]; then
+    read -r passed failed <"$TMP/$t.count"
+    TEST_PASS=$((TEST_PASS + passed)); TEST_FAIL=$((TEST_FAIL + failed))
+  else
+    fail "$t ended early"
+  fi
+done
+TEST_NAME="ensemble-verify-check"
 report

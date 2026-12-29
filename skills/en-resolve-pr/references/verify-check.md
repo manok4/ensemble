@@ -26,7 +26,7 @@ Inert paths are test folders and test files, `.github/`, `.claude/skills/verify/
 | Action | What it does |
 |---|---|
 | `depth` | Prints the depth, the reason and the app paths. |
-| `record` | Reads JSON on stdin: `{"reason": "...", "required": {"B1": "Cart shows $13", "C1": "Break: ..."}}`. Adds checks and keeps earlier results. After app code changes it also needs `"affected": ["C1"]`, or `"all"` when unsure: those run again and the rest are carried. It prints the new depth. |
+| `record` | Reads JSON on stdin: `{"reason": "...", "required": {"B1": "Cart shows $13", "C1": "Break: ..."}}`. Adds checks and keeps earlier results. After app code changes it also needs `"affected": ["C1"]`, or `"all"` when unsure: those run again and the rest are carried. At least one must run. It prints the new depth. |
 | `begin` | Opens an attempt and reopens each failed or blocked check. It creates the record from the plan when there is none. |
 | `ready` | Notes the time the app answered. |
 | `settle --page PATH` | Reads the run's `flows.json` and stores a result per open check. Exit 1 when any check did not pass, after saving them all. |
@@ -45,8 +45,8 @@ Inert paths are test folders and test files, `.github/`, `.claude/skills/verify/
 - `Fail` needs `observed` and a `reason`.
 - `Skip` means the check could not run. It needs a `reason` and reads as blocked, never as a pass.
 
-Pass and Fail also need the evidence: a `screenshots` file in the run directory for a B check, the `command` that was run for a C check. Keep the run directory until the branch has shipped.
+Pass and Fail also need the evidence: a `screenshots` image taken during the run and saved in its directory for a B check, the `command` that was run for a C check. Keep the run directory until the branch has shipped.
 
 ## Verdict
 
-The first match wins: `failed`, `overridden`, `missing` (nothing recorded, or a check still open), `stale` (app code changed since, or a tracked file has an unstaged edit), `blocked`, then `verified`, or `not-applicable` when nothing needed checking. A moved base, a docs commit and a test commit keep the proof.
+The first match wins: `failed`, `overridden`, `missing` (nothing recorded, a check still open, or a plan's check never recorded), `stale` (app code changed since, or a tracked file has an unstaged edit), `blocked`, then `verified`, or `not-applicable` when nothing needed checking. A moved base, a docs commit and a test commit keep the proof.

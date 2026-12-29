@@ -65,3 +65,4 @@ there to answer. Do not run lint, typecheck or the test suite. The caller does.
 - `app: <url> left running` when you left it up.
 - For each recipe step that was wrong, one line and nothing else about the recipe:
   `recipe_fix: <recipe path>: <step>: <what it says>, <what works>`
+  It will be committed, so name a variable here too, never its value.
