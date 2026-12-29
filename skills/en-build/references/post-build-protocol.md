@@ -28,9 +28,9 @@ being paid for from the first unit onwards. The rules did not change when they m
 
 1. **Let every suite finish**, so all the failures are known at once. Then, before any edit, `RECEIPT suite-failed --base origin/<default-branch> --dep <lockfile>... --test <path>...`, with one `--test` per failing file across all the suites. Never record a run that was cut short.
 2. **Decide what is wrong, the code or the test.** App code at fault, or unsure: stop as a failed build. A test at fault, such as a race or an assertion about behaviour the plan changed: fix its cause. Never weaken an assertion, skip a test or add a retry to get a pass.
-3. **Rerun the fixed files**: `RECEIPT carry -- <test command>`, naming each changed file whole, from the directory where the runner knows it by that path. When the files need more than one runner, call it once per runner; `files-remaining` names what is left. It exits 0 only once it has recorded `full_suite`. After two attempts that still end in `rerun-failed`, stop as a failed build.
+3. **Rerun the fixed files**: `RECEIPT carry -- <test command>`, once per changed file, naming that one file whole, from the directory where the runner knows it by that path. `files-remaining` names what is left. It exits 0 only once it has recorded `full_suite`. After two attempts that still end in `rerun-failed`, stop as a failed build.
 4. **Run lint and typecheck on the final tree**, then `RECEIPT write --check lint=passed --check typecheck=passed --base origin/<default-branch> --by en-build`, omitting checks that did not run. Leave out `full_suite`, and the named suites, which did not run on this tree.
-5. **On any other refusal, or when the fix touched anything but leaf test files, run the full suite again.** `test-not-named` and `not-a-test-command` are about the command, so correct it first.
+5. **On any other refusal, or when the fix touched anything but leaf test files, run the full suite again.** `test-not-named`, `one-test-per-call` and `not-a-test-command` are about the command, so correct it first.
 
 Report both runs in the summary: the suite's elapsed time, and the files `carry` reran.
 

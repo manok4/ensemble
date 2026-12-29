@@ -90,8 +90,19 @@ assert_eq "\"$old\"" "$(json "$RECEIPT" 'd["written_at"]')" "a later check does 
 # --- more than one changed file, and two runners -------------------------------
 new_repo both
 failed >/dev/null; fix_a; echo '[ -n "$(sh app.sh)" ]' > b.test.sh; echo 'true' > new.spec.sh
-"$R" carry -- env sh -eu a.test.sh b.test.sh new.spec.sh >/dev/null 2>&1; assert_exit_code 0 $? "one command may cover every changed test"
+for f in a.test.sh b.test.sh new.spec.sh; do "$R" carry -- env CI=1 sh -eu "$f" >/dev/null 2>&1; done
 assert_eq '["a.test.sh", "b.test.sh", "new.spec.sh"]' "$(json "$RECEIPT" 'd["carried"]["files"]')" "a passing test that changed and a new one are rerun too"
+
+# `sh a b` runs a and hands it b, so naming two files never proves two runs.
+new_repo two-named
+failed >/dev/null; fix_a; echo 'false' > b.test.sh
+refuses "a second test the shell never runs" "one-test-per-call" sh a.test.sh b.test.sh
+git checkout -q -- b.test.sh
+refuses "an unchanged test standing in for the fixed one" "one-test-per-call" sh b.test.sh a.test.sh
+
+new_repo two-failing
+failed --test b.test.sh >/dev/null; fix_a
+refuses "two failing tests, one of them fixed" "failing-test-unchanged: b.test.sh" sh a.test.sh
 
 new_repo runners
 failed >/dev/null; fix_a; echo '[ -n "$(sh app.sh)" ]' > b.test.sh
@@ -111,12 +122,45 @@ failed >/dev/null; echo '[ "$(sh app.sh)" = 1 ] && [ ! -e .git/broken ]' > a.tes
 touch .git/broken; "$R" carry -- sh a.test.sh >/dev/null 2>&1; rm .git/broken
 refuses "a file that passed, then failed, on one tree" "files-remaining: a.test.sh" sh b.test.sh
 
+new_repo runners-wrote
+failed >/dev/null; echo '[ ! -e .git/broken ] || { echo x > stray; false; }' > a.test.sh; echo '[ -n "$(sh app.sh)" ]' > b.test.sh
+"$R" carry -- sh a.test.sh >/dev/null 2>&1
+touch .git/broken; refuses "a later run that edits the tree" "tree-changed" sh a.test.sh; rm .git/broken stray
+refuses "its earlier pass is dropped" "files-remaining: a.test.sh" sh b.test.sh
+
+new_repo carried-then-red
+failed >/dev/null; echo '[ ! -e .git/broken ]' > a.test.sh
+"$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_file_exists "$RECEIPT" "the first run carries"
+touch .git/broken; refuses "a failure after a carry" "rerun-failed" sh a.test.sh
+
 # --- a package directory names its files its own way ---------------------------
 new_repo monorepo
 mkdir -p web && echo 'false' > web/c.test.sh && git add -A && git commit -qm web
 "$R" suite-failed --base origin/main --dep pkg.lock --test web/c.test.sh >/dev/null; echo true > web/c.test.sh
 (cd web && "$R" carry -- sh ./c.test.sh) >/dev/null 2>&1; assert_exit_code 0 $? "carry runs from a package directory"
 "$R" verify --requires full_suite >/dev/null; assert_exit_code 0 $? "and the receipt verifies from the root"
+echo v1 > web/pkg.lock; (cd web && "$R" suite-failed --base origin/main --dep pkg.lock --test c.test.sh) >/dev/null
+assert_eq '[["web/c.test.sh"], ["web/pkg.lock"], false]' "$(json "$RECORD" '[d["failing"], list(d["dependency_hashes"]), "absent" in d["dependency_hashes"].values()]')" "suite-failed stores root paths from a package directory"
+
+# --- the receipt keeps the suite's base and dependencies ------------------------
+move_base() { git update-ref refs/remotes/origin/main "$(git commit-tree -m moved 'HEAD^{tree}')"; }
+reason() { "$R" verify --requires full_suite --json | jq -r .reason; }
+new_repo later
+failed >/dev/null; fix_a; "$R" carry -- sh a.test.sh >/dev/null 2>&1
+echo v2 > .env; assert_eq "dependency-changed" "$(reason)" "a carried receipt goes stale with an ignored dependency"
+echo v1 > .env; move_base; assert_eq "base-moved" "$(reason)" "and when the base moves"
+"$R" write --check lint=passed --base origin/main --by en-build >/dev/null
+assert_eq '{"lint": "passed"}' "$(json "$RECEIPT" 'd["checks"]')" "a write on the moved base does not take the old suite with it"
+
+new_repo later-dep
+failed >/dev/null; fix_a; "$R" carry -- sh a.test.sh >/dev/null 2>&1; echo v2 > .env
+"$R" write --check lint=passed --dep .env --by en-build >/dev/null
+assert_eq '{"lint": "passed"}' "$(json "$RECEIPT" 'd["checks"]')" "nor does one on a changed dependency"
+
+new_repo whole-run
+failed >/dev/null; fix_a; "$R" carry -- sh a.test.sh >/dev/null 2>&1
+"$R" write --check full_suite=passed --base origin/main --by en-build >/dev/null
+assert_eq 'false' "$(json "$RECEIPT" '"carried" in d')" "a real suite on the same tree is no longer carried"
 
 # --- the rerun fails, or changes the tree -----------------------------------------
 new_repo still-red
@@ -128,6 +172,10 @@ fix_a; "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a seco
 new_repo writes
 failed >/dev/null; echo 'echo 3 > app.sh' > a.test.sh
 refuses "a test run that edits the tree" "tree-changed" sh a.test.sh
+
+new_repo writes-ignored
+failed >/dev/null; echo 'echo v2 > .env' > a.test.sh
+refuses "a test run that edits an ignored dependency" "dependency-changed: .env" sh a.test.sh
 
 # --- the record -------------------------------------------------------------------
 new_repo no-record
@@ -153,10 +201,19 @@ del(.tree)
 .recorded_at="2999-01-01T00:00:00Z"
 del(.base_sha)
 .dependency_hashes=null
+.dependency_hashes=[["a","b"]]
+.dependency_hashes={"a":1}
 .reruns=3
+.reruns={"tree":"x","files":[1],"commands":[]}
 []
 CASES
 echo '{not json' > "$RECORD"; refuses "a record that does not parse" "malformed" sh a.test.sh
+
+if [ "$(id -u)" -ne 0 ]; then
+  new_repo unreadable
+  failed >/dev/null; fix_a; echo x > locked; chmod 000 locked
+  refuses "a tree that cannot be read" "unfingerprintable" sh a.test.sh; chmod 600 locked
+fi
 
 new_repo moved-repo
 failed >/dev/null; fix_a; jq '.repo_path="/elsewhere"' "$RECORD" > r && mv r "$RECORD"
@@ -164,29 +221,21 @@ refuses "a record from another checkout" "wrong-repo" sh a.test.sh
 
 # --- anything that is not a leaf test file ---------------------------------------------
 new_repo nonleaf
-mkdir -p tests/__snapshots__ tests/helpers
-for f in tests/__snapshots__/c.test.sh tests/helpers/d.test.sh a.test.ts.snap api.spec.json jest.test.config.js \
-         test_helpers.py helpers_test.go; do echo one > "$f"; done
+mkdir -p tests/__snapshots__ tests/helpers tests/support tests/__mocks__ tests/testdata tests/test_helpers tests/Mocks tests/test-utils
+shared="tests/__snapshots__/c.test.sh tests/helpers/d.test.sh tests/support/x.test.sh tests/__mocks__/x.test.js
+  tests/testdata/x.test.sh tests/test_helpers/x.test.sh tests/Mocks/x.test.ts tests/test-utils/x.test.ts"
+for n in helpers utils fixtures support common base settings config conf setup data constants factories mixins mocks stubs case; do
+  shared="$shared test_$n.py"
+done
+for f in $shared a.test.ts.snap api.spec.json jest.test.config.js helpers_test.go; do echo one > "$f"; done
 ln -s app.sh link.test.sh
 git add -A; git commit -qm more; failed >/dev/null; fix_a; git add -A; git commit -qm "fix a"
-while IFS= read -r f; do
+for f in $shared app.sh conftest.py tests/helper.sh tests/fixtures/one.test.sh a.test.ts.snap api.spec.json \
+         jest.test.config.js helpers_test.go .gitignore; do
   echo two >> "$f"
   refuses "a changed $f" "not-a-leaf-test: $f" sh a.test.sh "$f"
   git checkout -q -- "$f"
-done <<'CASES'
-app.sh
-conftest.py
-tests/helper.sh
-tests/fixtures/one.test.sh
-tests/helpers/d.test.sh
-tests/__snapshots__/c.test.sh
-a.test.ts.snap
-api.spec.json
-jest.test.config.js
-test_helpers.py
-helpers_test.go
-.gitignore
-CASES
+done
 ln -sf b.test.sh link.test.sh; refuses "a changed symlink" "not-a-leaf-test: link.test.sh" sh a.test.sh link.test.sh
 git checkout -q -- link.test.sh
 echo new > app2.sh; refuses "a new source file" "not-a-leaf-test: app2.sh" sh a.test.sh; rm app2.sh
@@ -194,11 +243,14 @@ rm app.sh; refuses "a deleted source file" "not-a-leaf-test: app.sh" sh b.test.s
 "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "the same tree without those edits carries"
 
 new_repo names
-for f in x.test.ts x.spec.jsx x_test.py test_x.py x_test.rb; do echo one > "$f"; done
+leaves="x_test.py test_x.py"
+for ext in js jsx ts tsx cjs mjs cts mts py rb sh bash bats php ex exs dart lua pl; do leaves="$leaves x.test.$ext y.spec.$ext"; done
+for f in $leaves; do echo one > "$f"; done
 git add -A; git commit -qm more; failed >/dev/null; fix_a
-for f in x.test.ts x.spec.jsx x_test.py test_x.py x_test.rb; do echo : > "$f"; done
-"$R" carry -- sh -eu a.test.sh x.test.ts x.spec.jsx x_test.py test_x.py x_test.rb >/dev/null 2>&1
-assert_exit_code 0 $? "every leaf name in the rule is accepted"
+for f in $leaves; do echo : > "$f"; done
+out=$("$R" carry -- sh a.test.sh 2>&1)
+want=$(printf '%s\n' $leaves | LC_ALL=C sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+assert_contains "$out" "files-remaining: $want" "every leaf name in the rule is one"
 
 # --- removed, renamed and unchanged tests -----------------------------------------------
 new_repo deleted
@@ -238,15 +290,22 @@ failed >/dev/null; fix_a
 refuses "a command naming no changed test" "test-not-named" sh b.test.sh
 refuses "one test inside the file" "test-not-named" sh a.test.sh::one
 for bad in "true a.test.sh" "false a.test.sh" ": a.test.sh" "sh -c true a.test.sh" "env bash -lc true a.test.sh" \
-           "echo a.test.sh" "cat a.test.sh" "bash -n a.test.sh"; do
+           "echo a.test.sh" "cat a.test.sh" "bash -n a.test.sh" "bash -en a.test.sh" "bash -x -n a.test.sh" \
+           "bash -o pipefail -n a.test.sh" "bash -o noexec a.test.sh" "env true a.test.sh" "env cat a.test.sh" \
+           "env CI=1 bash -n a.test.sh" "env -u CI true a.test.sh" "command true a.test.sh" "eval true a.test.sh"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
 for bad in "pytest -k one a.test.sh" "vitest -t one a.test.sh" "playwright -g one a.test.sh" \
-           "jest --testNamePattern=one a.test.sh" "mocha --grep one a.test.sh"; do
+           "jest --testNamePattern=one a.test.sh" "mocha --grep one a.test.sh" "pytest -kone a.test.sh" \
+           "pytest -m smoke a.test.sh" "python -m pytest -m smoke a.test.sh" "pytest --lf a.test.sh" "pytest --sw a.test.sh" \
+           "pytest --collect-only a.test.sh" "playwright test --last-failed a.test.sh" "playwright test --list a.test.sh" \
+           "jest --passWithNoTests a.test.sh" "jest --shard=1/2 a.test.sh" "rspec --only-failures a.test.sh"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
+printf '#!/bin/sh\nfor f; do last=$f; done\nsh "$last"\n' > .git/python; chmod +x .git/python
+"$R" carry -- .git/python -m pytest a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "python -m pytest is a whole run"
 "$R" carry sh a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a command without -- is a usage error"
 "$R" carry -- >/dev/null 2>&1; assert_exit_code 3 $? "no command is a usage error"
 
@@ -257,6 +316,7 @@ for args in "--test a.test.sh" "--base origin/main" "--base nope --test a.test.s
   # shellcheck disable=SC2086
   "$R" suite-failed $args >/dev/null 2>&1; assert_exit_code 3 $? "suite-failed $args is a usage error"
 done
+"$R" suite-failed --base origin/main --dep 'a b' --test a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a dependency path with a space is a usage error"
 assert_file_missing "$RECORD" "a usage error records nothing"
 "$R" suite-failed --base origin/main --test ./a.test.sh --test b.test.sh >/dev/null
 assert_eq '["a.test.sh", "b.test.sh"]' "$(json "$RECORD" 'd["failing"]')" "paths are stored from the repo root"

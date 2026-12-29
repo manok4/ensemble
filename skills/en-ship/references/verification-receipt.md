@@ -109,7 +109,7 @@ A fix's test has to fail before the fix and pass after. The passing half is an o
 A build's 51 minute suite failed on two flaky tests. The fix changed only those two files, the fingerprint moved, and the whole suite ran again on identical app code.
 
 - **`suite-failed --base <ref> [--dep <path>]... --test <path>...`** records a full suite that ran to the end: its tree, base, dependency hashes, time and failing files, in `failed-suite.json`. It never writes a pass.
-- **`carry -- <cmd...>`** runs the command itself and records `full_suite` only when it exits 0 and every changed file has been rerun. Files that need two runners take one call each, on the same tree. It exits 0 only when it wrote the pass.
+- **`carry -- <cmd...>`** runs the command itself and records `full_suite` only when it exits 0 and every changed file has been rerun. **One changed file per call**, all on the same tree: `sh a.test.sh b.test.sh` runs only the first, and a runner can skip a path its config leaves out, so one exit code answers for one file. It exits 0 only when it wrote the pass.
 
 **Why it is safe.** The suite already passed every other test against this same code. A leaf test file is one nothing else reads, so changing it can alter only its own result, and that result is run again here. The other clauses still hold: base, dependencies, checkout and age.
 
@@ -122,14 +122,16 @@ A build's 51 minute suite failed on two flaky tests. The fix changed only those 
 | A test file was deleted or renamed | `test-removed` |
 | A failing file has the same content, so a pass would be luck | `failing-test-unchanged` |
 | The command names no changed file whole, or does not run it | `test-not-named`, `not-a-test-command` |
+| The command names more than one test file | `one-test-per-call` |
 | The rerun failed, or edited the tree | `rerun-failed`, `tree-changed` |
 | Another changed file still has to be rerun | `files-remaining` |
+| The working tree cannot be read | `unfingerprintable` |
 
-**Leaf** is `*.test.*`, `*.spec.*`, `*_test.*` or `test_*.py`, and only a code file. Snapshots, data, runner config, `conftest.py`, `test_helpers.py` and its like, and anything under a fixtures, helpers, mocks, support or snapshots folder are not. Go is not either, because a package's `_test.go` files compile together.
+**Leaf** is `*.test.*`, `*.spec.*`, `*_test.*` or `test_*.py`, and only a code file. Snapshots, data, runner config, `conftest.py`, shared modules such as `test_helpers.py` and `test_settings.py`, and anything under a fixtures, helpers, mocks, support, snapshots or testdata folder are not. Go is not either, because a package's `_test.go` files compile together.
 
-**What it leaves honest.** The receipt keeps the suite's own `written_at`, so carrying never extends the expiry. Its `carried` block names the tree the suite ran on, the files rerun and the commands, and stays through later writes on that tree. `show`, `verify --json` and the PR body report it. Lint, typecheck and named suites such as `db` are never carried.
+**What it leaves honest.** The receipt keeps the suite's own `written_at`, so carrying never extends the expiry. Its `carried` block names the tree the suite ran on, the files rerun and the commands, and stays through later writes on that tree until a real suite replaces it. A rerun that fails removes the receipt, so a pass never outlives a failure on the same tree. `show`, `verify --json` and the PR body report it. Lint, typecheck and named suites such as `db` are never carried.
 
-**What it cannot see.** The failing files are the caller's word, as every `write` is. A leaf test that another test imports from is not a leaf, and its name does not say so. CI runs everything and reads no receipt.
+**What it cannot see.** The failing files are the caller's word, as every `write` is, and so is that nothing was edited between the suite and `suite-failed`. The command check knows the common filters (`-k`, `-t`, `--lf`, `--shard` and the like), not every runner's, so the command is kept for review. A leaf test that another test imports from is not a leaf, and its name does not say so. CI runs everything and reads no receipt.
 
 ## Who writes and who reads
 
