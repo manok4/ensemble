@@ -268,6 +268,15 @@ assert_eq "true" "$(jq -r '[.flows[:-1][] | .command | contains("[masked]")] | a
 assert_eq "password: required" "$(jq -r '.flows[0].expected' "$M/flows.json")" "expected stays as recorded, so settle can match it"
 assert_eq 'curl -H "Authorization: Bearer $API_TOKEN" -u alice:$PW http://localhost/x?page=2' \
   "$(jq -r '.flows[-1].command' "$M/flows.json")" "a variable name is not masked"
+jq -n '{run_id:"r", flows:[
+  {id:"B1", outcome:"Pass", observed:"session_id=leak-20", expected_value:"session_id=leak-21"},
+  {id:"B2", outcome:"Pass", observed:"session_id=leak-22", expected_value:"session_id=leak-22"}]}' > "$M/flows.json"
+for pass in first second; do
+  run "$BARE" page --run-dir "$M"
+  assert_eq "[false,true]" "$(jq -c '[.flows[] | .observed == .expected_value]' "$M/flows.json")" \
+    "masking keeps unequal values unequal and equal ones equal ($pass render)"
+done
+assert_eq "" "$(grep -ohE 'leak-[0-9]+' "$M/index.html" "$M/flows.json")" "neither compared value is left in the evidence"
 before=$(cat "$P/flows.json"); run "$BARE" page --run-dir "$P"
 assert_eq "$before" "$(cat "$P/flows.json")" "a ledger with no credential is not rewritten"
 

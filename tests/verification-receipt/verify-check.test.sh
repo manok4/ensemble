@@ -318,6 +318,10 @@ invalid flow ID|.flows += .flows
 not a recorded check|.flows += [{"id":"F1","outcome":"Fail","reason":"broken"}]
 invalid ledger|.run_id="old"
 CASES
+  # QA renders the page before it settles, and that masks both values alike.
+  jq '.flows[0] |= (.observed="session_id=unexpected" | .expected_value="session_id=expected")' "$TMP/good.json" >"$RUN/flows.json"
+  "$ROOT/skills/en-qa/scripts/ensemble-qa-evidence" page --run-dir "$RUN" >/dev/null 2>&1
+  refuses "a mismatch between masked values" "does not match" settle
   assert_eq open "$(status B1)" "a refused ledger saves nothing"
   rm "$RUN/flows.json"; ln -s "$TMP/good.json" "$RUN/flows.json"
   refuses "a linked ledger" "linked or missing" settle

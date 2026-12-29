@@ -200,6 +200,12 @@ def replace(name, text):
         sys.exit(4)
 
 masked = mask(data)
+# Two different values can mask to the same text, and `settle` compares them
+# after this. Say so in the masked text, so a mismatch stays one.
+for was, now in zip(data["flows"], masked["flows"]):
+    if (isinstance(was, dict) and isinstance(now.get("expected_value"), str)
+            and was.get("observed") != was["expected_value"] and now.get("observed") == now["expected_value"]):
+        now["expected_value"] += " (not the observed value)"
 if masked != data:
     replace("flows.json", json.dumps(masked, indent=2, ensure_ascii=False) + "\n")
     print("page: masked a credential in flows.json; write a variable name, not its value", file=sys.stderr)
