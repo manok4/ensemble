@@ -79,7 +79,8 @@ the suite the build had just paid for.
 When the fingerprint differs the prior checks describe code that is no longer
 here, so the receipt is **replaced outright**. The same goes for a base or a
 dependency that moved: recording the new value beside the old checks would hide
-the move from `verify`. That fence is what makes merging
+the move from `verify`. A receipt watches one base, so a write that names
+another replaces it too. That fence is what makes merging
 safe, and it is the half to preserve in any future change.
 
 The merged receipt keeps the **oldest** `written_at` and names every writer

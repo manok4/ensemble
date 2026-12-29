@@ -315,7 +315,8 @@ if os.environ.get('CARRIED'):
 # Merge, but ONLY into a receipt describing this exact tree in this exact repo.
 # Anything else and the prior checks are about code that is no longer here. The
 # same goes for a base or a dependency that has moved since: taking the new value
-# beside the old checks would hide the move from `verify`.
+# beside the old checks would hide the move from `verify`. One receipt watches one
+# base, so a write that names another replaces it too.
 try:
     with open(sys.argv[1]) as fh:
         prior = json.load(fh)
@@ -325,7 +326,8 @@ if (isinstance(prior, dict)
         and prior.get('schema') == 1
         and prior.get('source_fingerprint') == doc['source_fingerprint']
         and prior.get('repo_path') == doc['repo_path']
-        and (prior.get('base_ref') != doc['base_ref'] or prior.get('base_sha') == doc['base_sha'])
+        and (not prior.get('base_ref') or not doc['base_ref']
+             or (prior['base_ref'], prior.get('base_sha')) == (doc['base_ref'], doc['base_sha']))
         and all((prior.get('dependency_hashes') or {}).get(d, h) == h for d, h in deps.items())):
     merged = dict(prior.get('checks') or {})
     merged.update(doc['checks'])
@@ -529,8 +531,8 @@ for dep in deps:
     except OSError:
         hashes[dep] = "absent"
 for test in tests:
-    if subprocess.run(["git", "-C", repo, "cat-file", "-e", env['TREE'] + ":" + test],
-                      stderr=subprocess.DEVNULL).returncode:
+    if subprocess.run(["git", "-C", repo, "cat-file", "-t", env['TREE'] + ":" + test],
+                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout != b"blob\n":
         stop("not a file git tracks or would add: " + test)
 doc = {"schema": 1, "repo_path": repo, "tree": env['TREE'], "base_ref": env['BASE_REF'],
        "base_sha": env['BASE_SHA'], "dependency_hashes": hashes, "failing": tests,
@@ -704,15 +706,17 @@ carry_refused() {
 # like them this knows the common ones, not every one.
 not_a_whole_run() {  # $@=command -> why it is refused, or nothing
   local a program pytest=0
-  if [ "$(basename -- "$1")" = env ]; then
+  while [ "$(basename -- "$1")" = env ]; do
     shift
     while [ $# -gt 0 ]; do case "$1" in -*) break ;; *=*) shift ;; *) break ;; esac; done
     case "${1:--}" in -*) printf "call env with assignments and a test command only\n"; return ;; esac
-    a=$(not_a_test_command "$@"); [ -z "$a" ] || { printf '%s\n' "$a"; return; }
-  fi
+  done
+  a=$(not_a_test_command "$@"); [ -z "$a" ] || { printf '%s\n' "$a"; return; }
   program=$1
+  # As typed: a project's own bin/test is a runner.
+  case "$program" in test|\[|/bin/test|/usr/bin/test) printf "'%s' does not run a test\n" "$program"; return ;; esac
   case "$(basename -- "$program")" in
-    echo|printf|cat|ls|head|tail|wc|test|\[|command|builtin|eval|exec|source|.)
+    echo|printf|cat|ls|head|tail|wc|command|builtin|eval|exec|source|.)
       printf "'%s' does not run a test\n" "$program"; return ;;
     sh|bash|zsh|dash|ksh)
       # Its own options end at the script; -o and +o take a name.
@@ -742,7 +746,7 @@ cmd_carry() {
   shift
   [ $# -gt 0 ] || die "ensemble-verification-receipt carry: a test command is required after --"
   local why before after test out rc
-  why=$(not_a_test_command "$@"); [ -n "$why" ] || why=$(not_a_whole_run "$@")
+  why=$(not_a_whole_run "$@")
   [ -z "$why" ] || carry_refused "not-a-test-command: $why"
   before=$(tree_of "$REPO_TOP") || carry_refused unfingerprintable
   test=$(carry_step check "$before" "$@") || carry_refused "$test"

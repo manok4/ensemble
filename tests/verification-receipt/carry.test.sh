@@ -167,6 +167,7 @@ new_repo still-red
 failed >/dev/null; echo '[ "$(sh app.sh)" = 3 ]' > a.test.sh
 refuses "a rerun that fails" "rerun-failed" sh a.test.sh
 refuses "a command that never ran" "rerun-failed" nosuchcommand-xyz a.test.sh
+refuses "one of the script's own functions" "rerun-failed: exit 127" hash_file a.test.sh
 fix_a; "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a second attempt at the test may still carry"
 
 new_repo writes
@@ -292,7 +293,7 @@ refuses "one test inside the file" "test-not-named" sh a.test.sh::one
 for bad in "true a.test.sh" "false a.test.sh" ": a.test.sh" "sh -c true a.test.sh" "env bash -lc true a.test.sh" \
            "echo a.test.sh" "cat a.test.sh" "bash -n a.test.sh" "bash -en a.test.sh" "bash -x -n a.test.sh" \
            "bash -o pipefail -n a.test.sh" "bash -o noexec a.test.sh" "env true a.test.sh" "env cat a.test.sh" \
-           "env CI=1 bash -n a.test.sh" "env -u CI true a.test.sh" "command true a.test.sh" "eval true a.test.sh"; do
+           "env CI=1 bash -n a.test.sh" "env -u CI true a.test.sh" "env env bash -n a.test.sh" "test a.test.sh" "command true a.test.sh" "eval true a.test.sh"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
@@ -306,13 +307,15 @@ for bad in "pytest -k one a.test.sh" "vitest -t one a.test.sh" "playwright -g on
 done
 printf '#!/bin/sh\nfor f; do last=$f; done\nsh "$last"\n' > .git/python; chmod +x .git/python
 "$R" carry -- .git/python -m pytest a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "python -m pytest is a whole run"
+"$R" carry -- env CI=1 .git/python -c conf.ini a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a runner's own -c behind env is not a shell's"
+cp .git/python .git/test; "$R" carry -- .git/test a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a project script named test is a runner"
 "$R" carry sh a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a command without -- is a usage error"
 "$R" carry -- >/dev/null 2>&1; assert_exit_code 3 $? "no command is a usage error"
 
 # --- suite-failed usage -----------------------------------------------------------------------------
 new_repo usage
 for args in "--test a.test.sh" "--base origin/main" "--base nope --test a.test.sh" \
-            "--base origin/main --test missing.test.sh" "--base origin/main --test .env" "--base origin/main --bogus"; do
+            "--base origin/main --test missing.test.sh" "--base origin/main --test .env" "--base origin/main --test tests" "--base origin/main --bogus"; do
   # shellcheck disable=SC2086
   "$R" suite-failed $args >/dev/null 2>&1; assert_exit_code 3 $? "suite-failed $args is a usage error"
 done

@@ -150,6 +150,9 @@ assert_eq "1 base-moved" "$(verdict "$G")" \
 ( cd "$G" && "$R" write --check lint=passed --base base-ref ) >/dev/null
 assert_eq '["lint"]' "$( cd "$G" && "$R" show --json | jq -c '.checks | keys' )" \
   "a write on the advanced base drops the checks made on the old one"
+( cd "$G" && git branch -q other-ref base-ref && "$R" write --check typecheck=passed --base other-ref ) >/dev/null
+assert_eq '["typecheck"]' "$( cd "$G" && "$R" show --json | jq -c '.checks | keys' )" \
+  "and so does one that names another base, which would stop the first being checked"
 
 # A receipt written without a base makes no claim about one, so a moving base
 # must not invalidate it. Otherwise every caller would be forced to pass --base.
