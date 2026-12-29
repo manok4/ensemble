@@ -15,7 +15,8 @@
 # and age must ALL hold. There is no partial credit and no reasoning about which
 # subset of checks might still apply: every clever invalidation rule is a way to
 # ship untested code, and the cost of being wrong is asymmetric. When in doubt
-# this exits non-zero and the caller runs the checks.
+# this exits non-zero and the caller runs the checks. `carry`, below, is the one
+# exception.
 #
 # CI NEVER READS ONE.  It is the independent authority; a receipt is a local
 # optimisation and worthless to anyone but this checkout.
@@ -25,6 +26,8 @@
 #                                       [--base <ref>] [--dep <path>]... [--by <who>]
 #   ensemble-verification-receipt verify [--requires <a,b>] [--project-checks] [--since <sha>] [--ttl <minutes>] [--json]
 #   ensemble-verification-receipt red --test <path> --since <sha> -- <cmd...>
+#   ensemble-verification-receipt suite-failed --base <ref> [--dep <path>]... --test <path>...
+#   ensemble-verification-receipt carry -- <cmd...>
 #   ensemble-verification-receipt show [--json]
 #
 # Exit codes:
@@ -49,6 +52,22 @@
 # green test is provably the test that went red, and an earlier fix's record on
 # the same branch cannot stand in. `red` exits 0 recorded · 1 red-test-passed or
 # red-test-not-run (exit 126/127: the command never ran the test) · 3 usage.
+#
+# CARRYING A FAILED SUITE.  A full suite that ran to the end proved every file
+# that passed, on code a test-only fix leaves alone. `suite-failed` records that
+# run in failed-suite.json: its tree, base, dependency hashes, time and failing
+# test files, never a pass. `carry` then compares that tree with this one, runs
+# the test command ITSELF, and writes full_suite=passed only when every changed
+# path is a leaf test file and every one of them has just passed. The receipt
+# keeps the suite's own `written_at`, and a `carried` block says which tree the
+# suite ran on and which files were rerun. Lint and typecheck are never carried.
+# What it cannot see: the failing files are the caller's word, as `write` is, and
+# a leaf test that another test imports from is not one.
+# `carry` exits 0 only when it wrote the pass · 1 refused, with a reason · 3 usage.
+# Refusals: no-failed-suite · malformed · wrong-repo · expired · submodules ·
+#           base-moved · dependency-changed · not-a-leaf-test · test-removed ·
+#           failing-test-unchanged · not-a-test-command · test-not-named ·
+#           rerun-failed · tree-changed · files-remaining · unfingerprintable
 #
 # Only `passed` is ever recorded. A receipt is evidence something succeeded, not
 # a log that it ran, so a failing check simply leaves no receipt behind. Never
@@ -101,6 +120,7 @@ REPO_TOP=$(git rev-parse --show-toplevel 2>/dev/null) || die "ensemble-verificat
 RECEIPT_DIR="$GIT_DIR/ensemble"
 RECEIPT="$RECEIPT_DIR/receipt.json"
 RED_FILE="$RECEIPT_DIR/red-tests.json"
+SUITE_FILE="$RECEIPT_DIR/failed-suite.json"
 
 # --- fingerprint -------------------------------------------------------------
 # The tree a commit of everything would produce: tracked files as they sit on
@@ -259,13 +279,18 @@ cmd_write() {
     dep_pairs="$dep_pairs $d=$(hash_file "$d")"
   done
 
-  mkdir -p "$RECEIPT_DIR" || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
+  FP="$(fingerprint)" HEAD_SHA="$head_sha" BASE_REF="$base_ref" BASE_SHA="$base_sha" BY="$by" \
+  CHECKS="$checks" DEPS="$dep_pairs" WRITTEN_AT="" CARRIED="" write_receipt || return 1
+  printf 'receipt written: %s\n' "$RECEIPT"
+  _record_receipt write ok wrote 0 "$(python3 -c 'import json, sys
+print(json.dumps([t.split("=", 1)[0] for t in sys.argv[1].split() if "=" in t]))' "$checks" 2>/dev/null)"
+}
 
-  FP="$(fingerprint)" \
-  HEAD_SHA="$head_sha" \
-  BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" BY="$by" \
-  CHECKS="$checks" DEPS="$dep_pairs" \
-  python3 - "$RECEIPT" <<'PY'
+# Write or merge the receipt from the environment. `carry` also sets WRITTEN_AT,
+# the failed suite's own time, and CARRIED, its block as JSON.
+write_receipt() {
+  mkdir -p "$RECEIPT_DIR" || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
+  REPO="$REPO_TOP" python3 - "$RECEIPT" <<'PY'
 import json, os, sys, time
 checks = {c.split('=', 1)[0]: 'passed' for c in os.environ['CHECKS'].split()}
 deps = dict(d.split('=', 1) for d in os.environ['DEPS'].split())
@@ -279,9 +304,11 @@ doc = {
     "dependency_hashes": deps,
     "checks": checks,
     "written_by": os.environ['BY'],
-    "written_at": now,
+    "written_at": os.environ.get('WRITTEN_AT') or now,
     "repo_path": os.environ['REPO'],
 }
+if os.environ.get('CARRIED'):
+    doc["carried"] = json.loads(os.environ['CARRIED'])
 
 # Merge, but ONLY into a receipt describing this exact tree in this exact repo.
 # Anything else and the prior checks are about code that is no longer here.
@@ -300,6 +327,9 @@ if (isinstance(prior, dict)
     prior_deps = dict(prior.get('dependency_hashes') or {})
     prior_deps.update(doc['dependency_hashes'])
     doc['dependency_hashes'] = prior_deps
+    # A carried pass stays labelled as one, whatever is written beside it.
+    if prior.get('carried'):
+        doc.setdefault('carried', prior['carried'])
     # A base recorded by an earlier layer survives a write that names none, so a
     # caller that omits --base cannot silently drop the base-moved check.
     if not doc['base_ref'] and prior.get('base_ref'):
@@ -320,10 +350,20 @@ with open(tmp, 'w') as fh:
     fh.write('\n')
 os.replace(tmp, sys.argv[1])
 PY
-  [ "$?" -eq 0 ] || return 1
-  printf 'receipt written: %s\n' "$RECEIPT"
-  _record_receipt write ok wrote 0 "$(python3 -c 'import json, sys
-print(json.dumps([t.split("=", 1)[0] for t in sys.argv[1].split() if "=" in t]))' "$checks" 2>/dev/null)"
+}
+
+# Naming the test is not running it: `sh -c 'exit 1' t.sh` names it and runs
+# nothing. Refuse the forms that ignore their arguments. This narrows, not
+# closes, the gap; the recorded command is kept for review to read.
+not_a_test_command() {  # $@=command -> why it is refused, or nothing
+  local a
+  case "$(basename -- "$1")" in
+    false|true|exit|:) printf "'%s' does not run a test\n" "$1" ;;
+    sh|bash|zsh|dash|ksh|env)
+      for a in "$@"; do
+        case "$a" in -*c) printf "run the test command directly, not through '%s -c'\n" "$1"; return ;; esac
+      done ;;
+  esac
 }
 
 # --- red ---------------------------------------------------------------------
@@ -348,17 +388,8 @@ cmd_red() {
     case "$a" in "$test_path"|"$test_path"::*|"./$test_path"|"./$test_path"::*) named=1 ;; esac
   done
   [ "$named" -eq 1 ] || die "ensemble-verification-receipt red: the command must name $test_path as an argument"
-  # Naming the test is not running it: `sh -c 'exit 1' t.sh` names it and runs
-  # nothing. Refuse the forms that ignore their arguments. This narrows, not
-  # closes, the gap; the recorded command is kept for review to read.
-  prog=$(basename -- "$1")
-  case "$prog" in
-    false|true|exit|:) die "ensemble-verification-receipt red: '$1' does not run a test" ;;
-    sh|bash|zsh|dash|ksh|env)
-      for a in "$@"; do
-        case "$a" in -*c) die "ensemble-verification-receipt red: run the test command directly, not through '$1 -c'" ;; esac
-      done ;;
-  esac
+  why=$(not_a_test_command "$@")
+  [ -z "$why" ] || die "ensemble-verification-receipt red: $why"
 
   head=$(git rev-parse --verify --quiet HEAD 2>/dev/null) || die "ensemble-verification-receipt red: no HEAD"
   since_sha=$(git rev-parse --verify --quiet "$since^{commit}" 2>/dev/null) || die "ensemble-verification-receipt red: --since is not a commit: $since"
@@ -451,6 +482,248 @@ try:
 except Exception:
     print("malformed")
 PY
+}
+
+# --- suite-failed ------------------------------------------------------------
+cmd_suite_failed() {
+  base_ref=""
+  local -a deps=() tests=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --base) [ $# -ge 2 ] || die "--base needs a ref";  base_ref="$2";  shift 2 ;;
+      --dep)  [ $# -ge 2 ] || die "--dep needs a path";  deps+=("$2");   shift 2 ;;
+      --test) [ $# -ge 2 ] || die "--test needs a path"; tests+=("$2");  shift 2 ;;
+      *) die "ensemble-verification-receipt suite-failed: unknown argument $1" ;;
+    esac
+  done
+  [ -n "$base_ref" ]        || die "ensemble-verification-receipt suite-failed: --base <ref> is required"
+  [ "${#tests[@]}" -gt 0 ]  || die "ensemble-verification-receipt suite-failed: --test <path> is required"
+  base_sha=$(resolve_base "$base_ref")
+  [ -n "$base_sha" ]        || die "ensemble-verification-receipt suite-failed: no such base: $base_ref"
+  tree=$(tree_of "$REPO_TOP") || die "ensemble-verification-receipt suite-failed: cannot fingerprint the tree"
+  mkdir -p "$RECEIPT_DIR"     || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
+
+  TREE="$tree" BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" \
+  PREFIX="$(git rev-parse --show-prefix)" NDEPS="${#deps[@]}" \
+  python3 - "$SUITE_FILE" ${deps[@]+"${deps[@]}"} "${tests[@]}" <<'PY' || exit 3
+import hashlib, json, os, posixpath, subprocess, sys, time
+env, repo = os.environ, os.environ['REPO']
+def stop(why):
+    sys.exit("ensemble-verification-receipt suite-failed: " + why)
+paths = [posixpath.normpath(posixpath.join(env['PREFIX'], p)) for p in sys.argv[2:]]
+deps, tests = paths[:int(env['NDEPS'])], sorted(set(paths[int(env['NDEPS']):]))
+hashes = {}
+for dep in deps:
+    # `write` and `verify` keep their dependency lists in a space-separated string.
+    if len(dep.split()) != 1:
+        stop("a dependency path cannot hold a space: " + dep)
+    try:
+        with open(os.path.join(repo, dep), 'rb') as fh:
+            hashes[dep] = hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        hashes[dep] = "absent"
+for test in tests:
+    if subprocess.run(["git", "-C", repo, "cat-file", "-e", env['TREE'] + ":" + test],
+                      stderr=subprocess.DEVNULL).returncode:
+        stop("not a file git tracks or would add: " + test)
+doc = {"schema": 1, "repo_path": repo, "tree": env['TREE'], "base_ref": env['BASE_REF'],
+       "base_sha": env['BASE_SHA'], "dependency_hashes": hashes, "failing": tests,
+       "recorded_at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+tmp = sys.argv[1] + '.tmp'
+with open(tmp, 'w') as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+    fh.write('\n')
+os.replace(tmp, sys.argv[1])
+print("failed suite recorded: " + ", ".join(tests))
+PY
+}
+
+# --- carry -------------------------------------------------------------------
+# Two passes over the record, either side of the rerun. `check` applies every
+# rule and prints the changed test files this command names. `settle` notes how
+# those files did and, once none is left, prints what write_receipt needs.
+carry_step() {  # check <tree> <cmd...> | settle <tree> <exit> <files-json> <cmd...>
+  REPO="$REPO_TOP" PREFIX="$(git rev-parse --show-prefix)" TTL="$TTL_DEFAULT_MINUTES" \
+  python3 - "$SUITE_FILE" "$@" <<'PY'
+import calendar, hashlib, json, os, posixpath, re, subprocess, sys, time
+
+path, step, tree = sys.argv[1:4]
+repo = os.environ['REPO']
+
+def refuse(reason, detail=""):
+    print(reason + (": " + detail if detail else ""))
+    sys.exit(1)
+
+def git(*args):
+    return subprocess.run(["git", "-C", repo] + list(args), check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL).stdout.decode("utf-8", "surrogateescape")
+
+# The name rule, kept to code files: `*.test.*` also matches a snapshot, an API
+# spec and a runner's config. Go is left out because a package's _test files
+# compile together, so one of them is never a leaf.
+CODE = r"(?:[cm]?[jt]sx?|py|rb|sh|bash|bats|php|exs?|dart|lua|pl)"
+LEAF = re.compile(r"(?:.+\.(?:test|spec)\.%s|.+_test\.%s|test_.+\.py)" % (CODE, CODE))
+SHARED = re.compile(r"test_(?:helpers?|utils?|fixtures?|support|common|base)\.py")
+SHARED_DIR = re.compile(r"_*(?:fixtures?|helpers?|support|mocks?|snapshots?|testdata)_*")
+
+def is_leaf(name, mode):
+    *folders, base = name.split("/")
+    return (mode in ("100644", "100755") and LEAF.fullmatch(base) and not SHARED.fullmatch(base)
+            and not any(SHARED_DIR.fullmatch(f) for f in folders))
+
+def load():
+    if not os.path.exists(path):
+        refuse("no-failed-suite")
+    try:
+        with open(path) as fh:
+            doc = json.load(fh)
+        if doc["schema"] != 1:
+            raise ValueError
+        texts = [doc["tree"], doc["base_ref"], doc["base_sha"], doc["recorded_at"], doc["repo_path"], *doc["failing"]]
+        if not all(isinstance(t, str) and t for t in texts):
+            raise ValueError
+        if not doc["failing"] or not isinstance(doc["failing"], list):
+            raise ValueError
+        dict(doc["dependency_hashes"])
+        reruns = doc.setdefault("reruns", {"tree": "", "files": [], "commands": []})
+        if not all(isinstance(reruns[k], list) for k in ("files", "commands")) or not isinstance(reruns["tree"], str):
+            raise ValueError
+        age = time.time() - calendar.timegm(time.strptime(doc["recorded_at"], "%Y-%m-%dT%H:%M:%SZ"))
+        if age < -60:
+            raise ValueError
+        if git("cat-file", "-t", doc["tree"]).strip() != "tree":
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
+        refuse("malformed")
+    if doc["repo_path"] != repo:
+        refuse("wrong-repo")
+    if age > int(os.environ['TTL']) * 60:
+        refuse("expired")
+    return doc
+
+def changed_tests(doc):
+    """Every path that differs from the suite's tree, all of them leaf tests."""
+    if any(line.startswith("160000 ") for line in git("ls-tree", "-r", "-z", tree).split("\0")):
+        refuse("submodules")
+    live = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", doc["base_ref"]],
+                          stdout=subprocess.PIPE).stdout.decode().strip()
+    if live != doc["base_sha"]:
+        refuse("base-moved")
+    for dep, recorded in sorted(doc["dependency_hashes"].items()):
+        try:
+            with open(os.path.join(repo, dep), 'rb') as fh:
+                now = hashlib.sha256(fh.read()).hexdigest()
+        except OSError:
+            now = "absent"
+        if now != recorded:
+            refuse("dependency-changed", dep)
+    # Raw output, so a mode change with the same content is not read as a fix.
+    # --no-renames, so a renamed test shows as the removal it is.
+    raw = git("diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", doc["tree"], tree).split("\0")
+    edited, required = set(), []
+    for meta, name in zip(raw[0::2], raw[1::2]):
+        old_mode, mode, old_blob, blob, status = meta.lstrip(":").split()
+        if not is_leaf(name, old_mode if status == "D" else mode):
+            refuse("not-a-leaf-test", name)
+        if status == "D":
+            refuse("test-removed", name)
+        required.append(name)
+        if blob != old_blob:
+            edited.add(name)
+    for name in doc["failing"]:
+        if name not in edited:
+            refuse("failing-test-unchanged", name)
+    return sorted(required)
+
+def named(required, cmd):
+    # Exact paths only. `file::one` runs one test of the file, not the file.
+    given = {posixpath.normpath(posixpath.join(os.environ['PREFIX'], a)) for a in cmd}
+    return [f for f in required if f in given]
+
+doc = load()
+required = changed_tests(doc)
+if step == "check":
+    files = named(required, sys.argv[4:])
+    if not files:
+        refuse("test-not-named", "the command must name a changed test file: " + ", ".join(required))
+    print(json.dumps(files))
+    sys.exit(0)
+
+status, files, cmd = int(sys.argv[4]), json.loads(sys.argv[5]), " ".join(sys.argv[6:])
+reruns = doc["reruns"]
+if reruns["tree"] != tree:
+    reruns = {"tree": tree, "files": [], "commands": []}
+if status == 0:
+    reruns["files"] = sorted(set(reruns["files"]) | set(files))
+    reruns["commands"].append(cmd)
+else:
+    # Passed once and failed once on the same tree is a flaky test, not a pass.
+    reruns["files"] = [f for f in reruns["files"] if f not in files]
+doc["reruns"] = reruns
+tmp = path + '.tmp'
+with open(tmp, 'w') as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+    fh.write('\n')
+os.replace(tmp, path)
+if status:
+    refuse("rerun-failed", "exit %d" % status)
+left = [f for f in required if f not in reruns["files"]]
+if left:
+    refuse("files-remaining", ", ".join(left))
+print(doc["base_ref"])
+print(doc["base_sha"])
+print(doc["recorded_at"])
+print(" ".join("%s=%s" % pair for pair in sorted(doc["dependency_hashes"].items())))
+print(json.dumps({"suite_tree": doc["tree"], "files": required, "commands": reruns["commands"]}))
+PY
+}
+
+carry_refused() {
+  printf 'carry refused: %s\n' "${1:-malformed}"
+  case "${1:-}" in files-remaining*) ;; *) printf 'Run the full suite unless the reason is one you can put right.\n' ;; esac
+  exit 1
+}
+
+# A pass is easier to fake by accident than a failure: anything that only reads
+# the file exits 0, and a name filter runs part of it. On top of red's forms.
+not_a_whole_run() {  # $@=command -> why it is refused, or nothing
+  local a
+  case "$(basename -- "$1")" in
+    echo|printf|cat|ls|head|tail|wc|test|\[) printf "'%s' does not run a test\n" "$1"; return ;;
+    sh|bash|zsh|dash|ksh) [ "${2:-}" != "-n" ] || { printf "'%s -n' only parses the test\n" "$1"; return; } ;;
+  esac
+  for a in "$@"; do
+    case "$a" in
+      -k|-t|-g|--grep|--grep=*|--testNamePattern|--testNamePattern=*|--test-name-pattern|--test-name-pattern=*)
+        printf "'%s' runs part of a file; rerun the whole file\n" "$a"; return ;;
+    esac
+  done
+}
+
+cmd_carry() {
+  [ "${1:-}" = "--" ] || die "ensemble-verification-receipt carry: usage: carry -- <test command>"
+  shift
+  [ $# -gt 0 ] || die "ensemble-verification-receipt carry: a test command is required after --"
+  local why before after files out rc
+  why=$(not_a_test_command "$@"); [ -n "$why" ] || why=$(not_a_whole_run "$@")
+  [ -z "$why" ] || carry_refused "not-a-test-command: $why"
+  before=$(tree_of "$REPO_TOP") || carry_refused unfingerprintable
+  files=$(carry_step check "$before" "$@") || carry_refused "$files"
+
+  "$@"; rc=$?
+
+  # A run that rewrote a file, a snapshot say, passed on a tree that is gone.
+  after=$(tree_of "$REPO_TOP") || carry_refused unfingerprintable
+  [ "$after" = "$before" ] || carry_refused "tree-changed: the test run edited the working tree"
+  out=$(carry_step settle "$before" "$rc" "$files" "$@") || carry_refused "$out"
+  { IFS= read -r base_ref; IFS= read -r base_sha; IFS= read -r at; IFS= read -r dep_pairs; IFS= read -r carried; } <<OUT
+$out
+OUT
+  FP="$before" HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || printf '')" \
+  BASE_REF="$base_ref" BASE_SHA="$base_sha" BY=carry CHECKS="full_suite=passed" DEPS="$dep_pairs" \
+  WRITTEN_AT="$at" CARRIED="$carried" write_receipt || return 1
+  printf 'full_suite carried: %s\n' "$RECEIPT"
+  _record_receipt write ok wrote 0 '["full_suite"]'
 }
 
 # --- verify ------------------------------------------------------------------
@@ -605,7 +878,10 @@ if 'red_test' in requested:
     if red != 'ok':
         out(False, red)
 
-out(True, "ok", {"checks": checks, "age_seconds": age, "written_by": r.get('written_by')})
+found = {"checks": checks, "age_seconds": age, "written_by": r.get('written_by')}
+if r.get('carried'):
+    found["carried"] = r['carried']
+out(True, "ok", found)
 PY
   rc=$?
   if [ -n "$_reason_out" ] && [ -s "$_reason_out" ]; then
@@ -631,6 +907,9 @@ print("written_at  {}".format(r.get('written_at')))
 print("checks      {}".format(', '.join(sorted(r.get('checks') or {}))))
 print("base        {} {}".format(r.get('base_ref') or '(none)', (r.get('base_sha') or '')[:12]))
 print("deps        {}".format(', '.join(sorted(r.get('dependency_hashes') or {})) or '(none)'))
+if r.get('carried'):
+    print("carried     full_suite ran on tree {}; rerun here: {}".format(
+        r['carried']['suite_tree'][:12], ', '.join(r['carried']['files'])))
 PY
   fi
 }
@@ -639,7 +918,9 @@ case "${1:-}" in
   write)  shift; cmd_write "$@" ;;
   verify) shift; cmd_verify "$@" ;;
   red)    shift; cmd_red "$@" ;;
+  suite-failed) shift; cmd_suite_failed "$@" ;;
+  carry)  shift; cmd_carry "$@" ;;
   show)   shift; cmd_show "$@" ;;
-  ''|-h|--help) die "usage: ensemble-verification-receipt {write|verify|red|show} [options]" ;;
+  ''|-h|--help) die "usage: ensemble-verification-receipt {write|verify|red|suite-failed|carry|show} [options]" ;;
   *) die "ensemble-verification-receipt: unknown command '$1'" ;;
 esac

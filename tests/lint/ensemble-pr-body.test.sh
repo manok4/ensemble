@@ -92,6 +92,15 @@ printf '%s' "$OUT" | grep -qiF "CI does not trust this section" \
   && pass "the section says CI does not trust it" \
   || fail "the body must not let a reader read this as CI evidence"
 
+assert_not_contains "$OUT" "carried" "an ordinary receipt says nothing about carrying"
+( cd "$D" && RT="$WORK/bin/ensemble-verification-receipt" && echo false > t.test.sh && git add t.test.sh \
+  && bash "$RT" suite-failed --base HEAD~2 --test t.test.sh && echo true > t.test.sh && bash "$RT" carry -- env KEY=private sh t.test.sh ) >/dev/null 2>&1
+body --base HEAD~2
+assert_contains "$OUT" "- full_suite carried: it ran on tree" "a carried suite is not shown as a run on this tree"
+assert_contains "$OUT" 'only `t.test.sh` rerun here' "the rerun files are named"
+assert_not_contains "$OUT" "KEY=private" "the local rerun command stays out of the PR"
+( cd "$D" && git rm -qf t.test.sh )
+
 # --- plan reference ------------------------------------------------------------
 body --base HEAD~2 --plan docs/plans/completed/EN07-feature_x.md
 printf '%s' "$OUT" | grep -qF "Closes plan: docs/plans/completed/EN07-feature_x.md" \

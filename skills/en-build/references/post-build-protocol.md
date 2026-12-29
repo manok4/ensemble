@@ -22,6 +22,18 @@ being paid for from the first unit onwards. The rules did not change when they m
 
 **When 10.4 fails and its fix changes app code**, `record` the affected checks and verify again before 10.5. A test-only fix keeps the proof.
 
+## When the suite fails (step 10.4)
+
+`RECEIPT` is `bash "$SKILL_DIR/scripts/ensemble-verification-receipt"`. A failed suite still proved every file that passed, so a fix to the failing tests alone does not pay for the suite again (D158). The script decides whether that holds, not you.
+
+1. **Let every suite finish**, so all the failures are known at once. Then, before any edit, `RECEIPT suite-failed --base origin/<default-branch> --dep <lockfile>... --test <path>...`, with one `--test` per failing file across all the suites. Never record a run that was cut short.
+2. **Decide what is wrong, the code or the test.** App code at fault, or unsure: stop as a failed build. A test at fault, such as a race or an assertion about behaviour the plan changed: fix its cause. Never weaken an assertion, skip a test or add a retry to get a pass.
+3. **Rerun the fixed files**: `RECEIPT carry -- <test command>`, naming each changed file whole, from the directory where the runner knows it by that path. When the files need more than one runner, call it once per runner; `files-remaining` names what is left. It exits 0 only once it has recorded `full_suite`. After two attempts that still end in `rerun-failed`, stop as a failed build.
+4. **Run lint and typecheck on the final tree**, then `RECEIPT write --check lint=passed --check typecheck=passed --base origin/<default-branch> --by en-build`, omitting checks that did not run. Leave out `full_suite`, and the named suites, which did not run on this tree.
+5. **On any other refusal, or when the fix touched anything but leaf test files, run the full suite again.** `test-not-named` and `not-a-test-command` are about the command, so correct it first.
+
+Report both runs in the summary: the suite's elapsed time, and the files `carry` reran.
+
 ## Once the suite passes
 
 **On success, write a verification receipt.** `bash "$SKILL_DIR/scripts/ensemble-verification-receipt" write --check full_suite=passed --check lint=passed --check typecheck=passed --base origin/<default-branch> --by en-build`, omitting checks that did not run, plus a `--dep <path>` for each lockfile the project has, **plus one `--check <suite>=passed` per named test command in `AGENTS.md`'s Test line** (a project that declares `test`, `test:db` and `test:e2e` records `unit`, `db` and `e2e`). `full_suite` is the conjunction and is what `/en-ship` asks for; the per-suite names let a later layer ask for exactly the suite it needs and get `check-not-recorded` for the rest. This is the layer that just paid for the expensive run, so it is the layer that records it: `/en-ship` and a project's pre-push hook can then skip what this proved, instead of re-running it minutes later on the identical tree.

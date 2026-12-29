@@ -38,7 +38,7 @@ Validity is a **conjunction**. All of these must hold:
 | It parses, and its schema is known | `malformed` |
 
 There is no partial credit and no reasoning about which subset of checks might
-still apply. Per-suite check names are not partial credit: a caller that asks
+still apply, with one exception, *Carrying a failed suite* below. Per-suite check names are not partial credit: a caller that asks
 for `db` gets `db` or `check-not-recorded`, never an inference from `unit`. **Every clever invalidation rule is a way to ship untested code**,
 and the cost of being wrong is asymmetric: a needless re-run costs minutes, a
 wrongly-skipped run costs a broken main branch. When anything is unclear the
@@ -102,11 +102,39 @@ A fix's test has to fail before the fix and pass after. The passing half is an o
 
 `/en-fix` writes the record in its test-first change step and requires it at its receipt gate, except for a behaviour-preserving change, where no test can fail first.
 
+## Carrying a failed suite: the one exception
+
+A build's 51 minute suite failed on two flaky tests. The fix changed only those two files, the fingerprint moved, and the whole suite ran again on identical app code.
+
+- **`suite-failed --base <ref> [--dep <path>]... --test <path>...`** records a full suite that ran to the end: its tree, base, dependency hashes, time and failing files, in `failed-suite.json`. It never writes a pass.
+- **`carry -- <cmd...>`** runs the command itself and records `full_suite` only when it exits 0 and every changed file has been rerun. Files that need two runners take one call each, on the same tree. It exits 0 only when it wrote the pass.
+
+**Why it is safe.** The suite already passed every other test against this same code. A leaf test file is one nothing else reads, so changing it can alter only its own result, and that result is run again here. The other clauses still hold: base, dependencies, checkout and age.
+
+| `carry` refuses when | Reason |
+|---|---|
+| There is no failed-suite record, or it cannot be trusted | `no-failed-suite`, `malformed`, `wrong-repo`, `expired` |
+| The repo has submodules, whose edits a tree does not show | `submodules` |
+| The base or a dependency file moved | `base-moved`, `dependency-changed` |
+| Any changed path is not a leaf test file | `not-a-leaf-test` |
+| A test file was deleted or renamed | `test-removed` |
+| A failing file has the same content, so a pass would be luck | `failing-test-unchanged` |
+| The command names no changed file whole, or does not run it | `test-not-named`, `not-a-test-command` |
+| The rerun failed, or edited the tree | `rerun-failed`, `tree-changed` |
+| Another changed file still has to be rerun | `files-remaining` |
+
+**Leaf** is `*.test.*`, `*.spec.*`, `*_test.*` or `test_*.py`, and only a code file. Snapshots, data, runner config, `conftest.py`, `test_helpers.py` and its like, and anything under a fixtures, helpers, mocks, support or snapshots folder are not. Go is not either, because a package's `_test.go` files compile together.
+
+**What it leaves honest.** The receipt keeps the suite's own `written_at`, so carrying never extends the expiry. Its `carried` block names the tree the suite ran on, the files rerun and the commands, and stays through later writes on that tree. `show`, `verify --json` and the PR body report it. Lint, typecheck and named suites such as `db` are never carried.
+
+**What it cannot see.** The failing files are the caller's word, as every `write` is. A leaf test that another test imports from is not a leaf, and its name does not say so. CI runs everything and reads no receipt.
+
 ## Who writes and who reads
 
 - **`/en-build`** writes it after its single full-suite run passes, recording
   `full_suite` plus one check per named suite in `AGENTS.md` (`unit`, `db`,
-  `e2e` for a project that declares those commands).
+  `e2e` for a project that declares those commands). After a failed run whose fix
+  touched only leaf test files, `carry` writes `full_suite` instead.
 - **`/en-review`** reads before its post-review check and skips it when the
   tree is already proved, which is only possible when it applied nothing. When
   the check runs and passes on the bare branch diff it writes `lint`,
@@ -153,7 +181,8 @@ bash scripts/ensemble-verification-receipt show
 bash scripts/ensemble-verification-receipt verify --json
 ```
 
-`verify --json` emits `{valid, reason, checks, age_seconds, written_by}`. Exit
+`verify --json` emits `{valid, reason, checks, age_seconds, written_by}`, and
+`carried` on a carried receipt. Exit
 codes are `0` valid, `1` invalid (with a reason), `2` no receipt, `3` usage error.
 `2` is kept distinct from `1` so a caller can tell "nobody has checked this tree"
 from "somebody did, and it no longer holds".
