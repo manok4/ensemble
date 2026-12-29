@@ -144,6 +144,7 @@ test_depth_from_paths() {
   assert_eq full "$(depth_of src/auth/x.py)" "an auth path is full"
   assert_eq full "$(depth_of src/billing.py)" "a payments path is full"
   assert_eq "full full targeted" "$(depth_of src/authMiddleware.ts) $(depth_of src/UserLogin.tsx) $(depth_of src/authorList.ts)" "camelCase names are read word by word"
+  assert_eq "full full full" "$(depth_of src/OAuth2.ts) $(depth_of src/OAuth2Client.ts) $(depth_of src/LogIn.tsx)" "a word with a capital inside it still counts"
   put src/auth/x.py; git add -A
   assert_eq full "$(check depth | jq -r .depth)" "staged and uncommitted edits count"
   git commit -qm auth; git mv src/auth/x.py docs/x.md

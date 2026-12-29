@@ -194,9 +194,11 @@ def is_prose(path):
 
 
 def normalize(line):
-    line = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", line)
-    line = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", line)
-    return line.lower()
+    """Both spellings, whole and split at camelCase. Splitting alone would lose a
+    word written with a capital inside it, such as OAuth2 or LogIn."""
+    split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", line)
+    split = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", split).lower()
+    return line.lower() + "\n" + re.sub(r"(?<![a-z0-9])o_auth", "oauth", split)
 
 
 def is_comment(stripped):

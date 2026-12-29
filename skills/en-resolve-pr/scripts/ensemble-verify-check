@@ -103,10 +103,11 @@ def changed(before, after):
 
 
 def normalize(path):
-    """Split camelCase as /en-review's ensemble-review-tier does, so authMiddleware reads as auth."""
-    path = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", path)
-    path = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", path)
-    return path.lower()
+    """Both spellings, whole and split at camelCase, as /en-review's ensemble-review-tier reads them.
+    Splitting alone would lose a word written with a capital inside it, such as OAuth2 or LogIn."""
+    split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", path)
+    split = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", split).lower()
+    return path.lower() + "\n" + re.sub(r"(?<![a-z0-9])o_auth", "oauth", split)
 
 
 def app_changes(before, after):
