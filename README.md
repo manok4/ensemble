@@ -117,7 +117,7 @@ Where a skipped step would matter, a script enforces it rather than a sentence i
 | Cross-agent review | Codex reviews Claude Code's work, Claude reviews Codex's, and an Antigravity session uses Claude, then Codex. The peer returns findings and never edits. With one CLI installed, a fresh instance of it reviews and the report says so. |
 | Review depth | A script reads the diff and sets the tier. See below. |
 | Test-first proof | `/en-fix` records the new test failing on the unfixed code. It won't ship without that record unless the change preserves behaviour. |
-| Verification receipt | Lint, typecheck and test results are tied to the exact content they ran on. A later stage reuses a valid receipt and reruns everything if the code changed. |
+| Verification receipt | Lint, typecheck and test results are tied to the exact content they ran on. A later stage reuses a valid receipt and reruns everything if the code changed. The one exception is a failed suite whose fix touched only test files: the build reruns those files alone, and the receipt says so. |
 | Browser coverage | Plans and fixes list the user-visible results a browser must show. A missing browser, a skipped flow or stale evidence blocks the ship. |
 | Build audit | Every plan unit must be covered by a recorded review and simplify pass, or the build doesn't hand off to ship. |
 | Secret scan | `/en-ship` scans every outgoing commit, including messages, before each push. |

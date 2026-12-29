@@ -62,8 +62,9 @@ and gated units are covered by the same branch-level review as every other unit
 (D52). What they keep is the user confirmation at step 9a, which is not review.
 
 Verification starts the product **once** per round, for the checks that are open
-(`/en-qa --verify`), and the full suite runs once, after it. A caller never
-needs to run `/en-qa` on what this returns.
+(`/en-qa --verify`), and the full suite runs once, after it. A suite that fails
+runs again after the fix, unless the fix touched only test files, which are then
+rerun alone (D158). A caller never needs to run `/en-qa` on what this returns.
 
 ## Recursion
 

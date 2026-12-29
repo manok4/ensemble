@@ -157,6 +157,16 @@ if grep -qiE 'once after the last unit commits' "$SKILL" "$LOOP"; then
 else
   pass "the 9f checkpoint runs before the risk only"
 fi
+# --- 8. a test-only fix after a failed suite does not pay for it twice (D158) ---
+suite_step=$(sed -n '/\*\*The full suite, once\.\*\*/p' "$SKILL")
+for clause in 'let every suite finish' 'leaf test files' 'ensemble-verification-receipt carry' 'When the suite fails'; do
+  assert_contains "$suite_step" "$clause" "the suite step carries: $clause"
+done
+recovery=$(awk '/^## When the suite fails/{on=1} /^## Once the suite passes/{on=0} on' "$PB")
+for clause in 'suite-failed --base' 'carry -- <test command>' 'Never weaken an assertion' 'run the full suite again' 'Leave out `full_suite`'; do
+  assert_contains "$recovery" "$clause" "the recovery steps carry: $clause"
+done
+
 PRC="$REPO_ROOT/skills/en-review/references/post-review-check.md"
 grep -qF 'write no receipt' "$PRC" && grep -qF -- '--defer-tests' "$PRC" \
   && pass "a deferred post-review check writes no receipt for tests it did not run" \

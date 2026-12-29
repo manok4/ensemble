@@ -105,6 +105,10 @@ except ValueError:
     sys.exit(1)
 checks = ", ".join(sorted(r.get("checks") or {})) or "none recorded"
 print("- checks: {}".format(checks))
+c = r.get("carried")
+if c:
+    print("- full_suite carried: it ran on tree `{}`, and only {} rerun here".format(
+        c["suite_tree"][:16], ", ".join("`{}`".format(f) for f in c["files"])))
 print("- tree fingerprint: `{}`".format((r.get("source_fingerprint") or "")[:16]))
 print("- recorded by: {} at {}".format(r.get("written_by", "?"), r.get("written_at", "?")))
 ' 2>/dev/null || printf -- '- no verification receipt for this tree\n'
