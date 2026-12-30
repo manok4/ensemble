@@ -194,7 +194,8 @@ SUBS
   printf 'unfingerprintable-%s\n' "$$-$RANDOM"
 }
 
-hash_file() {  # $1=path -> sha256, or "absent"
+hash_file() (  # $1=path from the repo root -> sha256, or "absent"
+  cd "$REPO_TOP" || exit 1
   if [ -f "$1" ]; then
     python3 - "$1" <<'PY'
 import hashlib, sys
@@ -207,6 +208,13 @@ PY
   else
     printf 'absent\n'
   fi
+)
+
+# A dependency path as typed -> relative to the repo root, the one form every
+# subcommand stores and hashes, so a package directory names the same file.
+root_path() {
+  python3 -c 'import posixpath, sys; print(posixpath.normpath(posixpath.join(*sys.argv[1:])))' \
+    "$(git rev-parse --show-prefix)" "$1"
 }
 
 resolve_base() {  # $1=ref -> sha, or empty
@@ -278,6 +286,7 @@ cmd_write() {
   base_sha=""; [ -n "$base_ref" ] && base_sha=$(resolve_base "$base_ref")
   dep_pairs=""
   for d in ${deps[@]+"${deps[@]}"}; do
+    d=$(root_path "$d")
     dep_pairs="$dep_pairs $d=$(hash_file "$d")"
   done
 
