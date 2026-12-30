@@ -206,6 +206,19 @@ rm "$I2/vendor.lock"
 assert_eq "1 dependency-changed" "$(verdict "$I2")" \
   "a deleted dependency is refused by the dependency check specifically"
 
+# A dependency is the same file wherever the writer or the reader stands. Both
+# lockfiles are ignored, so only the dependency check can tell them apart.
+I3=$(new_repo depsubdir)
+( cd "$I3" && printf 'vendor.lock\n' > .gitignore && git add .gitignore && git commit -qm ignore && mkdir web ) >/dev/null
+printf 'root\n' > "$I3/vendor.lock"; printf 'web-v1\n' > "$I3/web/vendor.lock"
+( cd "$I3/web" && "$R" write --check lint=passed --dep ./vendor.lock --dep ../vendor.lock ) >/dev/null
+assert_eq "vendor.lock web/vendor.lock" "$(jq -r '.dependency_hashes | keys | join(" ")' "$I3/.git/ensemble/receipt.json")" \
+  "write stores dependency paths from the repo root"
+assert_eq "0 ok" "$(verdict "$I3")" "a receipt written in a package directory verifies from the root"
+assert_eq "0 ok" "$(verdict "$I3/web")" "and from the package directory"
+printf 'web-v2\n' > "$I3/web/vendor.lock"
+assert_eq "1 dependency-changed" "$(verdict "$I3")" "and still sees the package's own lockfile change"
+
 # --- wrong repo --------------------------------------------------------------
 # A receipt copied into another checkout describes a tree this one cannot vouch
 # for, even when the fingerprints coincidentally agree — which they do here,

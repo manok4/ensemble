@@ -133,6 +133,35 @@ failed >/dev/null; echo '[ ! -e .git/broken ]' > a.test.sh
 "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_file_exists "$RECEIPT" "the first run carries"
 touch .git/broken; refuses "a failure after a carry" "rerun-failed" sh a.test.sh
 
+# A failure counts before anything else about the tree can refuse.
+if [ "$(id -u)" -ne 0 ]; then
+  new_repo runners-locked
+  failed >/dev/null; echo '[ ! -e .git/broken ] || { echo x > locked; chmod 000 locked; false; }' > a.test.sh
+  "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_file_exists "$RECEIPT" "the first run carries before the tree is locked"
+  touch .git/broken; refuses "a failure that leaves an unreadable file" "unfingerprintable" sh a.test.sh
+  rm -f .git/broken locked; echo '[ -n "$(sh app.sh)" ]' > b.test.sh; "$R" carry -- sh a.test.sh >/dev/null 2>&1
+  touch .git/broken; refuses "the same failure with a file still to run" "unfingerprintable" sh a.test.sh; rm -f .git/broken locked
+  refuses "its earlier pass is dropped too" "files-remaining: a.test.sh" sh b.test.sh
+fi
+
+new_repo runners-dep
+failed >/dev/null; echo '[ ! -e .git/broken ] || { echo v2 > .env; false; }' > a.test.sh; echo '[ -n "$(sh app.sh)" ]' > b.test.sh
+"$R" carry -- sh a.test.sh >/dev/null 2>&1
+touch .git/broken; refuses "a failure that edits an ignored dependency" "rerun-failed" sh a.test.sh; rm .git/broken; echo v1 > .env
+refuses "a pass before that failure is dropped" "files-remaining: a.test.sh" sh b.test.sh
+
+# --- a failed suite outranks an earlier pass on the same tree -------------------
+new_repo pass-then-red
+"$R" write --check full_suite=passed --base origin/main --by en-build >/dev/null
+failed >/dev/null; assert_file_missing "$RECEIPT" "suite-failed removes a pass recorded for the same tree"
+for args in "--base origin/main --test missing.test.sh" "--base nope --test a.test.sh"; do
+  failed >/dev/null; "$R" write --check full_suite=passed --base origin/main --by en-build >/dev/null
+  # shellcheck disable=SC2086
+  "$R" suite-failed $args >/dev/null 2>&1; assert_exit_code 3 $? "suite-failed $args is refused"
+  assert_file_missing "$RECEIPT" "and still removes the pass"
+  assert_file_missing "$RECORD" "and the older record, which names other files"
+done
+
 # --- a package directory names its files its own way ---------------------------
 new_repo monorepo
 mkdir -p web && echo 'false' > web/c.test.sh && git add -A && git commit -qm web
@@ -173,6 +202,12 @@ fix_a; "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a seco
 new_repo writes
 failed >/dev/null; echo 'echo 3 > app.sh' > a.test.sh
 refuses "a test run that edits the tree" "tree-changed" sh a.test.sh
+
+if [ "$(id -u)" -ne 0 ]; then
+  new_repo writes-locked
+  failed >/dev/null; echo 'echo x > locked; chmod 000 locked' > a.test.sh
+  refuses "a passing run that leaves an unreadable file" "unfingerprintable" sh a.test.sh; rm -f locked
+fi
 
 new_repo writes-ignored
 failed >/dev/null; echo 'echo v2 > .env' > a.test.sh
@@ -226,8 +261,9 @@ mkdir -p tests/__snapshots__ tests/helpers tests/support tests/__mocks__ tests/t
 shared="tests/__snapshots__/c.test.sh tests/helpers/d.test.sh tests/support/x.test.sh tests/__mocks__/x.test.js
   tests/testdata/x.test.sh tests/test_helpers/x.test.sh tests/Mocks/x.test.ts tests/test-utils/x.test.ts"
 for n in helpers utils fixtures support common base settings config conf setup data constants factories mixins mocks stubs case; do
-  shared="$shared test_$n.py"
+  shared="$shared test_$n.py ${n}_test.py"
 done
+shared="$shared base_test.rb Base_test.php"
 for f in $shared a.test.ts.snap api.spec.json jest.test.config.js helpers_test.go; do echo one > "$f"; done
 ln -s app.sh link.test.sh
 git add -A; git commit -qm more; failed >/dev/null; fix_a; git add -A; git commit -qm "fix a"
@@ -309,6 +345,59 @@ printf '#!/bin/sh\nfor f; do last=$f; done\nsh "$last"\n' > .git/python; chmod +
 "$R" carry -- .git/python -m pytest a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "python -m pytest is a whole run"
 "$R" carry -- env CI=1 .git/python -c conf.ini a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a runner's own -c behind env is not a shell's"
 cp .git/python .git/test; "$R" carry -- .git/test a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a project script named test is a runner"
+
+# Python and PHP run a test file as a script without calling its tests, so those
+# files need a known runner in the command, and not as some option's value.
+new_repo scripts
+export PYTHONDONTWRITEBYTECODE=1
+echo one > test_x.py; echo one > c_test.php; git add -A; git commit -qm more
+"$R" suite-failed --base origin/main --test test_x.py >/dev/null
+printf 'def test_x():\n    assert False\n' > test_x.py
+for bad in "python3 test_x.py" "python ./test_x.py" "python -X dev test_x.py" "python -c pass test_x.py" \
+           "env CI=1 python test_x.py" "uv run test_x.py" "uv run --with pytest test_x.py" "coverage run --source pkg test_x.py" \
+           "python -m coverage run test_x.py" "./test_x.py" "env CI=1 ./test_x.py" "mypy test_x.py" "python -m py_compile test_x.py" \
+           "env PYTHONPATH=src/pytest python3 test_x.py" "coverage run --source=pkg/pytest test_x.py" "trial test_x.py" \
+           "pytest --ignore test_x.py"; do
+  # shellcheck disable=SC2086
+  refuses "'$bad'" "not-a-test-command" $bad
+done
+while IFS= read -r body; do
+  printf '%b' "$body" > test_x.py
+  refuses "unittest on '$body'" "not-a-test-command" python3 -m unittest test_x.py
+done <<'CASES'
+from unittest import TestCase\nclass TestX(TestCase):\n    pass\ndef test_y():\n    assert False\n
+from unittest import TestCase\nclass TestX(TestCase):\n    pass\nasync def test_y():\n    assert False\n
+class TestX:\n    def test_x(self):\n        assert False\n
+class TestX(Mixin):\n    def test_x(self):\n        assert False\n
+from unittest import TestCase\nclass TestX(TestCase):\n    pass\nclass TestY(Mixin):\n    pass\n
+class WidgetTests(Base):\n    def test_x(self):\n        assert False\n
+CASES
+refuses "an attached -munittest" "not-a-test-command" python3 -munittest test_x.py
+printf 'import unittest\nclass TestX(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(True)\n' > test_x.py
+refuses "discovery, whose pattern never matches a path" "not-a-test-command" python3 -m unittest discover -p ./test_x.py
+"$R" carry -- python3 -m unittest test_x.py >/dev/null 2>&1; assert_exit_code 0 $? "unittest runs its own test cases"
+printf '#!/bin/sh\ntrue\n' > .git/python; chmod +x .git/python
+for f in uv pytest py.test php phpunit phpunit.phar pest paratest pnpm; do cp .git/python ".git/$f"; done
+for good in ".git/pytest -q test_x.py" ".git/py.test test_x.py" ".git/python -m pytest -c conf test_x.py" ".git/python -mpytest test_x.py" ".git/uv run pytest test_x.py" \
+            ".git/uv run --extra dev pytest test_x.py" ".git/uv run --frozen -- pytest test_x.py" ".git/python -m coverage run -m pytest test_x.py"; do
+  # shellcheck disable=SC2086
+  "$R" carry -- $good >/dev/null 2>&1; assert_exit_code 0 $? "'$good' hands the file to a runner"
+done
+git checkout -q -- test_x.py; rm -f "$RECEIPT"
+"$R" suite-failed --base origin/main --test c_test.php >/dev/null; echo two > c_test.php
+for bad in "php c_test.php" "php -c php.ini c_test.php" "php -m c_test.php" "php -m phpunit c_test.php" "php -d display_errors c_test.php" \
+           "php -dinclude_path=/opt/phpunit c_test.php" "phpunit --filter one c_test.php" "pest --group=fast c_test.php" "phpunit --exclude-group slow c_test.php"; do
+  # shellcheck disable=SC2086
+  refuses "'$bad'" "not-a-test-command" $bad
+done
+for good in ".git/php .git/phpunit -c phpunit.xml" .git/phpunit .git/phpunit.phar .git/pest .git/paratest; do
+  # shellcheck disable=SC2086
+  "$R" carry -- $good c_test.php >/dev/null 2>&1; assert_exit_code 0 $? "'$good' is a runner"
+done
+rm -f "$RECEIPT"; git checkout -q -- c_test.php; "$R" suite-failed --base origin/main --test a.test.sh >/dev/null; fix_a
+"$R" carry -- .git/pnpm --filter web test a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "pnpm's --filter picks a package, not a test"
+
+new_repo command-usage
 "$R" carry sh a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a command without -- is a usage error"
 "$R" carry -- >/dev/null 2>&1; assert_exit_code 3 $? "no command is a usage error"
 

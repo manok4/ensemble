@@ -56,11 +56,12 @@
 # CARRYING A FAILED SUITE.  A full suite that ran to the end proved every file
 # that passed, on code a test-only fix leaves alone. `suite-failed` records that
 # run in failed-suite.json: its tree, base, dependency hashes, time and failing
-# test files, never a pass. `carry` then compares that tree with this one, runs
-# the test command ITSELF, one test file a call, and writes full_suite=passed only
-# when every changed path is a leaf test file and every one has passed. The receipt
-# keeps the suite's own `written_at`, and a `carried` block says which tree the
-# suite ran on and which files were rerun. Lint and typecheck are never carried.
+# test files, never a pass, and removes any receipt. `carry` then compares that
+# tree with this one, runs the test command ITSELF, one test file a call, and
+# writes full_suite=passed only when every changed path is a leaf test file and
+# every one has passed. The receipt keeps the suite's own `written_at`, and a
+# `carried` block says which tree the suite ran on and which files were rerun.
+# Lint and typecheck are never carried.
 # What it cannot see: the failing files, and that nothing was edited before
 # `suite-failed`, are the caller's word, as `write` is; a leaf test that another
 # test imports from is not one; and a runner may have a filter not listed here.
@@ -194,7 +195,8 @@ SUBS
   printf 'unfingerprintable-%s\n' "$$-$RANDOM"
 }
 
-hash_file() {  # $1=path -> sha256, or "absent"
+hash_file() (  # $1=path from the repo root -> sha256, or "absent"
+  cd "$REPO_TOP" || exit 1
   if [ -f "$1" ]; then
     python3 - "$1" <<'PY'
 import hashlib, sys
@@ -207,6 +209,13 @@ PY
   else
     printf 'absent\n'
   fi
+)
+
+# A dependency path as typed -> relative to the repo root, the one form every
+# subcommand stores and hashes, so a package directory names the same file.
+root_path() {
+  python3 -c 'import posixpath, sys; print(posixpath.normpath(posixpath.join(*sys.argv[1:])))' \
+    "$(git rev-parse --show-prefix)" "$1"
 }
 
 resolve_base() {  # $1=ref -> sha, or empty
@@ -278,6 +287,7 @@ cmd_write() {
   base_sha=""; [ -n "$base_ref" ] && base_sha=$(resolve_base "$base_ref")
   dep_pairs=""
   for d in ${deps[@]+"${deps[@]}"}; do
+    d=$(root_path "$d")
     dep_pairs="$dep_pairs $d=$(hash_file "$d")"
   done
 
@@ -494,6 +504,10 @@ PY
 
 # --- suite-failed ------------------------------------------------------------
 cmd_suite_failed() {
+  # The failure contradicts a pass recorded for this tree, and an older record
+  # names other files. Both go before the arguments are read, so a mistyped one
+  # cannot keep them.
+  rm -f "$RECEIPT" "$SUITE_FILE" || die "ensemble-verification-receipt suite-failed: cannot clear $RECEIPT_DIR"
   base_ref=""
   local -a deps=() tests=()
   while [ $# -gt 0 ]; do
@@ -571,8 +585,9 @@ def git(*args):
 # compile together, so one of them is never a leaf.
 CODE = r"(?:[cm]?[jt]sx?|py|rb|sh|bash|bats|php|exs?|dart|lua|pl)"
 LEAF = re.compile(r"(?:.+\.(?:test|spec)\.%s|.+_test\.%s|test_.+\.py)" % (CODE, CODE))
-SHARED = re.compile(r"test_(?:helpers?|utils?|fixtures?|support|common|base|settings?|config|conf|setup|data"
-                    r"|constants?|factor(?:y|ies)|mixins?|mocks?|stubs?|cases?)\.py")
+GENERIC = (r"(?:helpers?|utils?|fixtures?|support|common|base|settings?|config|conf|setup|data"
+           r"|constants?|factor(?:y|ies)|mixins?|mocks?|stubs?|cases?)")
+SHARED = re.compile(r"test_%s\.py|%s_test\.%s" % (GENERIC, GENERIC, CODE), re.IGNORECASE)
 SHARED_DIR = re.compile(r"_*(?:(?:test[-_]?)?(?:fixtures?|helpers?|support|mocks?|snapshots?)|test[-_]?(?:data|utils?))_*",
                         re.IGNORECASE)
 
@@ -647,10 +662,56 @@ def changed_tests(doc):
             refuse("failing-test-unchanged", name)
     return sorted(required)
 
+def root_path(arg):
+    return posixpath.normpath(posixpath.join(os.environ['PREFIX'], arg))
+
+# Python and PHP run a test file as a script by defining its tests and calling
+# none, which exits 0, and a linter exits 0 too. So these files need a runner
+# known by name, not a list of bad forms. unittest skips tests written for
+# pytest, exiting 0 before Python 3.12, so it needs TestCase classes throughout.
+RUNNERS = {".py": ("pytest", "py.test", "unittest"),
+           ".php": ("phpunit", "phpunit.phar", "pest", "paratest")}
+# Their filters that not_a_whole_run leaves alone: pnpm's --filter is not one.
+FILTERS = {".py": ("--ignore",), ".php": ("--filter", "--group", "--exclude-group")}
+TESTCASE = re.compile(r"^class \w+\s*\([^)]*TestCase", re.MULTILINE)
+NOT_UNITTEST = re.compile(r"^(?:async +)?def test|^class Test\w*\b(?!\s*\([^)]*TestCase)", re.MULTILINE)
+
+def runs_no_test(test, cmd):
+    kind = posixpath.splitext(test)[1]
+    if kind not in RUNNERS:
+        return ""
+    for word in cmd:
+        if word.startswith(FILTERS[kind]):
+            return "'%s' can pass without the whole file; rerun all of it" % word
+    before = cmd[:[root_path(a) for a in cmd].index(test)]
+    runner = ""
+    for prev, word in zip([""] + before, before):
+        if kind == ".py" and prev == "-m":
+            prev = ""
+        elif kind == ".py" and word.startswith("-m"):
+            prev, word = "", word[2:]
+        # A path in an option or an assignment can end in a runner's name, and a
+        # word after an option may be its value: `uv run --with pytest`.
+        if word.startswith("-") or re.match(r"\w+=", word) or (prev.startswith("-") and prev != "--"):
+            continue
+        if posixpath.basename(word) in RUNNERS[kind]:
+            runner = posixpath.basename(word)
+    if not runner:
+        return "hand a %s test to its runner (%s), with -- before the runner if an option comes first" % (
+            kind, ", ".join(RUNNERS[kind]))
+    if runner == "unittest":
+        if "discover" in [word.lower() for word in cmd]:
+            return "unittest discovery matches names, not paths; use python -m unittest and the path"
+        with open(os.path.join(repo, test), encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        if NOT_UNITTEST.search(text) or not TESTCASE.search(text):
+            return "unittest may skip tests that are not in a TestCase; run the file with pytest"
+    return ""
+
 def named(required, cmd):
     """The changed test this command reruns: the only test file it names."""
     # Exact paths only. `file::one` runs one test of the file, not the file.
-    given = {posixpath.normpath(posixpath.join(os.environ['PREFIX'], a)) for a in cmd}
+    given = {root_path(a) for a in cmd}
     if not given & set(required):
         refuse("test-not-named", "the command must name a changed test file: " + ", ".join(required))
     # `sh a b` runs a alone, and a runner may skip a path its config leaves out,
@@ -658,15 +719,19 @@ def named(required, cmd):
     tests = sorted(p for p in given if LEAF.fullmatch(posixpath.basename(p)) and os.path.isfile(os.path.join(repo, p)))
     if len(tests) != 1:
         refuse("one-test-per-call", ", ".join(tests))
+    why = runs_no_test(tests[0], cmd)
+    if why:
+        refuse("not-a-test-command", why)
     return tests[0]
 
 doc = load()
-required = changed_tests(doc)
 if step == "check":
-    print(named(required, sys.argv[4:]))
+    print(named(changed_tests(doc), sys.argv[4:]))
     sys.exit(0)
 
 status, test, cmd = int(sys.argv[4]), sys.argv[5], " ".join(sys.argv[6:])
+# A failure is recorded before any rule can refuse, so none can hide it.
+required = [] if status else changed_tests(doc)
 reruns = doc["reruns"]
 if reruns["tree"] != tree:
     reruns = {"tree": tree, "files": [], "commands": []}
@@ -703,7 +768,8 @@ carry_refused() {
 
 # A pass is easier to fake by accident than a failure: anything that only reads
 # the file exits 0, and a name filter runs part of it. On top of red's forms, and
-# like them this knows the common ones, not every one.
+# like them this knows the common ones, not every one. A .py or .php test also
+# needs a runner known by name: runs_no_test, in carry_step.
 not_a_whole_run() {  # $@=command -> why it is refused, or nothing
   local a program pytest=0
   while [ "$(basename -- "$1")" = env ]; do
@@ -755,8 +821,9 @@ cmd_carry() {
   command "$@"; rc=$?
 
   # A run that rewrote a file, a snapshot say, passed on a tree that is gone.
-  after=$(tree_of "$REPO_TOP") || carry_refused unfingerprintable
-  why=""; [ "$after" = "$before" ] || { why="tree-changed: the test run edited the working tree"; rc=1; }
+  why=""
+  if ! after=$(tree_of "$REPO_TOP"); then why=unfingerprintable; rc=1
+  elif [ "$after" != "$before" ]; then why="tree-changed: the test run edited the working tree"; rc=1; fi
   # A receipt already written for this tree cannot outlive a failure on it.
   [ "$rc" -eq 0 ] || rm -f "$RECEIPT"
   out=$(carry_step settle "$before" "$rc" "$test" "$@") || carry_refused "${why:-$out}"
