@@ -56,11 +56,12 @@
 # CARRYING A FAILED SUITE.  A full suite that ran to the end proved every file
 # that passed, on code a test-only fix leaves alone. `suite-failed` records that
 # run in failed-suite.json: its tree, base, dependency hashes, time and failing
-# test files, never a pass. `carry` then compares that tree with this one, runs
-# the test command ITSELF, one test file a call, and writes full_suite=passed only
-# when every changed path is a leaf test file and every one has passed. The receipt
-# keeps the suite's own `written_at`, and a `carried` block says which tree the
-# suite ran on and which files were rerun. Lint and typecheck are never carried.
+# test files, never a pass, and removes any receipt. `carry` then compares that
+# tree with this one, runs the test command ITSELF, one test file a call, and
+# writes full_suite=passed only when every changed path is a leaf test file and
+# every one has passed. The receipt keeps the suite's own `written_at`, and a
+# `carried` block says which tree the suite ran on and which files were rerun.
+# Lint and typecheck are never carried.
 # What it cannot see: the failing files, and that nothing was edited before
 # `suite-failed`, are the caller's word, as `write` is; a leaf test that another
 # test imports from is not one; and a runner may have a filter not listed here.
@@ -519,6 +520,8 @@ cmd_suite_failed() {
   [ -n "$base_sha" ]        || die "ensemble-verification-receipt suite-failed: no such base: $base_ref"
   tree=$(tree_of "$REPO_TOP") || die "ensemble-verification-receipt suite-failed: cannot fingerprint the tree"
   mkdir -p "$RECEIPT_DIR"     || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
+  # A pass recorded for this tree is contradicted, as by a rerun that fails.
+  rm -f "$RECEIPT"            || die "ensemble-verification-receipt suite-failed: cannot remove $RECEIPT"
 
   TREE="$tree" BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" \
   PREFIX="$(git rev-parse --show-prefix)" NDEPS="${#deps[@]}" \
@@ -580,8 +583,9 @@ def git(*args):
 # compile together, so one of them is never a leaf.
 CODE = r"(?:[cm]?[jt]sx?|py|rb|sh|bash|bats|php|exs?|dart|lua|pl)"
 LEAF = re.compile(r"(?:.+\.(?:test|spec)\.%s|.+_test\.%s|test_.+\.py)" % (CODE, CODE))
-SHARED = re.compile(r"test_(?:helpers?|utils?|fixtures?|support|common|base|settings?|config|conf|setup|data"
-                    r"|constants?|factor(?:y|ies)|mixins?|mocks?|stubs?|cases?)\.py")
+GENERIC = (r"(?:helpers?|utils?|fixtures?|support|common|base|settings?|config|conf|setup|data"
+           r"|constants?|factor(?:y|ies)|mixins?|mocks?|stubs?|cases?)")
+SHARED = re.compile(r"test_%s\.py|%s_test\.%s" % (GENERIC, GENERIC, CODE))
 SHARED_DIR = re.compile(r"_*(?:(?:test[-_]?)?(?:fixtures?|helpers?|support|mocks?|snapshots?)|test[-_]?(?:data|utils?))_*",
                         re.IGNORECASE)
 
@@ -656,10 +660,35 @@ def changed_tests(doc):
             refuse("failing-test-unchanged", name)
     return sorted(required)
 
+def root_path(arg):
+    return posixpath.normpath(posixpath.join(os.environ['PREFIX'], arg))
+
+# Python and PHP run a test file as a script by defining its tests and calling
+# none, which exits 0. unittest does the same to tests written for pytest, and
+# before Python 3.12 exits 0 too.
+SCRIPT_RUN = re.compile(r"(?:python|pypy|php)[\d.]*|run|env")
+PYTEST_STYLE = re.compile(r"^(?:async +)?def test|^class Test\w*\s*(?:\(\s*(?:object)?\s*\))?\s*:", re.MULTILINE)
+
+def runs_no_test(test, cmd):
+    if not test.endswith((".py", ".php")):
+        return ""
+    before = cmd[:[root_path(a) for a in cmd].index(test)]
+    if {"unittest", "-munittest"} & set(before):
+        with open(os.path.join(repo, test), encoding="utf-8", errors="replace") as fh:
+            return "unittest skips pytest-style tests; run the file with pytest" if PYTEST_STYLE.search(fh.read()) else ""
+    # What the file is handed to: the last word that is not an option, an
+    # option's value or an assignment. `-mpytest` is a runner, not an option.
+    while before and ((before[-1].startswith("-") and not before[-1].startswith("-m"))
+                      or re.match(r"\w+=", before[-1]) or before[-2:-1] in (["-W"], ["-X"], ["-d"])):
+        before.pop()
+    if not before or SCRIPT_RUN.fullmatch(posixpath.basename(before[-1])):
+        return "running the file as a script may call none of its tests; name the runner, such as python -m pytest"
+    return ""
+
 def named(required, cmd):
     """The changed test this command reruns: the only test file it names."""
     # Exact paths only. `file::one` runs one test of the file, not the file.
-    given = {posixpath.normpath(posixpath.join(os.environ['PREFIX'], a)) for a in cmd}
+    given = {root_path(a) for a in cmd}
     if not given & set(required):
         refuse("test-not-named", "the command must name a changed test file: " + ", ".join(required))
     # `sh a b` runs a alone, and a runner may skip a path its config leaves out,
@@ -667,15 +696,19 @@ def named(required, cmd):
     tests = sorted(p for p in given if LEAF.fullmatch(posixpath.basename(p)) and os.path.isfile(os.path.join(repo, p)))
     if len(tests) != 1:
         refuse("one-test-per-call", ", ".join(tests))
+    why = runs_no_test(tests[0], cmd)
+    if why:
+        refuse("not-a-test-command", why)
     return tests[0]
 
 doc = load()
-required = changed_tests(doc)
 if step == "check":
-    print(named(required, sys.argv[4:]))
+    print(named(changed_tests(doc), sys.argv[4:]))
     sys.exit(0)
 
 status, test, cmd = int(sys.argv[4]), sys.argv[5], " ".join(sys.argv[6:])
+# A failure is recorded before any rule can refuse, so none can hide it.
+required = [] if status else changed_tests(doc)
 reruns = doc["reruns"]
 if reruns["tree"] != tree:
     reruns = {"tree": tree, "files": [], "commands": []}
@@ -764,8 +797,9 @@ cmd_carry() {
   command "$@"; rc=$?
 
   # A run that rewrote a file, a snapshot say, passed on a tree that is gone.
-  after=$(tree_of "$REPO_TOP") || carry_refused unfingerprintable
-  why=""; [ "$after" = "$before" ] || { why="tree-changed: the test run edited the working tree"; rc=1; }
+  why=""
+  if ! after=$(tree_of "$REPO_TOP"); then why=unfingerprintable; rc=1
+  elif [ "$after" != "$before" ]; then why="tree-changed: the test run edited the working tree"; rc=1; fi
   # A receipt already written for this tree cannot outlive a failure on it.
   [ "$rc" -eq 0 ] || rm -f "$RECEIPT"
   out=$(carry_step settle "$before" "$rc" "$test" "$@") || carry_refused "${why:-$out}"

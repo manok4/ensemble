@@ -133,6 +133,28 @@ failed >/dev/null; echo '[ ! -e .git/broken ]' > a.test.sh
 "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_file_exists "$RECEIPT" "the first run carries"
 touch .git/broken; refuses "a failure after a carry" "rerun-failed" sh a.test.sh
 
+# A failure counts before anything else about the tree can refuse.
+if [ "$(id -u)" -ne 0 ]; then
+  new_repo runners-locked
+  failed >/dev/null; echo '[ ! -e .git/broken ] || { echo x > locked; chmod 000 locked; false; }' > a.test.sh
+  "$R" carry -- sh a.test.sh >/dev/null 2>&1; assert_file_exists "$RECEIPT" "the first run carries before the tree is locked"
+  touch .git/broken; refuses "a failure that leaves an unreadable file" "unfingerprintable" sh a.test.sh
+  rm -f .git/broken locked; echo '[ -n "$(sh app.sh)" ]' > b.test.sh; "$R" carry -- sh a.test.sh >/dev/null 2>&1
+  touch .git/broken; refuses "the same failure with a file still to run" "unfingerprintable" sh a.test.sh; rm -f .git/broken locked
+  refuses "its earlier pass is dropped too" "files-remaining: a.test.sh" sh b.test.sh
+fi
+
+new_repo runners-dep
+failed >/dev/null; echo '[ ! -e .git/broken ] || { echo v2 > .env; false; }' > a.test.sh; echo '[ -n "$(sh app.sh)" ]' > b.test.sh
+"$R" carry -- sh a.test.sh >/dev/null 2>&1
+touch .git/broken; refuses "a failure that edits an ignored dependency" "rerun-failed" sh a.test.sh; rm .git/broken; echo v1 > .env
+refuses "a pass before that failure is dropped" "files-remaining: a.test.sh" sh b.test.sh
+
+# --- a failed suite outranks an earlier pass on the same tree -------------------
+new_repo pass-then-red
+"$R" write --check full_suite=passed --base origin/main --by en-build >/dev/null
+failed >/dev/null; assert_file_missing "$RECEIPT" "suite-failed removes a pass recorded for the same tree"
+
 # --- a package directory names its files its own way ---------------------------
 new_repo monorepo
 mkdir -p web && echo 'false' > web/c.test.sh && git add -A && git commit -qm web
@@ -226,8 +248,9 @@ mkdir -p tests/__snapshots__ tests/helpers tests/support tests/__mocks__ tests/t
 shared="tests/__snapshots__/c.test.sh tests/helpers/d.test.sh tests/support/x.test.sh tests/__mocks__/x.test.js
   tests/testdata/x.test.sh tests/test_helpers/x.test.sh tests/Mocks/x.test.ts tests/test-utils/x.test.ts"
 for n in helpers utils fixtures support common base settings config conf setup data constants factories mixins mocks stubs case; do
-  shared="$shared test_$n.py"
+  shared="$shared test_$n.py ${n}_test.py"
 done
+shared="$shared base_test.rb"
 for f in $shared a.test.ts.snap api.spec.json jest.test.config.js helpers_test.go; do echo one > "$f"; done
 ln -s app.sh link.test.sh
 git add -A; git commit -qm more; failed >/dev/null; fix_a; git add -A; git commit -qm "fix a"
@@ -309,6 +332,39 @@ printf '#!/bin/sh\nfor f; do last=$f; done\nsh "$last"\n' > .git/python; chmod +
 "$R" carry -- .git/python -m pytest a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "python -m pytest is a whole run"
 "$R" carry -- env CI=1 .git/python -c conf.ini a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a runner's own -c behind env is not a shell's"
 cp .git/python .git/test; "$R" carry -- .git/test a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a project script named test is a runner"
+
+# A test file run as a script defines its tests and calls none of them.
+new_repo scripts
+export PYTHONDONTWRITEBYTECODE=1
+echo one > test_x.py; echo one > c_test.php; git add -A; git commit -qm more
+"$R" suite-failed --base origin/main --test test_x.py >/dev/null
+printf 'def test_x():\n    assert False\n' > test_x.py
+for bad in "python3 test_x.py" "python ./test_x.py" "python3.12 -B test_x.py" "python -W error test_x.py" \
+           "env CI=1 python test_x.py" "uv run test_x.py" "uv run python test_x.py" "coverage run test_x.py" \
+           "python -m coverage run test_x.py" "./test_x.py" "env CI=1 ./test_x.py" \
+           "python3 -m unittest test_x.py" "python3 -munittest -v test_x.py"; do
+  # shellcheck disable=SC2086
+  refuses "'$bad'" "not-a-test-command" $bad
+done
+printf 'class TestX:\n    def test_x(self):\n        assert False\n' > test_x.py
+refuses "unittest on a pytest-style class" "not-a-test-command" python3 -m unittest test_x.py
+printf 'import unittest\nclass TestX(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(True)\n' > test_x.py
+"$R" carry -- python3 -m unittest test_x.py >/dev/null 2>&1; assert_exit_code 0 $? "unittest runs its own test cases"
+printf '#!/bin/sh\ntrue\n' > .git/python; chmod +x .git/python; cp .git/python .git/uv; cp .git/python .git/runner
+for good in ".git/python -m pytest -q test_x.py" ".git/python -mpytest test_x.py" ".git/python .git/runner test_x.py" \
+            ".git/uv run pytest test_x.py" ".git/python -m coverage run -m pytest test_x.py"; do
+  # shellcheck disable=SC2086
+  "$R" carry -- $good >/dev/null 2>&1; assert_exit_code 0 $? "'$good' hands the file to a runner"
+done
+git checkout -q -- test_x.py; rm -f "$RECEIPT"
+"$R" suite-failed --base origin/main --test c_test.php >/dev/null; echo two > c_test.php
+for bad in "php c_test.php" "php -d memory_limit=1G c_test.php"; do
+  # shellcheck disable=SC2086
+  refuses "'$bad'" "not-a-test-command" $bad
+done
+cp .git/python .git/php; "$R" carry -- .git/php .git/runner c_test.php >/dev/null 2>&1; assert_exit_code 0 $? "php runs a runner given the file"
+
+new_repo command-usage
 "$R" carry sh a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a command without -- is a usage error"
 "$R" carry -- >/dev/null 2>&1; assert_exit_code 3 $? "no command is a usage error"
 
