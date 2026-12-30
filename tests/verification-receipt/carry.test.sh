@@ -196,6 +196,12 @@ new_repo writes
 failed >/dev/null; echo 'echo 3 > app.sh' > a.test.sh
 refuses "a test run that edits the tree" "tree-changed" sh a.test.sh
 
+if [ "$(id -u)" -ne 0 ]; then
+  new_repo writes-locked
+  failed >/dev/null; echo 'echo x > locked; chmod 000 locked' > a.test.sh
+  refuses "a passing run that leaves an unreadable file" "unfingerprintable" sh a.test.sh; rm -f locked
+fi
+
 new_repo writes-ignored
 failed >/dev/null; echo 'echo v2 > .env' > a.test.sh
 refuses "a test run that edits an ignored dependency" "dependency-changed: .env" sh a.test.sh
@@ -250,7 +256,7 @@ shared="tests/__snapshots__/c.test.sh tests/helpers/d.test.sh tests/support/x.te
 for n in helpers utils fixtures support common base settings config conf setup data constants factories mixins mocks stubs case; do
   shared="$shared test_$n.py ${n}_test.py"
 done
-shared="$shared base_test.rb"
+shared="$shared base_test.rb Base_test.php"
 for f in $shared a.test.ts.snap api.spec.json jest.test.config.js helpers_test.go; do echo one > "$f"; done
 ln -s app.sh link.test.sh
 git add -A; git commit -qm more; failed >/dev/null; fix_a; git add -A; git commit -qm "fix a"
@@ -333,36 +339,47 @@ printf '#!/bin/sh\nfor f; do last=$f; done\nsh "$last"\n' > .git/python; chmod +
 "$R" carry -- env CI=1 .git/python -c conf.ini a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a runner's own -c behind env is not a shell's"
 cp .git/python .git/test; "$R" carry -- .git/test a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "a project script named test is a runner"
 
-# A test file run as a script defines its tests and calls none of them.
+# Python and PHP run a test file as a script without calling its tests, so those
+# files need a known runner in the command, and not as some option's value.
 new_repo scripts
 export PYTHONDONTWRITEBYTECODE=1
 echo one > test_x.py; echo one > c_test.php; git add -A; git commit -qm more
 "$R" suite-failed --base origin/main --test test_x.py >/dev/null
 printf 'def test_x():\n    assert False\n' > test_x.py
-for bad in "python3 test_x.py" "python ./test_x.py" "python3.12 -B test_x.py" "python -W error test_x.py" \
-           "env CI=1 python test_x.py" "uv run test_x.py" "uv run python test_x.py" "coverage run test_x.py" \
-           "python -m coverage run test_x.py" "./test_x.py" "env CI=1 ./test_x.py" \
-           "python3 -m unittest test_x.py" "python3 -munittest -v test_x.py"; do
+for bad in "python3 test_x.py" "python ./test_x.py" "python -X dev test_x.py" "python -c pass test_x.py" \
+           "env CI=1 python test_x.py" "uv run test_x.py" "uv run --with pytest test_x.py" "coverage run --source pkg test_x.py" \
+           "python -m coverage run test_x.py" "./test_x.py" "env CI=1 ./test_x.py" "mypy test_x.py" "python -m py_compile test_x.py"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
-printf 'class TestX:\n    def test_x(self):\n        assert False\n' > test_x.py
-refuses "unittest on a pytest-style class" "not-a-test-command" python3 -m unittest test_x.py
+while IFS= read -r body; do
+  printf '%b' "$body" > test_x.py
+  refuses "unittest on '$body'" "not-a-test-command" python3 -m unittest test_x.py
+done <<'CASES'
+def test_x():\n    assert False\n
+async def test_x():\n    assert False\n
+class TestX:\n    def test_x(self):\n        assert False\n
+class TestX(Mixin):\n    def test_x(self):\n        assert False\n
+from unittest import TestCase\nclass TestX(TestCase):\n    pass\nclass TestY(Mixin):\n    pass\n
+class Tests(Base):\n    def test_x(self):\n        assert False\n
+CASES
+refuses "an attached -munittest" "not-a-test-command" python3 -munittest test_x.py
 printf 'import unittest\nclass TestX(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(True)\n' > test_x.py
 "$R" carry -- python3 -m unittest test_x.py >/dev/null 2>&1; assert_exit_code 0 $? "unittest runs its own test cases"
-printf '#!/bin/sh\ntrue\n' > .git/python; chmod +x .git/python; cp .git/python .git/uv; cp .git/python .git/runner
-for good in ".git/python -m pytest -q test_x.py" ".git/python -mpytest test_x.py" ".git/python .git/runner test_x.py" \
-            ".git/uv run pytest test_x.py" ".git/python -m coverage run -m pytest test_x.py"; do
+printf '#!/bin/sh\ntrue\n' > .git/python; chmod +x .git/python
+for f in uv pytest php phpunit; do cp .git/python ".git/$f"; done
+for good in ".git/pytest -q test_x.py" ".git/python -m pytest -c conf test_x.py" ".git/python -mpytest test_x.py" ".git/uv run pytest test_x.py" \
+            ".git/uv run --extra dev pytest test_x.py" ".git/uv run --frozen -- pytest test_x.py" ".git/python -m coverage run -m pytest test_x.py"; do
   # shellcheck disable=SC2086
   "$R" carry -- $good >/dev/null 2>&1; assert_exit_code 0 $? "'$good' hands the file to a runner"
 done
 git checkout -q -- test_x.py; rm -f "$RECEIPT"
 "$R" suite-failed --base origin/main --test c_test.php >/dev/null; echo two > c_test.php
-for bad in "php c_test.php" "php -d memory_limit=1G c_test.php"; do
+for bad in "php c_test.php" "php -c php.ini c_test.php" "php -m c_test.php" "php -m phpunit c_test.php" "php -d display_errors c_test.php"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
-cp .git/python .git/php; "$R" carry -- .git/php .git/runner c_test.php >/dev/null 2>&1; assert_exit_code 0 $? "php runs a runner given the file"
+"$R" carry -- .git/php .git/phpunit -c phpunit.xml c_test.php >/dev/null 2>&1; assert_exit_code 0 $? "phpunit run through php is a runner"
 
 new_repo command-usage
 "$R" carry sh a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a command without -- is a usage error"

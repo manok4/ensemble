@@ -520,7 +520,8 @@ cmd_suite_failed() {
   [ -n "$base_sha" ]        || die "ensemble-verification-receipt suite-failed: no such base: $base_ref"
   tree=$(tree_of "$REPO_TOP") || die "ensemble-verification-receipt suite-failed: cannot fingerprint the tree"
   mkdir -p "$RECEIPT_DIR"     || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
-  # A pass recorded for this tree is contradicted, as by a rerun that fails.
+  # The failure contradicts a pass recorded for this tree. Removed before the test
+  # paths are checked, so a mistyped one cannot keep it.
   rm -f "$RECEIPT"            || die "ensemble-verification-receipt suite-failed: cannot remove $RECEIPT"
 
   TREE="$tree" BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" \
@@ -585,7 +586,7 @@ CODE = r"(?:[cm]?[jt]sx?|py|rb|sh|bash|bats|php|exs?|dart|lua|pl)"
 LEAF = re.compile(r"(?:.+\.(?:test|spec)\.%s|.+_test\.%s|test_.+\.py)" % (CODE, CODE))
 GENERIC = (r"(?:helpers?|utils?|fixtures?|support|common|base|settings?|config|conf|setup|data"
            r"|constants?|factor(?:y|ies)|mixins?|mocks?|stubs?|cases?)")
-SHARED = re.compile(r"test_%s\.py|%s_test\.%s" % (GENERIC, GENERIC, CODE))
+SHARED = re.compile(r"test_%s\.py|%s_test\.%s" % (GENERIC, GENERIC, CODE), re.IGNORECASE)
 SHARED_DIR = re.compile(r"_*(?:(?:test[-_]?)?(?:fixtures?|helpers?|support|mocks?|snapshots?)|test[-_]?(?:data|utils?))_*",
                         re.IGNORECASE)
 
@@ -664,25 +665,36 @@ def root_path(arg):
     return posixpath.normpath(posixpath.join(os.environ['PREFIX'], arg))
 
 # Python and PHP run a test file as a script by defining its tests and calling
-# none, which exits 0. unittest does the same to tests written for pytest, and
-# before Python 3.12 exits 0 too.
-SCRIPT_RUN = re.compile(r"(?:python|pypy|php)[\d.]*|run|env")
-PYTEST_STYLE = re.compile(r"^(?:async +)?def test|^class Test\w*\s*(?:\(\s*(?:object)?\s*\))?\s*:", re.MULTILINE)
+# none, which exits 0, and a linter exits 0 too. So these files need a runner
+# known by name, not a list of bad forms. unittest skips tests written for
+# pytest, exiting 0 before Python 3.12, so it needs TestCase classes throughout.
+RUNNERS = {".py": ("pytest", "py.test", "unittest", "nose2", "trial"),
+           ".php": ("phpunit", "phpunit.phar", "pest", "paratest")}
+TESTCASE = re.compile(r"^class \w+\s*\([^)]*TestCase", re.MULTILINE)
+NOT_UNITTEST = re.compile(r"^(?:async +)?def test|^class Test\w*\b(?!\s*\([^)]*TestCase)", re.MULTILINE)
 
 def runs_no_test(test, cmd):
-    if not test.endswith((".py", ".php")):
+    kind = posixpath.splitext(test)[1]
+    if kind not in RUNNERS:
         return ""
     before = cmd[:[root_path(a) for a in cmd].index(test)]
-    if {"unittest", "-munittest"} & set(before):
+    runner = ""
+    for prev, word in zip([""] + before, before):
+        if kind == ".py" and prev == "-m":
+            prev = ""
+        elif kind == ".py" and word.startswith("-m"):
+            prev, word = "", word[2:]
+        # After an option it may be that option's value: `uv run --with pytest`.
+        if posixpath.basename(word) in RUNNERS[kind] and (prev == "--" or not prev.startswith("-")):
+            runner = posixpath.basename(word)
+    if not runner:
+        return "hand a %s test to its runner (%s), with -- before the runner if an option comes first" % (
+            kind, ", ".join(RUNNERS[kind]))
+    if runner == "unittest":
         with open(os.path.join(repo, test), encoding="utf-8", errors="replace") as fh:
-            return "unittest skips pytest-style tests; run the file with pytest" if PYTEST_STYLE.search(fh.read()) else ""
-    # What the file is handed to: the last word that is not an option, an
-    # option's value or an assignment. `-mpytest` is a runner, not an option.
-    while before and ((before[-1].startswith("-") and not before[-1].startswith("-m"))
-                      or re.match(r"\w+=", before[-1]) or before[-2:-1] in (["-W"], ["-X"], ["-d"])):
-        before.pop()
-    if not before or SCRIPT_RUN.fullmatch(posixpath.basename(before[-1])):
-        return "running the file as a script may call none of its tests; name the runner, such as python -m pytest"
+            text = fh.read()
+        if NOT_UNITTEST.search(text) or not TESTCASE.search(text):
+            return "unittest may skip tests that are not in a TestCase; run the file with pytest"
     return ""
 
 def named(required, cmd):
