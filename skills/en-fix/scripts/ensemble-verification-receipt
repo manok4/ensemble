@@ -504,6 +504,10 @@ PY
 
 # --- suite-failed ------------------------------------------------------------
 cmd_suite_failed() {
+  # The failure contradicts a pass recorded for this tree, and an older record
+  # names other files. Both go before the arguments are read, so a mistyped one
+  # cannot keep them.
+  rm -f "$RECEIPT" "$SUITE_FILE" || die "ensemble-verification-receipt suite-failed: cannot clear $RECEIPT_DIR"
   base_ref=""
   local -a deps=() tests=()
   while [ $# -gt 0 ]; do
@@ -520,9 +524,6 @@ cmd_suite_failed() {
   [ -n "$base_sha" ]        || die "ensemble-verification-receipt suite-failed: no such base: $base_ref"
   tree=$(tree_of "$REPO_TOP") || die "ensemble-verification-receipt suite-failed: cannot fingerprint the tree"
   mkdir -p "$RECEIPT_DIR"     || die "ensemble-verification-receipt: cannot create $RECEIPT_DIR"
-  # The failure contradicts a pass recorded for this tree. Removed before the test
-  # paths are checked, so a mistyped one cannot keep it.
-  rm -f "$RECEIPT"            || die "ensemble-verification-receipt suite-failed: cannot remove $RECEIPT"
 
   TREE="$tree" BASE_REF="$base_ref" BASE_SHA="$base_sha" REPO="$REPO_TOP" \
   PREFIX="$(git rev-parse --show-prefix)" NDEPS="${#deps[@]}" \
@@ -668,8 +669,10 @@ def root_path(arg):
 # none, which exits 0, and a linter exits 0 too. So these files need a runner
 # known by name, not a list of bad forms. unittest skips tests written for
 # pytest, exiting 0 before Python 3.12, so it needs TestCase classes throughout.
-RUNNERS = {".py": ("pytest", "py.test", "unittest", "nose2", "trial"),
+RUNNERS = {".py": ("pytest", "py.test", "unittest"),
            ".php": ("phpunit", "phpunit.phar", "pest", "paratest")}
+# Their filters that not_a_whole_run leaves alone: pnpm's --filter is not one.
+FILTERS = {".py": ("--ignore",), ".php": ("--filter", "--group", "--exclude-group")}
 TESTCASE = re.compile(r"^class \w+\s*\([^)]*TestCase", re.MULTILINE)
 NOT_UNITTEST = re.compile(r"^(?:async +)?def test|^class Test\w*\b(?!\s*\([^)]*TestCase)", re.MULTILINE)
 
@@ -677,6 +680,9 @@ def runs_no_test(test, cmd):
     kind = posixpath.splitext(test)[1]
     if kind not in RUNNERS:
         return ""
+    for word in cmd:
+        if word.startswith(FILTERS[kind]):
+            return "'%s' can pass without the whole file; rerun all of it" % word
     before = cmd[:[root_path(a) for a in cmd].index(test)]
     runner = ""
     for prev, word in zip([""] + before, before):
@@ -684,13 +690,18 @@ def runs_no_test(test, cmd):
             prev = ""
         elif kind == ".py" and word.startswith("-m"):
             prev, word = "", word[2:]
-        # After an option it may be that option's value: `uv run --with pytest`.
-        if posixpath.basename(word) in RUNNERS[kind] and (prev == "--" or not prev.startswith("-")):
+        # A path in an option or an assignment can end in a runner's name, and a
+        # word after an option may be its value: `uv run --with pytest`.
+        if word.startswith("-") or re.match(r"\w+=", word) or (prev.startswith("-") and prev != "--"):
+            continue
+        if posixpath.basename(word) in RUNNERS[kind]:
             runner = posixpath.basename(word)
     if not runner:
         return "hand a %s test to its runner (%s), with -- before the runner if an option comes first" % (
             kind, ", ".join(RUNNERS[kind]))
     if runner == "unittest":
+        if "discover" in [word.lower() for word in cmd]:
+            return "unittest discovery matches names, not paths; use python -m unittest and the path"
         with open(os.path.join(repo, test), encoding="utf-8", errors="replace") as fh:
             text = fh.read()
         if NOT_UNITTEST.search(text) or not TESTCASE.search(text):
@@ -757,7 +768,8 @@ carry_refused() {
 
 # A pass is easier to fake by accident than a failure: anything that only reads
 # the file exits 0, and a name filter runs part of it. On top of red's forms, and
-# like them this knows the common ones, not every one.
+# like them this knows the common ones, not every one. A .py or .php test also
+# needs a runner known by name: runs_no_test, in carry_step.
 not_a_whole_run() {  # $@=command -> why it is refused, or nothing
   local a program pytest=0
   while [ "$(basename -- "$1")" = env ]; do

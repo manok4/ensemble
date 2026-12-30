@@ -154,6 +154,13 @@ refuses "a pass before that failure is dropped" "files-remaining: a.test.sh" sh 
 new_repo pass-then-red
 "$R" write --check full_suite=passed --base origin/main --by en-build >/dev/null
 failed >/dev/null; assert_file_missing "$RECEIPT" "suite-failed removes a pass recorded for the same tree"
+for args in "--base origin/main --test missing.test.sh" "--base nope --test a.test.sh"; do
+  failed >/dev/null; "$R" write --check full_suite=passed --base origin/main --by en-build >/dev/null
+  # shellcheck disable=SC2086
+  "$R" suite-failed $args >/dev/null 2>&1; assert_exit_code 3 $? "suite-failed $args is refused"
+  assert_file_missing "$RECEIPT" "and still removes the pass"
+  assert_file_missing "$RECORD" "and the older record, which names other files"
+done
 
 # --- a package directory names its files its own way ---------------------------
 new_repo monorepo
@@ -348,7 +355,9 @@ echo one > test_x.py; echo one > c_test.php; git add -A; git commit -qm more
 printf 'def test_x():\n    assert False\n' > test_x.py
 for bad in "python3 test_x.py" "python ./test_x.py" "python -X dev test_x.py" "python -c pass test_x.py" \
            "env CI=1 python test_x.py" "uv run test_x.py" "uv run --with pytest test_x.py" "coverage run --source pkg test_x.py" \
-           "python -m coverage run test_x.py" "./test_x.py" "env CI=1 ./test_x.py" "mypy test_x.py" "python -m py_compile test_x.py"; do
+           "python -m coverage run test_x.py" "./test_x.py" "env CI=1 ./test_x.py" "mypy test_x.py" "python -m py_compile test_x.py" \
+           "env PYTHONPATH=src/pytest python3 test_x.py" "coverage run --source=pkg/pytest test_x.py" "trial test_x.py" \
+           "pytest --ignore test_x.py"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
@@ -356,30 +365,37 @@ while IFS= read -r body; do
   printf '%b' "$body" > test_x.py
   refuses "unittest on '$body'" "not-a-test-command" python3 -m unittest test_x.py
 done <<'CASES'
-def test_x():\n    assert False\n
-async def test_x():\n    assert False\n
+from unittest import TestCase\nclass TestX(TestCase):\n    pass\ndef test_y():\n    assert False\n
+from unittest import TestCase\nclass TestX(TestCase):\n    pass\nasync def test_y():\n    assert False\n
 class TestX:\n    def test_x(self):\n        assert False\n
 class TestX(Mixin):\n    def test_x(self):\n        assert False\n
 from unittest import TestCase\nclass TestX(TestCase):\n    pass\nclass TestY(Mixin):\n    pass\n
-class Tests(Base):\n    def test_x(self):\n        assert False\n
+class WidgetTests(Base):\n    def test_x(self):\n        assert False\n
 CASES
 refuses "an attached -munittest" "not-a-test-command" python3 -munittest test_x.py
 printf 'import unittest\nclass TestX(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(True)\n' > test_x.py
+refuses "discovery, whose pattern never matches a path" "not-a-test-command" python3 -m unittest discover -p ./test_x.py
 "$R" carry -- python3 -m unittest test_x.py >/dev/null 2>&1; assert_exit_code 0 $? "unittest runs its own test cases"
 printf '#!/bin/sh\ntrue\n' > .git/python; chmod +x .git/python
-for f in uv pytest php phpunit; do cp .git/python ".git/$f"; done
-for good in ".git/pytest -q test_x.py" ".git/python -m pytest -c conf test_x.py" ".git/python -mpytest test_x.py" ".git/uv run pytest test_x.py" \
+for f in uv pytest py.test php phpunit phpunit.phar pest paratest pnpm; do cp .git/python ".git/$f"; done
+for good in ".git/pytest -q test_x.py" ".git/py.test test_x.py" ".git/python -m pytest -c conf test_x.py" ".git/python -mpytest test_x.py" ".git/uv run pytest test_x.py" \
             ".git/uv run --extra dev pytest test_x.py" ".git/uv run --frozen -- pytest test_x.py" ".git/python -m coverage run -m pytest test_x.py"; do
   # shellcheck disable=SC2086
   "$R" carry -- $good >/dev/null 2>&1; assert_exit_code 0 $? "'$good' hands the file to a runner"
 done
 git checkout -q -- test_x.py; rm -f "$RECEIPT"
 "$R" suite-failed --base origin/main --test c_test.php >/dev/null; echo two > c_test.php
-for bad in "php c_test.php" "php -c php.ini c_test.php" "php -m c_test.php" "php -m phpunit c_test.php" "php -d display_errors c_test.php"; do
+for bad in "php c_test.php" "php -c php.ini c_test.php" "php -m c_test.php" "php -m phpunit c_test.php" "php -d display_errors c_test.php" \
+           "php -dinclude_path=/opt/phpunit c_test.php" "phpunit --filter one c_test.php" "pest --group=fast c_test.php" "phpunit --exclude-group slow c_test.php"; do
   # shellcheck disable=SC2086
   refuses "'$bad'" "not-a-test-command" $bad
 done
-"$R" carry -- .git/php .git/phpunit -c phpunit.xml c_test.php >/dev/null 2>&1; assert_exit_code 0 $? "phpunit run through php is a runner"
+for good in ".git/php .git/phpunit -c phpunit.xml" .git/phpunit .git/phpunit.phar .git/pest .git/paratest; do
+  # shellcheck disable=SC2086
+  "$R" carry -- $good c_test.php >/dev/null 2>&1; assert_exit_code 0 $? "'$good' is a runner"
+done
+rm -f "$RECEIPT"; git checkout -q -- c_test.php; "$R" suite-failed --base origin/main --test a.test.sh >/dev/null; fix_a
+"$R" carry -- .git/pnpm --filter web test a.test.sh >/dev/null 2>&1; assert_exit_code 0 $? "pnpm's --filter picks a package, not a test"
 
 new_repo command-usage
 "$R" carry sh a.test.sh >/dev/null 2>&1; assert_exit_code 3 $? "a command without -- is a usage error"
